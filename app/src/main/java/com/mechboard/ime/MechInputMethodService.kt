@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Insets as GraphicsInsets
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -17,7 +18,9 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
@@ -109,7 +112,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onCreateInputView(): View {
         inputViewAttached = false
-        window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window?.window?.let { makeWindowTransparent(it, null, null) }
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
             clipChildren = false
@@ -457,11 +460,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         if (!force && floating == fullWindowLayoutApplied) return
         fullWindowLayoutApplied = floating
         val win = window?.window ?: return
-        val attrs = win.attributes
         val inputArea = win.findViewById<View>(android.R.id.inputArea)
-        val areaParams = inputArea?.layoutParams
         val root = rootView
         val panel = panelView
+        makeWindowTransparent(win, inputArea, root)
+        val attrs = win.attributes
+        val areaParams = inputArea?.layoutParams
         if (floating) {
             if (dockedWindowHeight == Int.MIN_VALUE) dockedWindowHeight = attrs.height
             if (areaParams != null && dockedInputAreaHeight == Int.MIN_VALUE) dockedInputAreaHeight = areaParams.height
@@ -531,6 +535,29 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         panel?.requestLayout()
         inputArea?.requestLayout()
         refreshFloatingInsets()
+    }
+
+    /**
+     * Keeps the IME window clear behind the keyboard. In floating mode this is
+     * needed so only the movable panel paints on top of the app.
+     */
+    private fun makeWindowTransparent(win: Window, inputArea: View?, root: View?) {
+        win.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        win.setDimAmount(0f)
+        val attrs = win.attributes
+        var changed = false
+        if (attrs.format != PixelFormat.TRANSLUCENT) {
+            attrs.format = PixelFormat.TRANSLUCENT
+            changed = true
+        }
+        if (attrs.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND != 0) {
+            attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
+            changed = true
+        }
+        if (changed) win.setAttributes(attrs)
+        win.decorView.setBackgroundColor(Color.TRANSPARENT)
+        inputArea?.setBackgroundColor(Color.TRANSPARENT)
+        root?.setBackgroundColor(Color.TRANSPARENT)
     }
 
     /** Asks the system to recompute the IME insets after the floating panel moves. */

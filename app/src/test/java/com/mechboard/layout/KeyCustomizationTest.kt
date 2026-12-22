@@ -43,6 +43,7 @@ class KeyCustomizationTest {
         val bksp = effective.rows.flatMap { it.keys }.first { it.id == "bksp" }
         assertEquals(KeyCustomizationLimits.MAX_SIZE, (enter.weight / BuiltinLayouts.key(Layer.LETTERS, "enter")!!.weight), 0.001f)
         assertEquals(KeyCustomizationLimits.MIN_SIZE, (bksp.weight / BuiltinLayouts.key(Layer.LETTERS, "bksp")!!.weight), 0.001f)
+        assertEquals(0.5f, KeyCustomizationLimits.MIN_SIZE, 0.0001f)
         assertEquals(0xFFE8541A.toInt(), enter.customColor)
         assertEquals(null, bksp.customColor)
     }

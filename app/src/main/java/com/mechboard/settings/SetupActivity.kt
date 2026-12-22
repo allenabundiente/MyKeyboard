@@ -49,6 +49,7 @@ import com.mechboard.render.FloatingKeyboardPolicy
 import com.mechboard.render.KeyboardToolbar
 import com.mechboard.render.MechKeyboardView
 import com.mechboard.render.SuggestionBar
+import com.mechboard.render.ThemePalette
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -126,18 +127,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         "Legend: purple" to 0xFF8E6CD8.toInt(),
         "Legend: pink" to 0xFFE06C9F.toInt()
     )
-    private val keyColorChoices = listOf(
-        "Color: theme default" to null,
-        "Color: cream" to 0xFFE3DEC1.toInt(),
-        "Color: orange" to 0xFFE8541A.toInt(),
-        "Color: teal" to 0xFF1CA8A3.toInt(),
-        "Color: amber" to 0xFFE5A83B.toInt(),
-        "Color: green" to 0xFF6FA85A.toInt(),
-        "Color: blue" to 0xFF4C8BE0.toInt(),
-        "Color: purple" to 0xFF8E6CD8.toInt(),
-        "Color: pink" to 0xFFE06C9F.toInt(),
-        "Color: dark" to 0xFF363532.toInt()
-    )
+    private var keyColorChoices: List<Pair<String, Int?>> = listOf("Color: theme default" to null)
 
     private lateinit var orientationLabel: TextView
     private lateinit var themeSpinner: Spinner
@@ -508,6 +498,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
+        val initialPalette = activePack?.pack?.theme ?: store.themePalette(store.keyboardSettings().themeId)
+        keyColorChoices = buildKeyColorChoices(initialPalette)
         val colorAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, keyColorChoices.map { it.first })
         colorAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         keyColorSpinner.adapter = colorAdapter
@@ -612,7 +604,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 "Edit mode is off."
             }
             keyColorSpinner.setSelection(0)
-            keySizeSeek.progress = 40
+            val minPercent = (KeyCustomizationLimits.MIN_SIZE * 100f).roundToInt()
+            keySizeSeek.progress = (100 - minPercent).coerceIn(0, keySizeSeek.max)
             keySizeLabel.text = "Key size: 100%"
             keyActionSpinner.setSelection(0)
             keyTextEdit.setText("")
@@ -627,8 +620,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             keyEditStatus.text = "Selected key: ${findKeyLabel(editLayer, selectedId)}"
             val colorIndex = keyColorChoices.indexOfFirst { it.second == style.colorArgb }.let { if (it < 0) 0 else it }
             keyColorSpinner.setSelection(colorIndex)
-            val percent = (style.sizeScale * 100f).roundToInt().coerceIn(60, 160)
-            keySizeSeek.progress = (percent - 60).coerceIn(0, 100)
+            val minPercent = (KeyCustomizationLimits.MIN_SIZE * 100f).roundToInt()
+            val maxPercent = (KeyCustomizationLimits.MAX_SIZE * 100f).roundToInt()
+            val percent = (style.sizeScale * 100f).roundToInt().coerceIn(minPercent, maxPercent)
+            keySizeSeek.progress = (percent - minPercent).coerceIn(0, keySizeSeek.max)
             keySizeLabel.text = "Key size: $percent%"
             val actionIndex = keyActionChoices.indexOfFirst { it.second == remap?.action }.let { if (it < 0) 0 else it }
             keyActionSpinner.setSelection(actionIndex)
@@ -681,12 +676,15 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val styles = current.styles.toMutableMap()
         val existing = styles[keyId]
         val clean = KeyCustomizationLimits.normalize(change(existing ?: KeyStyle()))
-        val unchanged = existing == clean || (existing == null && clean.colorArgb == null && clean.sizeScale == KeyCustomizationLimits.DEFAULT_SIZE)
+        val hasStyle = clean.colorArgb != null ||
+            clean.sizeScale != KeyCustomizationLimits.DEFAULT_SIZE ||
+            clean.imageName != null
+        val unchanged = existing == clean || (existing == null && !hasStyle)
         if (unchanged) {
             if (updateControls) refreshEditorControls()
             return
         }
-        if (clean.colorArgb == null && clean.sizeScale == KeyCustomizationLimits.DEFAULT_SIZE) {
+        if (!hasStyle) {
             styles.remove(keyId)
         } else {
             styles[keyId] = clean
@@ -1082,6 +1080,38 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             palette.shiftOneShot.text
         )
         previewToolbar.setNumberRow(shared.numberRowEnabled)
+        refreshKeyColorChoices(palette)
+    }
+
+    /** Key color choices come from the active theme, not from a fixed list. */
+    private fun buildKeyColorChoices(palette: ThemePalette): List<Pair<String, Int?>> {
+        val choices = ArrayList<Pair<String, Int?>>()
+        choices.add("Color: theme default" to null)
+        val seen = HashSet<Int>()
+        for ((category, label) in listOf(
+            "alpha" to "theme alpha",
+            "modifier" to "theme modifier",
+            "accent" to "theme accent",
+            "space" to "theme space"
+        )) {
+            val face = (palette.colorsFor("", category).face or 0xFF000000.toInt())
+            if (seen.add(face)) choices.add("Color: $label" to face)
+        }
+        return choices
+    }
+
+    private fun refreshKeyColorChoices(palette: ThemePalette) {
+        val choices = buildKeyColorChoices(palette)
+        if (choices == keyColorChoices) return
+        keyColorChoices = choices
+        if (!::keyColorSpinner.isInitialized) return
+        val wasLoading = loadingEditor
+        loadingEditor = true
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices.map { it.first })
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        keyColorSpinner.adapter = adapter
+        loadingEditor = wasLoading
+        if (::keyEditStatus.isInitialized) refreshEditorControls()
     }
 
     /** Height, mode and split gap are read for the current orientation. */

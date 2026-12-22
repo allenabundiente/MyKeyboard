@@ -210,7 +210,7 @@ class SettingsModelTest {
         assertEquals(listOf("q"), letter.order)
         assertEquals(1.6f, letter.styles.getValue("a").sizeScale, 0.0001f)
         assertEquals(0xFF112233.toInt(), letter.styles.getValue("b").colorArgb)
-        assertEquals(0.6f, letter.styles.getValue("b").sizeScale, 0.0001f)
+        assertEquals(0.5f, letter.styles.getValue("b").sizeScale, 0.0001f)
     }
 
     @Test

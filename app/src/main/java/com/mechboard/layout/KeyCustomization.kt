@@ -48,7 +48,7 @@ data class KeyCustomizations(
 }
 
 object KeyCustomizationLimits {
-    const val MIN_SIZE = 0.6f
+    const val MIN_SIZE = 0.5f
     const val MAX_SIZE = 1.6f
     const val DEFAULT_SIZE = 1f
     const val MAX_ORDER = 256

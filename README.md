@@ -16,9 +16,11 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   480 dp. The position is saved per orientation. Switching back to normal restores
   the wrapped docked window and keyboard height.
 - Floating mode uses a full-height transparent IME window inside the normal IME bounds.
-  No overlay permission is needed. Touches inside the panel go to keys, and touches
-  outside the panel go to the app behind it. The IME reports the panel top as the covered
-  edge, so the app resizes or scrolls above the panel instead of being covered.
+  No overlay permission is needed. Only the movable panel paints; the rest of the window
+  stays clear so the app behind is visible and touchable. Touches inside the panel go to
+  keys, and touches outside the panel go to the app behind it. The IME reports the panel
+  top as the covered edge, so the app resizes or scrolls above the panel instead of being
+  covered.
   Drag the top bar: the panel follows the finger smoothly, stays inside the screen and
   saves its position per orientation. Switching to normal or split restores the full
   width and the original wrapped docked size.
@@ -76,12 +78,13 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   `corner` (technical corner brackets) and `hud` (segmented frame), or `none`.
 - Key editor: turn on EDIT KEYS below the live preview. Pick a layer, then drag a key
   onto another key to swap their slots. Both keys snap into place. Tap a key to pick
-  its color and size (width). You can also set a photo or icon for the key label
-  (saved as a small PNG in app storage), remap the key to another action (character,
-  space, shift, backspace, enter, tab, emoji, paste, ctrl, layer 123/ABC/symbols) and
-  set new key text or symbol. Changes apply to the real keyboard and the preview, and
-  save in settings. RESET SELECTED KEY clears the key style and remap; RESET ALL KEY
-  CHANGES clears all swaps, colors, sizes, images and remaps.
+  its color from the active theme (alpha, modifier, accent or space) and its size
+  (width, 50% to 160%). You can also set a photo or icon for the key label (saved as a
+  small PNG in app storage), remap the key to another action (character, space, shift,
+  backspace, enter, tab, emoji, paste, ctrl, layer 123/ABC/symbols) and set new key
+  text or symbol. Changes apply to the real keyboard and the preview, and save in
+  settings. RESET SELECTED KEY clears the key style and remap; RESET ALL KEY CHANGES
+  clears all swaps, colors, sizes, images and remaps.
 - Optional TAB key: a checkbox adds a TAB key at the start of the letters bottom row.
   You can also remap any existing key to the TAB action. TAB inserts a tab character.
 - Packs: import a `.zip` in the setup screen under PACKS. Packs are data only and never
