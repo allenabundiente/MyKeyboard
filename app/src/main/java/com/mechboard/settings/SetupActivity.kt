@@ -2,6 +2,8 @@ package com.mechboard.settings
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -22,6 +24,7 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import com.mechboard.R
+import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.ime.MechInputMethodService
 import com.mechboard.input.ImeActions
@@ -33,6 +36,7 @@ import com.mechboard.layout.FieldProfile
 import com.mechboard.layout.KeyCustomizationEngine
 import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.layout.KeyCustomizations
+import com.mechboard.layout.KeyRemap
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.KeyStyle
 import com.mechboard.layout.Layer
@@ -46,6 +50,7 @@ import com.mechboard.render.KeyboardToolbar
 import com.mechboard.render.MechKeyboardView
 import com.mechboard.render.SuggestionBar
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import kotlin.math.roundToInt
 
@@ -64,6 +69,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var previewContainer: FrameLayout
     private lateinit var previewStack: LinearLayout
     private lateinit var suggestionBar: SuggestionBar
+    private lateinit var emojiPanel: EmojiPanel
+    private var emojiSearchMode: Boolean = false
     private lateinit var controller: InputController
     private lateinit var store: SettingsStore
     private lateinit var packRepository: PackRepository
@@ -85,7 +92,40 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var keySizeLabel: TextView
     private lateinit var keySizeSeek: SeekBar
     private lateinit var btnResetKey: Button
+    private lateinit var keyActionSpinner: Spinner
+    private lateinit var keyTextEdit: EditText
+    private lateinit var btnKeyImage: Button
+    private lateinit var btnClearKeyImage: Button
+    private val keyActionChoices = listOf(
+        "Action: keep original" to null,
+        "Action: character" to "character",
+        "Action: space" to "space",
+        "Action: shift" to "shift",
+        "Action: backspace" to "backspace",
+        "Action: enter" to "enter",
+        "Action: tab" to "tab",
+        "Action: emoji" to "emoji",
+        "Action: paste" to "paste",
+        "Action: ctrl" to "ctrl",
+        "Action: layer 123" to "layer_numbers",
+        "Action: layer ABC" to "layer_letters",
+        "Action: layer symbols 1" to "layer_symbols1",
+        "Action: layer symbols 2" to "layer_symbols2"
+    )
     private val editLayers = listOf(Layer.LETTERS, Layer.NUMBERS, Layer.SYMBOLS1, Layer.SYMBOLS2, Layer.EMOJI)
+    private val legendColorChoices = listOf(
+        "Legend: theme default" to null,
+        "Legend: cream" to 0xFFE3DEC1.toInt(),
+        "Legend: white" to 0xFFFFFFFF.toInt(),
+        "Legend: dark" to 0xFF121210.toInt(),
+        "Legend: orange" to 0xFFE8541A.toInt(),
+        "Legend: teal" to 0xFF1CA8A3.toInt(),
+        "Legend: amber" to 0xFFE5A83B.toInt(),
+        "Legend: green" to 0xFF6FA85A.toInt(),
+        "Legend: blue" to 0xFF4C8BE0.toInt(),
+        "Legend: purple" to 0xFF8E6CD8.toInt(),
+        "Legend: pink" to 0xFFE06C9F.toInt()
+    )
     private val keyColorChoices = listOf(
         "Color: theme default" to null,
         "Color: cream" to 0xFFE3DEC1.toInt(),
@@ -101,6 +141,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     private lateinit var orientationLabel: TextView
     private lateinit var themeSpinner: Spinner
+    private lateinit var legendColorSpinner: Spinner
+    private lateinit var tabKeySwitch: CheckBox
+    private var themeIds: List<String> = emptyList()
     private lateinit var soundLabel: TextView
     private lateinit var soundSeek: SeekBar
     private lateinit var hapticLabel: TextView
@@ -173,6 +216,32 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 }
             }
         }
+        emojiPanel = EmojiPanel(this)
+        emojiPanel.visibility = View.GONE
+        emojiPanel.listener = object : EmojiPanel.Listener {
+            override fun onEmojiSelected(text: String) {
+                if (controller.insertText(text)) {
+                    feedback?.triggerPress("alpha")
+                    syncPreview(force = false)
+                }
+            }
+
+            override fun onCloseEmojiPanel() {
+                emojiSearchMode = false
+                controller.showLetters()
+                emojiPanel.reset()
+                syncPreview(force = true)
+            }
+
+            override fun onEmojiSearchMode(active: Boolean) {
+                emojiSearchMode = active
+                syncPreview(force = true)
+            }
+
+            override fun onEmojiTick() {
+                feedback?.triggerPress("alpha")
+            }
+        }
         previewStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(
@@ -181,6 +250,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             )
             addView(
                 suggestionBar,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            addView(
+                emojiPanel,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             )
             addView(
@@ -222,6 +295,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private fun bindSettingsControls() {
         orientationLabel = findViewById(R.id.orientationLabel)
         themeSpinner = findViewById(R.id.themeSpinner)
+        legendColorSpinner = findViewById(R.id.legendColorSpinner)
+        tabKeySwitch = findViewById(R.id.tabKeySwitch)
         soundLabel = findViewById(R.id.soundLabel)
         soundSeek = findViewById(R.id.soundSeek)
         hapticLabel = findViewById(R.id.hapticLabel)
@@ -256,22 +331,41 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        val adapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            BuiltinThemes.all.map { it.name }
-        )
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        themeSpinner.adapter = adapter
+        refreshThemeSpinner()
         themeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (loadingControls) return
-                val theme = BuiltinThemes.all.getOrNull(position) ?: return
-                store.saveTheme(theme.id)
+                val themeId = themeIds.getOrNull(position) ?: return
+                store.saveTheme(themeId)
                 applySharedToPreview()
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val legendAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            legendColorChoices.map { it.first }
+        )
+        legendAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        legendColorSpinner.adapter = legendAdapter
+        legendColorSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingControls) return
+                val color = legendColorChoices.getOrNull(position)?.second
+                store.saveLegendColor(color)
+                applySharedToPreview()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        tabKeySwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveTabKeyEnabled(checked)
+            previewLayer = null
+            syncPreview(force = true)
         }
 
         soundSeek.setOnSeekBarChangeListener(seekListener(
@@ -345,6 +439,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         packSpinner = findViewById(R.id.packSpinner)
         packStatus = findViewById(R.id.packStatus)
         findViewById<Button>(R.id.btnImportPack).setOnClickListener { launchPackPicker() }
+        findViewById<Button>(R.id.btnImportTheme).setOnClickListener { launchThemePicker() }
         findViewById<Button>(R.id.btnExportSettings).setOnClickListener { launchSettingsExport() }
         findViewById<Button>(R.id.btnImportSettings).setOnClickListener { launchSettingsImport() }
         packSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
@@ -372,6 +467,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         keySizeLabel = findViewById(R.id.keySizeLabel)
         keySizeSeek = findViewById(R.id.keySizeSeek)
         btnResetKey = findViewById(R.id.btnResetKey)
+        keyActionSpinner = findViewById(R.id.keyActionSpinner)
+        keyTextEdit = findViewById(R.id.keyTextEdit)
+        btnKeyImage = findViewById(R.id.btnKeyImage)
+        btnClearKeyImage = findViewById(R.id.btnClearKeyImage)
+        val btnApplyKeyText = findViewById<Button>(R.id.btnApplyKeyText)
         val btnResetAll = findViewById<Button>(R.id.btnResetAllKeys)
 
         val layerLabels = listOf("Layer: ABC", "Layer: 123", "Layer: SYMBOLS 1", "Layer: SYMBOLS 2", "Layer: EMOJI")
@@ -420,6 +520,42 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             }
         })
 
+        val actionAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, keyActionChoices.map { it.first })
+        actionAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        keyActionSpinner.adapter = actionAdapter
+        keyActionSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingEditor || !editMode || selectedKeyId == null) return
+                val action = keyActionChoices.getOrNull(position)?.second
+                updateSelectedKeyRemap({ it.copy(action = action) }, updateControls = true)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        btnApplyKeyText.setOnClickListener {
+            val keyId = selectedKeyId ?: return@setOnClickListener
+            val text = keyTextEdit.text.toString().trim()
+            if (text.isEmpty()) {
+                keyEditStatus.text = "Type new text first, then press APPLY KEY TEXT."
+                return@setOnClickListener
+            }
+            if (text.length > KeyCustomizationLimits.MAX_CODE) {
+                keyEditStatus.text = "Key text is too long (max ${KeyCustomizationLimits.MAX_CODE} characters)."
+                return@setOnClickListener
+            }
+            updateSelectedKeyRemap({ it.copy(code = text, label = text) }, updateControls = true)
+            keyEditStatus.text = "Key $keyId now types $text."
+        }
+
+        btnKeyImage.setOnClickListener {
+            if (selectedKeyId == null) return@setOnClickListener
+            launchKeyImagePicker()
+        }
+        btnClearKeyImage.setOnClickListener {
+            updateSelectedKeyStyle({ it.copy(imageName = null) }, updateControls = true)
+        }
+
         editKeysButton.setOnClickListener { toggleEditMode() }
         btnResetKey.setOnClickListener { resetSelectedKeyStyle() }
         btnResetAll.setOnClickListener { resetAllKeyChanges() }
@@ -463,18 +599,51 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             keyColorSpinner.setSelection(0)
             keySizeSeek.progress = 40
             keySizeLabel.text = "Key size: 100%"
+            keyActionSpinner.setSelection(0)
+            keyTextEdit.setText("")
             btnResetKey.isEnabled = false
+            btnKeyImage.isEnabled = false
+            btnClearKeyImage.isEnabled = false
+            keyTextEdit.isEnabled = false
         } else {
-            val style = keyCustomizations.layer(editLayer).styles[selectedId] ?: KeyStyle()
+            val layerCustomization = keyCustomizations.layer(editLayer)
+            val style = layerCustomization.styles[selectedId] ?: KeyStyle()
+            val remap = layerCustomization.remaps[selectedId]
             keyEditStatus.text = "Selected key: ${findKeyLabel(editLayer, selectedId)}"
             val colorIndex = keyColorChoices.indexOfFirst { it.second == style.colorArgb }.let { if (it < 0) 0 else it }
             keyColorSpinner.setSelection(colorIndex)
             val percent = (style.sizeScale * 100f).roundToInt().coerceIn(60, 160)
             keySizeSeek.progress = (percent - 60).coerceIn(0, 100)
             keySizeLabel.text = "Key size: $percent%"
+            val actionIndex = keyActionChoices.indexOfFirst { it.second == remap?.action }.let { if (it < 0) 0 else it }
+            keyActionSpinner.setSelection(actionIndex)
+            keyTextEdit.setText(remap?.code ?: "")
+            keyTextEdit.isEnabled = true
+            btnKeyImage.isEnabled = true
+            btnClearKeyImage.isEnabled = style.imageName != null
             btnResetKey.isEnabled = true
         }
         loadingEditor = false
+    }
+
+    private fun updateSelectedKeyRemap(change: (KeyRemap) -> KeyRemap, updateControls: Boolean) {
+        val keyId = selectedKeyId ?: return
+        val layer = editLayer
+        val current = keyCustomizations.layer(layer)
+        val remaps = current.remaps.toMutableMap()
+        val existing = remaps[keyId]
+        val clean = KeyCustomizationLimits.normalize(change(existing ?: KeyRemap()))
+        val unchanged = existing == clean || (existing == null && clean == null)
+        if (unchanged) {
+            if (updateControls) refreshEditorControls()
+            return
+        }
+        if (clean == null) remaps.remove(keyId) else remaps[keyId] = clean
+        keyCustomizations = keyCustomizations.withLayer(layer, current.copy(remaps = remaps))
+        store.saveKeyCustomizations(keyCustomizations)
+        previewLayer = null
+        syncPreview(force = true)
+        if (updateControls) refreshEditorControls()
     }
 
     private fun baseLayerFor(layer: Layer): LayerSpec {
@@ -522,14 +691,71 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val keyId = selectedKeyId ?: return
         val layer = editLayer
         val current = keyCustomizations.layer(layer)
-        if (!current.styles.containsKey(keyId)) return
+        if (!current.styles.containsKey(keyId) && !current.remaps.containsKey(keyId)) return
         val styles = current.styles.toMutableMap()
         styles.remove(keyId)
-        keyCustomizations = keyCustomizations.withLayer(layer, current.copy(styles = styles))
+        val remaps = current.remaps.toMutableMap()
+        remaps.remove(keyId)
+        keyCustomizations = keyCustomizations.withLayer(layer, current.copy(styles = styles, remaps = remaps))
         store.saveKeyCustomizations(keyCustomizations)
         previewLayer = null
         syncPreview(force = true)
         refreshEditorControls()
+        keyEditStatus.text = "Key reset to default."
+    }
+
+    private fun launchKeyImagePicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            startActivityForResult(intent, REQUEST_KEY_IMAGE)
+        } catch (_: Exception) {
+            keyEditStatus.text = "No image picker found."
+        }
+    }
+
+    private fun importKeyImage(uri: Uri) {
+        val keyId = selectedKeyId ?: return
+        val layer = editLayer
+        val bitmap = decodeScaledBitmap(uri, 128)
+        if (bitmap == null) {
+            keyEditStatus.text = "Could not read that image."
+            return
+        }
+        val cleanId = "${layer.name.lowercase()}_${keyId}".lowercase().replace(Regex("[^a-z0-9_]"), "_")
+        val name = cleanId.take(28) + ".png"
+        try {
+            val dir = File(filesDir, "key_images")
+            dir.mkdirs()
+            File(dir, name).outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } catch (_: Exception) {
+            bitmap.recycle()
+            keyEditStatus.text = "Could not save that image."
+            return
+        }
+        bitmap.recycle()
+        updateSelectedKeyStyle({ it.copy(imageName = name) }, updateControls = true)
+        keyEditStatus.text = "Key image set."
+    }
+
+    private fun decodeScaledBitmap(uri: Uri, maxSize: Int): Bitmap? {
+        return try {
+            val bytes = contentResolver.openInputStream(uri)?.use { readLimited(it, MAX_KEY_IMAGE_BYTES + 1) }
+                ?: return null
+            if (bytes.size > MAX_KEY_IMAGE_BYTES) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= maxSize && bounds.outHeight / (sample * 2) >= maxSize) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun resetAllKeyChanges() {
@@ -579,7 +805,56 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             REQUEST_IMPORT_PACK -> importPackFromUri(uri)
             REQUEST_EXPORT_SETTINGS -> exportSettingsToUri(uri)
             REQUEST_IMPORT_SETTINGS -> importSettingsFromUri(uri)
+            REQUEST_IMPORT_THEME -> importThemeFromUri(uri)
+            REQUEST_KEY_IMAGE -> importKeyImage(uri)
         }
+    }
+
+    private fun launchThemePicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_THEME)
+        } catch (_: Exception) {
+            packStatus.text = "Theme import failed: no file picker found"
+        }
+    }
+
+    private fun importThemeFromUri(uri: Uri) {
+        val bytes = try {
+            contentResolver.openInputStream(uri)?.use { readLimited(it, MAX_THEME_FILE_BYTES + 1) }
+        } catch (_: Exception) {
+            null
+        }
+        if (bytes == null || bytes.size > MAX_THEME_FILE_BYTES) {
+            packStatus.text = "Theme import failed: could not read the theme file"
+            return
+        }
+        val theme = store.importTheme(bytes.decodeToString())
+        if (theme == null) {
+            packStatus.text = "Theme import failed: not a valid theme file"
+            return
+        }
+        store.saveTheme(theme.id)
+        refreshThemeSpinner()
+        applySharedToPreview()
+        packStatus.text = "Theme imported: ${theme.name}. It is active now."
+    }
+
+    private fun refreshThemeSpinner() {
+        val choices = store.themeChoices()
+        themeIds = choices.map { it.first }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices.map { it.second })
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        val wasLoading = loadingControls
+        loadingControls = true
+        themeSpinner.adapter = adapter
+        val currentId = store.keyboardSettings().themeId
+        themeSpinner.setSelection(themeIds.indexOf(currentId).coerceAtLeast(0))
+        loadingControls = wasLoading
     }
 
     private fun launchSettingsExport() {
@@ -717,8 +992,12 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val orientation = store.currentOrientation()
         val layout = store.orientationSettings(orientation)
 
-        val themeIndex = BuiltinThemes.all.indexOfFirst { it.id == shared.themeId }.coerceAtLeast(0)
+        refreshThemeSpinner()
+        val themeIndex = themeIds.indexOf(shared.themeId).coerceAtLeast(0)
         themeSpinner.setSelection(themeIndex)
+        val legendIndex = legendColorChoices.indexOfFirst { it.second == shared.legendColor }.let { if (it < 0) 0 else it }
+        legendColorSpinner.setSelection(legendIndex)
+        tabKeySwitch.isChecked = shared.tabKeyEnabled
         soundSeek.progress = (shared.soundVolume * 100f).roundToInt().coerceIn(0, 100)
         hapticSeek.progress = SettingsLimits.hapticPercentFromMs(shared.hapticMs)
         suggestionsSwitch.isChecked = shared.suggestionsEnabled
@@ -771,10 +1050,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private fun applySharedToPreview() {
         val shared = store.keyboardSettings()
         feedback?.applySettings(shared)
-        val palette = activePack?.pack?.theme ?: BuiltinThemes.byId(shared.themeId)
+        val palette = activePack?.pack?.theme ?: store.themePalette(shared.themeId)
         previewView.setThemePalette(palette)
+        previewView.setLegendColor(shared.legendColor)
         suggestionBar.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
         previewToolbar.setColors(
+            palette.chassisBg,
+            palette.colorsFor("alpha", "alpha").face,
+            palette.shiftOneShot.face,
+            palette.shiftOneShot.text
+        )
+        emojiPanel.setColors(
             palette.chassisBg,
             palette.colorsFor("alpha", "alpha").face,
             palette.shiftOneShot.face,
@@ -829,6 +1115,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     }
 
     override fun onKeyDown(key: KeySpec) {
+        if (controller.layer == Layer.EMOJI && emojiSearchMode) {
+            when (key.action) {
+                com.mechboard.layout.KeyAction.CHARACTER, com.mechboard.layout.KeyAction.SPACE -> {
+                    val text = if (key.action == com.mechboard.layout.KeyAction.SPACE) " " else key.code ?: ""
+                    if (text.isNotEmpty()) emojiPanel.appendSearch(text)
+                }
+                com.mechboard.layout.KeyAction.BACKSPACE -> emojiPanel.deleteSearch()
+                else -> {}
+            }
+            return
+        }
         controller.handleKey(key, SystemClock.uptimeMillis())
         feedback?.triggerPress(key.category)
         syncPreview(force = false)
@@ -890,7 +1187,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     }
 
     private fun syncPreview(force: Boolean) {
-        val layerToShow = if (editMode) editLayer else controller.layer
+        val emojiOpen = !editMode && controller.layer == Layer.EMOJI
+        emojiPanel.visibility = if (emojiOpen) View.VISIBLE else View.GONE
+        if (emojiOpen) {
+            emojiPanel.showPanel()
+        } else {
+            if (emojiSearchMode) emojiSearchMode = false
+            if (emojiPanel.isSearchActive()) emojiPanel.reset()
+        }
+        suggestionBar.visibility = if (emojiOpen) View.GONE else View.VISIBLE
+        previewView.visibility = if (emojiOpen && !emojiSearchMode) View.GONE else View.VISIBLE
+        val layerToShow = if (editMode) editLayer else if (emojiOpen) Layer.LETTERS else controller.layer
         val showNumbers = !editMode && store.keyboardSettings().numberRowEnabled
         if (force || previewLayer != layerToShow || previewNumberRow != showNumbers) {
             previewLayer = layerToShow
@@ -902,7 +1209,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 BuiltinLayouts.layer(controller.profile, layerToShow)
             }
             val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(layerToShow))
-            previewView.setLayer(BuiltinLayouts.numberRowLayer(layerToShow, customized, showNumbers))
+            val tabEnabled = store.keyboardSettings().tabKeyEnabled && !emojiOpen
+            val withTab = BuiltinLayouts.tabKeyLayer(layerToShow, customized, tabEnabled)
+            previewView.setLayer(BuiltinLayouts.numberRowLayer(layerToShow, withTab, showNumbers))
         }
         previewView.setShiftState(if (editMode) ShiftState.OFF else controller.shift.state)
         previewView.setCtrlActive(if (editMode) false else controller.ctrlActive)
@@ -935,6 +1244,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         const val REQUEST_IMPORT_PACK = 4001
         const val REQUEST_EXPORT_SETTINGS = 4002
         const val REQUEST_IMPORT_SETTINGS = 4003
+        const val REQUEST_IMPORT_THEME = 4004
+        const val REQUEST_KEY_IMAGE = 4005
         const val MAX_SETTINGS_BACKUP_BYTES = 64 * 1024
+        const val MAX_THEME_FILE_BYTES = 64 * 1024
+        const val MAX_KEY_IMAGE_BYTES = 2 * 1024 * 1024
     }
 }

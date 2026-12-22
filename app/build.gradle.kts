@@ -58,8 +58,9 @@ android {
         applicationId = "com.mechboard"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "1.1.0"
+        manifestPlaceholders["appLabel"] = "MechBoard"
     }
 
     signingConfigs {
@@ -74,9 +75,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Separate debug app: own application id so it installs next to the main app.
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appLabel"] = "MechBoard Debug v1.1.0"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
+            manifestPlaceholders["appLabel"] = "MechBoard"
         }
     }
 

@@ -5,7 +5,7 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 
 ## What works
 
-- Layout: four typing layers (letters, numbers, symbols 1 and 2) plus an emoji panel.
+- Layout: four typing layers (letters, numbers, symbols 1 and 2) plus a full emoji panel.
   An optional number row adds 1-0 above letters and symbol pages. Shift has three
   states: off, one-shot and caps lock (double tap). Each looks different.
   Auto-cap follows field flags and the cursor caps mode.
@@ -16,9 +16,12 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   480 dp. The position is saved per orientation. Switching back to normal restores
   the wrapped docked window and keyboard height.
 - Floating mode uses a full-height transparent IME window inside the normal IME bounds.
-  No overlay permission is needed. The app keeps its full height; touches inside the
-  panel go to keys, and touches outside the panel go to the app behind it. The panel can
-  overlap app content, so drag it away from a field if needed.
+  No overlay permission is needed. Touches inside the panel go to keys, and touches
+  outside the panel go to the app behind it. The IME reports the panel top as the covered
+  edge, so the app resizes or scrolls above the panel instead of being covered.
+  Drag the top bar: the panel follows the finger smoothly, stays inside the screen and
+  saves its position per orientation. Switching to normal or split restores the full
+  width and the original wrapped docked size.
 - Enter follows the field action (Go, Search, Send, Next, Done, Prev) and shows the
   action on the key. It inserts a newline only when no action applies.
 - Backspace deletes the selection first, then one whole character. It never splits an
@@ -34,18 +37,23 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Per-field layouts: number, date and phone fields start on the number page. Email adds
   `@` and `.`. URL adds `/`, `.` and `:`. Password adds `.`, `_` and `-`, has no
   auto-cap, skips long-press accents and never reads the clipboard.
-- Key previews: pressing a key shows a preview bubble with the key label and a row of
-  its hidden long-press symbols. The preview closes when a long-press popup opens.
-- Long-press symbols and accents: hold a key for 350 ms and a popup opens. Slide to
-  pick an alternate and lift to type it. Every letter offers symbols (for example hold
-  Q for ~ and `, hold L for ? and !). Keys with accents list accents first, then
-  symbols. Shift gives uppercase accents (Á, Ñ, ...). The period key holds comma and
-  other common symbols: `, ; : ! ? - ( ) / @ # .com`.
+- Hidden symbols: secondary symbols are not shown while typing. A small dot marks
+  each key that has hidden long-press symbols. Hold the key for 350 ms and a popup
+  opens. Slide to pick an alternate and lift to type it. Every letter offers symbols
+  (for example hold Q for ~ and `, hold L for ? and !). Keys with accents list accents
+  first, then symbols. Shift gives uppercase accents (Á, Ñ, ...). The period key holds
+  comma and other common symbols: `, ; : ! ? - ( ) / @ # .com`. Number keys hold
+  fractions: hold 1 for ½ ⅓ ¼ ⅛, 2 for ⅔ ⅖ ¾ ⅜, 8 for ⅛ ⅜ ⅝ ⅞ and so on.
 - Ctrl key: the letters row has CTRL in place of comma. Tap CTRL, then a key to run a
   keyboard combination. Ctrl+A selects all, Ctrl+C copies, Ctrl+X cuts, Ctrl+V pastes,
   Ctrl+Z undoes, Ctrl+Y redoes and Ctrl+Delete deletes the last word. Ctrl+V is blocked
   in password fields. Tap CTRL again to turn it off.
-- Emoji and clipboard: the EMOJI key (`: )`) opens the emoji panel. The PASTE key reads
+- Emoji: the EMOJI key (`: )`) opens the emoji panel with the full Unicode 18 emoji set
+  (3,963 fully-qualified emoji, 1,952 base forms). It has category tabs (Smileys, People,
+  Animals, Food, Travel, Activity, Objects, Symbols, Flags), a Recent tab, skin tones
+  for five Fitzpatrick tones on supported emoji, and search by emoji name. Tap the
+  search box, type letters with the normal keys, then tap an emoji. Only emoji recents
+  and the chosen tone are saved; typed search text is not stored. The PASTE key reads
   the clipboard once and commits its text. Nothing is stored.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
   jitter, and a 9 ms haptic tick. Sound is off in silent and vibrate mode (ringer mode
@@ -55,15 +63,26 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   `tools/generate_sounds.py` is an old placeholder generator; running it overwrites
   the current built-in sounds with synthetic samples.
 - Settings screen: enable/select buttons, test field, live preview with the top bar,
-  theme (Cassette Terminal, Amber Phosphor, Pocket LCD), sound volume, haptic strength,
-  key height, key mode (normal, split, floating) and split gap. Height, mode, gap and
-  floating position save separately per orientation in `SharedPreferences`. No typed
-  text is saved.
+  theme (9 built-in themes plus imported themes), legend color, sound volume, haptic
+  strength, key height, key mode (normal, split, floating), split gap, optional TAB key
+  and imported packs/themes. Height, mode, gap and floating position save separately
+  per orientation in `SharedPreferences`. No typed text is saved.
+- Legend color: a setting for the color of letters, symbols and words on keys,
+  separate from the key color. Shift and Ctrl active colors still use the theme.
+- Built-in themes: Cassette Terminal, Amber Phosphor, Pocket LCD, Sunset Cassette,
+  Blueprint Blue, Mint Terminal, Cherry Cream, Copper Patina, Midnight Neon,
+  Redline Breathe and Manifesto Paper. Border styles: `solid`, `double`, `dashed`,
+  `corner` (technical corner brackets) and `hud` (segmented frame), or `none`.
 - Key editor: turn on EDIT KEYS below the live preview. Pick a layer, then drag a key
   onto another key to swap their slots. Both keys snap into place. Tap a key to pick
-  its color and size (width). Changes apply to the real keyboard and the preview, and
-  save in settings. RESET SELECTED KEY clears one key style; RESET ALL KEY CHANGES
-  clears all swaps, colors and sizes.
+  its color and size (width). You can also set a photo or icon for the key label
+  (saved as a small PNG in app storage), remap the key to another action (character,
+  space, shift, backspace, enter, tab, emoji, paste, ctrl, layer 123/ABC/symbols) and
+  set new key text or symbol. Changes apply to the real keyboard and the preview, and
+  save in settings. RESET SELECTED KEY clears the key style and remap; RESET ALL KEY
+  CHANGES clears all swaps, colors, sizes, images and remaps.
+- Optional TAB key: a checkbox adds a TAB key at the start of the letters bottom row.
+  You can also remap any existing key to the TAB action. TAB inserts a tab character.
 - Packs: import a `.zip` in the setup screen under PACKS. Packs are data only and never
   run code. Active pack can be changed in the PACKS spinner or set to Built-in default.
   A broken pack falls back to the built-in default.
@@ -104,10 +123,51 @@ entry, archived from the pack supplied by the user. These samples are not CC0.
 `tools/generate_sounds.py` made the earlier synthetic placeholder sounds and is kept
 only as a fallback generator. Do not run it if you want to keep the current samples.
 
+## Theme file format
+
+A theme file is one JSON object. Import it with IMPORT THEME (.json) in the PACKS
+section of the settings screen. Invalid JSON or bad colors are rejected. Values are
+clamped. Limits: file max 64 KB, name max 48 characters.
+
+```json
+{
+  "name": "My Theme",
+  "chassisBg": "#0D0C0C",
+  "chassisBorder": "#E63329",
+  "borderWidthDp": 2.5,
+  "borderStyle": "hud",
+  "keyCornerRadiusDp": 3,
+  "pressTravelDp": 3.5,
+  "categories": {
+    "alpha":   { "face": "#F2EFE9", "skirt": "#9C9790", "text": "#0D0C0C" },
+    "modifier":{ "face": "#E63329", "skirt": "#8E1610", "text": "#FFF6F2" },
+    "accent":  { "face": "#1A1918", "skirt": "#060606", "text": "#F2EFE9" },
+    "space":   { "face": "#2B2726", "skirt": "#121010", "text": "#F2EFE9" }
+  },
+  "keyOverrides": {
+    "f": { "face": "#DDD8D0", "skirt": "#8A857E", "text": "#0D0C0C" }
+  },
+  "shiftOneShot": { "face": "#E63329", "skirt": "#8E1610", "text": "#FFF6F2" },
+  "shiftCapsLock": { "face": "#F2EFE9", "skirt": "#9C9790", "text": "#0D0C0C" },
+  "ledOneShot": "#FF8A80",
+  "ledCapsLock": "#FFFFFF",
+  "borderStyle": "hud"
+}
+```
+
+- Colors use `#RRGGBB` or `#AARRGGBB`. Required in each color group: `face`, `skirt`,
+  `text`. Missing categories or keys fall back to the Cassette Terminal colors.
+- `borderStyle`: `solid`, `double`, `dashed`, `corner` or `hud`. `none` hides the
+  border. Unknown values fall back to `solid`.
+- `borderWidthDp` 0–6, `keyCornerRadiusDp` 0–24, `pressTravelDp` 0–10.
+- `keyOverrides` maps a key id to its own color group (max 32 keys).
+- Keep `text` readable against `face`: dark text on light keys, light text on dark keys.
+
 ## Pack format
 
 A pack is a zip file with `pack.json` (required) and optional `theme.json` and
-`sounds.json` plus sound files in `sounds/`.
+`sounds.json` plus sound files in `sounds/`. A `theme.json` uses the theme file format
+above.
 
 Limits: zip max 4 MB, 64 entries, 512 KB per file, 2 MB total unpacked. Entry names
 must stay inside the pack: no `..`, no absolute paths, no backslashes, no drive letters.
@@ -144,7 +204,10 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 0.2.0 (versionCode 2)
+- App version 1.1.0 (versionCode 3)
+- Debug build: `applicationId com.mechboard.debug`, label "MechBoard Debug v1.1.0".
+  It installs beside the main app (`com.mechboard`). Output:
+  `app/build/outputs/apk/debug/app-debug.apk`.
 - JDK 17 or newer (built with Temurin 21)
 - Android SDK Platform 37 (`platforms;android-37.0`) and Build-Tools 36.0.0
 - Set `ANDROID_HOME`, or create `local.properties` with `sdk.dir=/path/to/android-sdk`

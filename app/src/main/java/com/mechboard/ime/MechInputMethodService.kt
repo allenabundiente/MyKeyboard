@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.input.CtrlCommand
 import com.mechboard.input.EditorBridge
@@ -60,6 +61,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var rootView: FrameLayout? = null
     private var panelView: LinearLayout? = null
     private var dragBar: FloatingDragBar? = null
+    private var emojiPanel: EmojiPanel? = null
+    private var emojiSearchMode: Boolean = false
+    private var tabKeyEnabled: Boolean = false
     private val barInsets = Rect()
     private var keyboardMode: String = LayoutConfig.MODE_WHOLE
     private var floatingX: Float = FloatingKeyboardPolicy.DEFAULT_X_FRACTION
@@ -67,6 +71,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var floatingDragging: Boolean = false
     private var floatingDragStartX: Float = 0f
     private var floatingDragStartY: Float = 0f
+    private var floatingDragAccumX: Float = 0f
+    private var floatingDragAccumY: Float = 0f
     private var fullWindowLayoutApplied: Boolean = false
     private var inputViewAttached: Boolean = false
     private var dockedWindowHeight: Int = Int.MIN_VALUE
@@ -148,6 +154,32 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 keyboardView?.let { applyViewSettings(it, forceLayer = true) }
             }
         }
+        val emoji = EmojiPanel(this)
+        emoji.visibility = View.GONE
+        emoji.listener = object : EmojiPanel.Listener {
+            override fun onEmojiSelected(text: String) {
+                if (!::controller.isInitialized) return
+                if (controller.insertText(text)) {
+                    feedback?.triggerPress("alpha")
+                    syncView(forceLayer = false)
+                }
+            }
+
+            override fun onCloseEmojiPanel() {
+                emojiSearchMode = false
+                if (::controller.isInitialized) controller.showLetters()
+                syncView(forceLayer = true)
+            }
+
+            override fun onEmojiSearchMode(active: Boolean) {
+                emojiSearchMode = active
+                syncView(forceLayer = true)
+            }
+
+            override fun onEmojiTick() {
+                feedback?.triggerPress("alpha")
+            }
+        }
         val bar = SuggestionBar(this)
         bar.listener = object : SuggestionBar.Listener {
             override fun onSuggestionSelected(text: String) {
@@ -174,9 +206,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         rootView = root
         panelView = panel
         dragBar = handle
+        emojiPanel = emoji
         panel.addView(handle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        panel.addView(emoji, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(panel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -221,8 +255,6 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         if (keyboardMode != LayoutConfig.MODE_FLOATING) return
         val win = window?.window ?: return
         val decorHeight = win.decorView.height
-        outInsets.contentTopInsets = decorHeight
-        outInsets.visibleTopInsets = decorHeight
         outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
         val panel = panelView
         if (panel == null || panel.visibility != View.VISIBLE || panel.width <= 0 || panel.height <= 0) {
@@ -231,6 +263,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         }
         val location = IntArray(2)
         panel.getLocationInWindow(location)
+        // The app behind only needs to stay clear of the panel. Report the panel
+        // top as the covered edge so the app resizes or scrolls above it.
+        val panelTop = location[1].coerceIn(0, decorHeight.coerceAtLeast(0))
+        outInsets.contentTopInsets = panelTop
+        outInsets.visibleTopInsets = panelTop
         outInsets.touchableRegion.set(
             location[0],
             location[1],
@@ -245,6 +282,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         stopBackspaceRepeat()
+        if (keyboardMode != LayoutConfig.MODE_FLOATING) resetDockedSnapshot()
         val cursorCaps = try {
             currentInputConnection?.getCursorCapsMode(info.inputType)
         } catch (_: Exception) {
@@ -260,6 +298,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Docked window sizes from the old orientation are no longer valid.
+        resetDockedSnapshot()
         keyboardView?.let { view ->
             applyViewSettings(view, forceLayer = false)
             view.requestApplyInsets()
@@ -274,6 +314,19 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onKeyDown(key: KeySpec) {
         if (!::controller.isInitialized) return
+        // While the emoji search is open, typed keys edit the search text, not the editor.
+        if (controller.layer == Layer.EMOJI && emojiSearchMode) {
+            val panel = emojiPanel ?: return
+            when (key.action) {
+                KeyAction.CHARACTER, KeyAction.SPACE -> {
+                    val text = if (key.action == KeyAction.SPACE) " " else key.code ?: ""
+                    if (text.isNotEmpty()) panel.appendSearch(text)
+                }
+                KeyAction.BACKSPACE -> panel.deleteSearch()
+                else -> {}
+            }
+            return
+        }
         val ctrlWasActive = controller.ctrlActive
         controller.handleKey(key, SystemClock.uptimeMillis())
         feedback?.triggerPress(key.category)
@@ -325,14 +378,22 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         feedback?.applySettings(shared)
         controller.suggestionsEnabled = shared.suggestionsEnabled
         numberRowEnabled = shared.numberRowEnabled
+        tabKeyEnabled = shared.tabKeyEnabled
         activePack = packRepository.loadActive(settingsStore.activePackId())
         keyCustomizations = settingsStore.keyCustomizations()
         val pack = activePack?.pack
         view.setLayoutConfig(pack?.layout ?: BuiltinLayouts.defaultConfig)
-        val palette = pack?.theme ?: BuiltinThemes.byId(shared.themeId)
+        val palette = pack?.theme ?: settingsStore.themePalette(shared.themeId)
         view.setThemePalette(palette)
+        view.setLegendColor(shared.legendColor)
         suggestionBar?.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
         toolbar?.setColors(
+            palette.chassisBg,
+            palette.colorsFor("alpha", "alpha").face,
+            palette.shiftOneShot.face,
+            palette.shiftOneShot.text
+        )
+        emojiPanel?.setColors(
             palette.chassisBg,
             palette.colorsFor("alpha", "alpha").face,
             palette.shiftOneShot.face,
@@ -359,7 +420,18 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         rootView?.requestApplyInsets()
     }
 
-    /** Moves the IME window between wrapped docked height and full-height floating mode. */
+    /** Clears the saved docked window sizes. The next floating switch records them fresh. */
+    private fun resetDockedSnapshot() {
+        dockedWindowHeight = Int.MIN_VALUE
+        dockedInputAreaHeight = Int.MIN_VALUE
+        dockedInputAreaGravity = Int.MIN_VALUE
+    }
+
+    /**
+     * Moves the IME window between wrapped docked height and full-height floating mode.
+     * Docked sizes are recorded once when floating starts and restored exactly when
+     * floating ends. Missing values fall back to WRAP_CONTENT.
+     */
     private fun applyFloatingWindowLayout(force: Boolean) {
         if (!inputViewAttached) return
         val floating = keyboardMode == LayoutConfig.MODE_FLOATING
@@ -369,60 +441,87 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val attrs = win.attributes
         val inputArea = win.findViewById<View>(android.R.id.inputArea)
         val areaParams = inputArea?.layoutParams
-        if (floating && dockedWindowHeight == Int.MIN_VALUE) dockedWindowHeight = attrs.height
-        if (floating && areaParams != null && dockedInputAreaHeight == Int.MIN_VALUE) dockedInputAreaHeight = areaParams.height
-        if (floating && areaParams is FrameLayout.LayoutParams && dockedInputAreaGravity == Int.MIN_VALUE) {
-            dockedInputAreaGravity = areaParams.gravity
-        }
-        // Docked mode always wraps content. This also protects the return from
-        // floating if a saved docked value is missing or was full height.
-        val savedWindowHeight = dockedWindowHeight
-        val windowHeight = if (floating) {
-            ViewGroup.LayoutParams.MATCH_PARENT
-        } else {
-            if (savedWindowHeight != Int.MIN_VALUE && savedWindowHeight != ViewGroup.LayoutParams.MATCH_PARENT) {
-                savedWindowHeight
-            } else {
-                ViewGroup.LayoutParams.WRAP_CONTENT
+        val root = rootView
+        val panel = panelView
+        if (floating) {
+            if (dockedWindowHeight == Int.MIN_VALUE) dockedWindowHeight = attrs.height
+            if (areaParams != null && dockedInputAreaHeight == Int.MIN_VALUE) dockedInputAreaHeight = areaParams.height
+            if (areaParams is FrameLayout.LayoutParams && dockedInputAreaGravity == Int.MIN_VALUE) {
+                dockedInputAreaGravity = areaParams.gravity
             }
-        }
-        if (attrs.height != windowHeight) {
-            attrs.height = windowHeight
-            win.setAttributes(attrs)
-        }
-        val savedAreaHeight = dockedInputAreaHeight
-        val areaHeight = if (floating) {
-            ViewGroup.LayoutParams.MATCH_PARENT
-        } else {
-            if (savedAreaHeight != Int.MIN_VALUE && savedAreaHeight != ViewGroup.LayoutParams.MATCH_PARENT) {
-                savedAreaHeight
-            } else {
-                ViewGroup.LayoutParams.WRAP_CONTENT
+            if (attrs.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                attrs.height = ViewGroup.LayoutParams.MATCH_PARENT
+                win.setAttributes(attrs)
             }
-        }
-        if (areaParams != null && areaParams.height != areaHeight) {
-            areaParams.height = areaHeight
-            inputArea?.layoutParams = areaParams
-        }
-        if (areaParams is FrameLayout.LayoutParams) {
-            val savedGravity = dockedInputAreaGravity
-            val gravity = if (floating) Gravity.BOTTOM else if (savedGravity != Int.MIN_VALUE) savedGravity else Gravity.BOTTOM
-            if (areaParams.gravity != gravity) {
-                areaParams.gravity = gravity
+            if (areaParams != null) {
+                areaParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+                if (areaParams is FrameLayout.LayoutParams) areaParams.gravity = Gravity.BOTTOM
                 inputArea?.layoutParams = areaParams
             }
-        }
-        val root = rootView
-        if (root != null) {
-            val params = root.layoutParams
-            val height = if (floating) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT
-            if (params != null && params.height != height) {
-                params.height = height
-                root.layoutParams = params
+            if (root != null) {
+                val params = root.layoutParams
+                if (params != null && params.height != ViewGroup.LayoutParams.MATCH_PARENT) {
+                    params.height = ViewGroup.LayoutParams.MATCH_PARENT
+                    root.layoutParams = params
+                }
             }
-            root.requestLayout()
+        } else {
+            val savedWindow = dockedWindowHeight
+            val windowHeight = if (savedWindow != Int.MIN_VALUE && savedWindow != ViewGroup.LayoutParams.MATCH_PARENT) {
+                savedWindow
+            } else {
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            if (attrs.height != windowHeight) {
+                attrs.height = windowHeight
+                win.setAttributes(attrs)
+            }
+            val savedArea = dockedInputAreaHeight
+            val areaHeight = if (savedArea != Int.MIN_VALUE && savedArea != ViewGroup.LayoutParams.MATCH_PARENT) {
+                savedArea
+            } else {
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            if (areaParams != null) {
+                if (areaParams.height != areaHeight || areaParams is FrameLayout.LayoutParams) {
+                    areaParams.height = areaHeight
+                    if (areaParams is FrameLayout.LayoutParams) {
+                        areaParams.gravity = if (dockedInputAreaGravity != Int.MIN_VALUE) dockedInputAreaGravity else Gravity.BOTTOM
+                    }
+                    inputArea?.layoutParams = areaParams
+                }
+            }
+            if (root != null) {
+                val params = root.layoutParams
+                if (params != null && params.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                    params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    root.layoutParams = params
+                }
+            }
+            // Docked modes always fill the width at the bottom. Clear floating translation.
+            val lp = panel?.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null && (lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.gravity != (Gravity.TOP or Gravity.START))) {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.gravity = Gravity.TOP or Gravity.START
+                panel.layoutParams = lp
+            }
+            panel?.translationX = 0f
+            panel?.translationY = 0f
         }
+        root?.requestLayout()
+        panel?.requestLayout()
         inputArea?.requestLayout()
+        refreshFloatingInsets()
+    }
+
+    /** Asks the system to recompute the IME insets after the floating panel moves. */
+    private fun refreshFloatingInsets() {
+        if (keyboardMode != LayoutConfig.MODE_FLOATING) return
+        rootView?.requestApplyInsets()
+        window?.window?.decorView?.let {
+            it.requestLayout()
+            it.requestApplyInsets()
+        }
     }
 
     /** Sets the panel width, drag handle and position for the current mode. */
@@ -439,7 +538,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             } else {
                 ViewGroup.LayoutParams.MATCH_PARENT
             }
-            if (desiredWidth > 0 && lp.width != desiredWidth) {
+            // MATCH_PARENT is -1, so only floating widths need the > 0 guard.
+            if ((floating && desiredWidth > 0 || !floating) && lp.width != desiredWidth) {
                 lp.width = desiredWidth
                 changed = true
             }
@@ -528,6 +628,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val panel = panelView ?: return
         if (keyboardMode != LayoutConfig.MODE_FLOATING) return
         floatingDragging = true
+        floatingDragAccumX = 0f
+        floatingDragAccumY = 0f
         floatingDragStartX = panel.translationX - barInsets.left
         floatingDragStartY = panel.translationY - barInsets.top
     }
@@ -536,21 +638,25 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val root = rootView ?: return
         val panel = panelView ?: return
         if (!floatingDragging || keyboardMode != LayoutConfig.MODE_FLOATING) return
+        // The drag bar sends small per-event deltas. Add them up so the panel
+        // follows the finger smoothly from the start position.
+        if (dx.isNaN() || dy.isNaN()) return
+        floatingDragAccumX += dx
+        floatingDragAccumY += dy
         val freeWidth = (root.width - barInsets.left - barInsets.right - panel.width).coerceAtLeast(0).toFloat()
         val freeHeight = (root.height - barInsets.top - barInsets.bottom - panel.height).coerceAtLeast(0).toFloat()
-        val x = FloatingKeyboardPolicy.dragged(floatingDragStartX, dx, freeWidth)
-        val y = FloatingKeyboardPolicy.dragged(floatingDragStartY, dy, freeHeight)
+        val x = FloatingKeyboardPolicy.dragged(floatingDragStartX, floatingDragAccumX, freeWidth)
+        val y = FloatingKeyboardPolicy.dragged(floatingDragStartY, floatingDragAccumY, freeHeight)
         panel.translationX = barInsets.left + x
         panel.translationY = barInsets.top + y
         floatingX = FloatingKeyboardPolicy.fractionOf(x, freeWidth)
         floatingY = FloatingKeyboardPolicy.fractionOf(y, freeHeight)
+        refreshFloatingInsets()
     }
 
     private fun endFloatingDrag() {
         if (!floatingDragging) return
         floatingDragging = false
-        // Ask for a layout pass so the touchable region follows the panel to its new place.
-        rootView?.requestLayout()
         val orientation = settingsStore.currentOrientation()
         val current = settingsStore.orientationSettings(orientation)
         if (current.floatingX != floatingX || current.floatingY != floatingY) {
@@ -560,21 +666,32 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             )
         }
         positionFloatingPanel()
+        refreshFloatingInsets()
     }
 
     private fun syncView(forceLayer: Boolean) {
         val view = keyboardView ?: return
-        if (forceLayer || currentLayer != controller.layer || currentProfile != controller.profile) {
-            currentLayer = controller.layer
+        val emojiOpen = controller.layer == Layer.EMOJI && emojiPanel != null
+        val panel = emojiPanel
+        if (panel != null) {
+            panel.visibility = if (emojiOpen) View.VISIBLE else View.GONE
+            if (emojiOpen) panel.showPanel()
+        }
+        suggestionBar?.visibility = if (emojiOpen) View.GONE else View.VISIBLE
+        view.visibility = if (emojiOpen && !emojiSearchMode) View.GONE else View.VISIBLE
+        val visualLayer = if (emojiOpen) Layer.LETTERS else controller.layer
+        if (forceLayer || currentLayer != visualLayer || currentProfile != controller.profile) {
+            currentLayer = visualLayer
             currentProfile = controller.profile
             val pack = activePack?.pack
             val baseSpec = if (pack != null) {
-                pack.layout.layer(currentLayer)
+                pack.layout.layer(visualLayer)
             } else {
-                BuiltinLayouts.layer(currentProfile, currentLayer)
+                BuiltinLayouts.layer(currentProfile, visualLayer)
             }
-            val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(currentLayer))
-            val spec = BuiltinLayouts.numberRowLayer(currentLayer, customized, numberRowEnabled)
+            val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(visualLayer))
+            val withTab = BuiltinLayouts.tabKeyLayer(visualLayer, customized, tabKeyEnabled && !emojiOpen)
+            val spec = BuiltinLayouts.numberRowLayer(visualLayer, withTab, numberRowEnabled)
             view.setLayer(spec)
         }
         view.setShiftState(controller.shift.state)
@@ -604,6 +721,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         rootView = null
         panelView = null
         dragBar = null
+        emojiPanel = null
+        emojiSearchMode = false
         feedback?.release()
         feedback = null
         super.onDestroy()

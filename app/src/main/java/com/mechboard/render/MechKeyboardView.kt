@@ -2,7 +2,10 @@ package com.mechboard.render
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -24,6 +27,7 @@ import com.mechboard.layout.LayoutConfig
 import com.mechboard.layout.LayoutEngine
 import com.mechboard.layout.LayoutResult
 import com.mechboard.layout.Limits
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -75,6 +79,8 @@ class MechKeyboardView(context: Context) : View(context) {
     private var result: LayoutResult? = null
     private var keyboardMode: String = LayoutConfig.MODE_WHOLE
     private var chassisBorderVisible: Boolean = true
+    private var legendColor: Int? = null
+    private var borderDash: DashPathEffect? = null
     private var rowHeightDp: Float = KEY_ROW_DP
     private var insetLeft: Int = 0
     private var insetRight: Int = 0
@@ -121,6 +127,7 @@ class MechKeyboardView(context: Context) : View(context) {
     }
     private val scratch = RectF()
     private val borderRect = RectF()
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     // Flat per-key arrays. Index 0 until keyCount.
     private var keyCount = 0
@@ -134,6 +141,7 @@ class MechKeyboardView(context: Context) : View(context) {
     private var faceColors = IntArray(0)
     private var skirtColors = IntArray(0)
     private var textColors = IntArray(0)
+    private var keyBitmaps: Array<Bitmap?> = emptyArray()
     private var pressedCount = IntArray(0)
     private var anim = FloatArray(0)
     private var animVel = FloatArray(0)
@@ -200,6 +208,7 @@ class MechKeyboardView(context: Context) : View(context) {
         cornerRadiusPx = newTheme.keyCornerRadiusDp * density
         borderWidthPx = newTheme.chassisBorderWidthDp * density
         borderPaint.strokeWidth = borderWidthPx
+        borderDash = DashPathEffect(floatArrayOf(10f * density, 6f * density), 0f)
         popupBgColor = newTheme.colorsFor("space_l", "space").face
         popupTextColor = newTheme.colorsFor("alpha", "alpha").face
         previewAltColor = newTheme.shiftOneShot.face
@@ -247,6 +256,15 @@ class MechKeyboardView(context: Context) : View(context) {
     fun setChassisBorderVisible(visible: Boolean) {
         if (chassisBorderVisible == visible) return
         chassisBorderVisible = visible
+        invalidate()
+    }
+
+    /** Legend color override for letters, symbols and words, or null for the theme color. */
+    fun setLegendColor(color: Int?) {
+        val clean = color?.let { it or 0xFF000000.toInt() }
+        if (legendColor == clean) return
+        legendColor = clean
+        applyColors()
         invalidate()
     }
 
@@ -408,6 +426,7 @@ class MechKeyboardView(context: Context) : View(context) {
         faceColors = IntArray(n)
         skirtColors = IntArray(n)
         textColors = IntArray(n)
+        keyBitmaps = Array(n) { i -> loadKeyBitmap(specs[i]?.customImage) }
         labels = arrayOfNulls(n)
         textSizes = FloatArray(n)
         pressedCount = IntArray(n)
@@ -454,7 +473,7 @@ class MechKeyboardView(context: Context) : View(context) {
                 ?: theme.colorsFor(spec.id, spec.category)
             faceColors[i] = c.face
             skirtColors[i] = c.skirt
-            textColors[i] = c.text
+            textColors[i] = legendColor ?: c.text
         }
         val active = when (shiftState) {
             ShiftState.OFF -> null
@@ -508,10 +527,7 @@ class MechKeyboardView(context: Context) : View(context) {
         val dt = if (lastFrameMs == 0L) 16f else (now - lastFrameMs).coerceIn(4L, 32L).toFloat()
         lastFrameMs = now
 
-        if (borderWidthPx > 0f && chassisBorderVisible) {
-            borderPaint.color = theme.chassisBorder
-            canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
-        }
+        if (borderWidthPx > 0f && chassisBorderVisible) drawChassisBorder(canvas)
 
         var needsFrame = false
         val faceRise = -maxTravelPx
@@ -565,13 +581,35 @@ class MechKeyboardView(context: Context) : View(context) {
             facePaint.color = faceColors[i]
             canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, facePaint)
 
-            // 3. Monospace legend.
+            // 3. Legend, or a custom photo/icon image that replaces the label.
+            val bitmap = keyBitmaps[i]
             val label = labels[i]
-            if (label != null && label.isNotEmpty()) {
+            if (bitmap != null && !bitmap.isRecycled) {
+                val inset = 9f * density
+                val availW = (scratch.width() - inset * 2f).coerceAtLeast(1f)
+                val availH = (scratch.height() - inset * 2f).coerceAtLeast(1f)
+                val scale = minOf(availW / bitmap.width, availH / bitmap.height)
+                val drawW = bitmap.width * scale
+                val drawH = bitmap.height * scale
+                val left = scratch.centerX() - drawW * 0.5f
+                val top = scratch.centerY() - drawH * 0.5f
+                scratch.set(left, top, left + drawW, top + drawH)
+                canvas.drawBitmap(bitmap, null, scratch, bitmapPaint)
+                scratch.set(kl[i], kt[i] + offset, kr[i], kb[i] + offset)
+            } else if (label != null && label.isNotEmpty()) {
                 textPaint.color = textColors[i]
                 textPaint.textSize = textSizes[i]
                 val baseline = scratch.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f
                 canvas.drawText(label, scratch.centerX(), baseline, textPaint)
+            }
+
+            // 4. Small dot marks keys that have hidden long-press symbols.
+            val spec = specs[i]
+            if (spec != null && spec.action == KeyAction.CHARACTER && spec.altCodes.isNotEmpty()) {
+                ledPaint.color = (textColors[i] and 0x00FFFFFF) or 0xB0000000.toInt()
+                val dotX = kr[i] - 5.5f * density
+                val dotY = kt[i] + offset + 5.5f * density
+                canvas.drawCircle(dotX, dotY, 1.5f * density, ledPaint)
             }
         }
 
@@ -713,7 +751,6 @@ class MechKeyboardView(context: Context) : View(context) {
                         pressedCount[keyIdx]++
                         invalidate()
                         val spec = specs[keyIdx]!!
-                        preparePressPreview(keyIdx, pid)
                         listener?.onKeyDown(spec)
                         if (spec.action == KeyAction.SPACE && spacePointerId == -1) {
                             spacePointerId = pid
@@ -1067,6 +1104,83 @@ class MechKeyboardView(context: Context) : View(context) {
                 invalidate()
             }
             else -> {}
+        }
+    }
+
+    private fun drawChassisBorder(canvas: Canvas) {
+        borderPaint.pathEffect = null
+        when (theme.borderStyle) {
+            ThemePalette.BORDER_NONE -> return
+            ThemePalette.BORDER_DASHED -> {
+                borderPaint.color = theme.chassisBorder
+                borderPaint.pathEffect = borderDash
+                canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+                borderPaint.pathEffect = null
+            }
+            ThemePalette.BORDER_DOUBLE -> {
+                borderPaint.color = theme.chassisBorder
+                canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+                val inset = 4.5f * density
+                if (width > inset * 2f && height > inset * 2f) {
+                    borderPaint.strokeWidth = (borderWidthPx * 0.6f).coerceAtLeast(1f)
+                    scratch.set(borderRect.left + inset, borderRect.top + inset, borderRect.right - inset, borderRect.bottom - inset)
+                    canvas.drawRoundRect(scratch, (cornerRadiusPx - inset).coerceAtLeast(0f), (cornerRadiusPx - inset).coerceAtLeast(0f), borderPaint)
+                    borderPaint.strokeWidth = borderWidthPx
+                }
+            }
+            ThemePalette.BORDER_CORNER -> {
+                borderPaint.color = theme.chassisBorder
+                val inset = 1.5f * density
+                val len = 16f * density
+                val l = borderRect.left + inset
+                val t = borderRect.top + inset
+                val r = borderRect.right - inset
+                val b = borderRect.bottom - inset
+                if (r - l > len && b - t > len) {
+                    canvas.drawLine(l, t, l + len, t, borderPaint)
+                    canvas.drawLine(l, t, l, t + len, borderPaint)
+                    canvas.drawLine(r, t, r - len, t, borderPaint)
+                    canvas.drawLine(r, t, r, t + len, borderPaint)
+                    canvas.drawLine(l, b, l + len, b, borderPaint)
+                    canvas.drawLine(l, b, l, b - len, borderPaint)
+                    canvas.drawLine(r, b, r - len, b, borderPaint)
+                    canvas.drawLine(r, b, r, b - len, borderPaint)
+                }
+            }
+            ThemePalette.BORDER_HUD -> {
+                borderPaint.color = theme.chassisBorder
+                canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+                val inset = 4f * density
+                val len = 10f * density
+                val l = borderRect.left + inset
+                val t = borderRect.top + inset
+                val r = borderRect.right - inset
+                val b = borderRect.bottom - inset
+                if (r - l > len && b - t > len) {
+                    canvas.drawLine(l, t, l + len, t, borderPaint)
+                    canvas.drawLine(l, t, l, t + len, borderPaint)
+                    canvas.drawLine(r, b, r - len, b, borderPaint)
+                    canvas.drawLine(r, b, r, b - len, borderPaint)
+                    canvas.drawLine(borderRect.centerX() - len, b, borderRect.centerX() + len, b, borderPaint)
+                    canvas.drawLine(l, borderRect.centerY(), l + len * 0.5f, borderRect.centerY(), borderPaint)
+                }
+            }
+            else -> {
+                borderPaint.color = theme.chassisBorder
+                canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
+            }
+        }
+    }
+
+    private fun loadKeyBitmap(name: String?): Bitmap? {
+        if (name == null) return null
+        if (!name.matches(Regex("^[a-z0-9_]{1,32}\\.png$"))) return null
+        return try {
+            val file = File(File(context.filesDir, "key_images"), name)
+            if (!file.isFile) return null
+            BitmapFactory.decodeFile(file.absolutePath)
+        } catch (_: Exception) {
+            null
         }
     }
 

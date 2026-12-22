@@ -214,13 +214,57 @@ class SettingsModelTest {
         assertEquals(BuiltinThemes.DEFAULT_ID, BuiltinThemes.byId("missing").id)
         assertEquals("amber", BuiltinThemes.byId("amber").id)
         assertEquals("lcd", BuiltinThemes.byId("lcd").id)
-        assertEquals(3, BuiltinThemes.all.size)
-        // Every theme gives the four key categories and distinct colors for the shift states.
+        assertEquals(11, BuiltinThemes.all.size)
+        assertEquals("Redline Breathe", BuiltinThemes.byId("redline").name)
+        assertEquals("Manifesto Paper", BuiltinThemes.byId("manifesto").name)
+        // Every theme gives the four key categories, a valid border style and distinct shift colors.
         for (theme in BuiltinThemes.all) {
             for (category in listOf("alpha", "modifier", "accent", "space")) {
-                theme.colorsFor("x", category)
+                val colors = theme.colorsFor("x", category)
+                org.junit.Assert.assertTrue("same face and legend in ${theme.id}/$category", colors.face != colors.text)
             }
+            org.junit.Assert.assertTrue(theme.borderStyle in com.mechboard.render.ThemePalette.BORDER_STYLES)
             assertEquals(true, theme.shiftOneShot.face != theme.shiftCapsLock.face)
         }
+        org.junit.Assert.assertNull(BuiltinThemes.builtinOrNull("custom_unknown"))
+    }
+
+    @Test
+    fun backupRoundTripsLegendColorTabKeyAndKeyRemaps() {
+        val shared = KeyboardSettings(
+            legendColor = 0xFF1CA8A3.toInt(),
+            tabKeyEnabled = true
+        )
+        val keyCustomizations = KeyCustomizations().withLayer(
+            Layer.LETTERS,
+            LayerCustomization(
+                styles = mapOf("enter" to KeyStyle(imageName = "letters_enter.png")),
+                remaps = mapOf("a" to com.mechboard.layout.KeyRemap(label = "TAB", action = "tab"))
+            )
+        )
+        val text = SettingsBackup.encode(
+            shared,
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null,
+            keyCustomizations
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        assertEquals(0xFF1CA8A3.toInt(), decoded.shared.legendColor)
+        org.junit.Assert.assertTrue(decoded.shared.tabKeyEnabled)
+        assertEquals(keyCustomizations, decoded.keyCustomizations)
+        // Old backups have no legend color and no TAB key.
+        val old = SettingsBackup.decode("""{"version":1}""", 400)!!
+        org.junit.Assert.assertNull(old.shared.legendColor)
+        org.junit.Assert.assertFalse(old.shared.tabKeyEnabled)
+        // Bad legend colors and remaps are dropped.
+        val bad = SettingsBackup.decode(
+            """{"version":1,"legendColor":"nope","tabKeyEnabled":true,"keyCustomizations":{"layers":{"letters":{"remaps":{"a":{"action":"explode","code":"123456789"},"b":{"action":"tab"}}}}}}""",
+            400
+        )!!
+        org.junit.Assert.assertNull(bad.shared.legendColor)
+        org.junit.Assert.assertTrue(bad.shared.tabKeyEnabled)
+        assertEquals(setOf("b"), bad.keyCustomizations.layer(Layer.LETTERS).remaps.keys)
+        assertEquals("tab", bad.keyCustomizations.layer(Layer.LETTERS).remaps.getValue("b").action)
     }
 }

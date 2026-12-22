@@ -163,6 +163,15 @@ class PackParserTest {
 
         assertNull(PackParser.parseTheme("not json", "p1"))
         assertNull(PackParser.parseTheme("[]", "p1"))
+        // Border style is parsed and unknown values fall back to solid.
+        val bordered = PackParser.parseThemeWithId("""{"name":"Hud","borderStyle":"hud"}""", "custom_hud")
+        assertNotNull(bordered)
+        assertEquals("custom_hud", bordered!!.id)
+        assertEquals("Hud", bordered.name)
+        assertEquals(com.mechboard.render.ThemePalette.BORDER_HUD, bordered.borderStyle)
+        val weird = PackParser.parseThemeWithId("""{"borderStyle":"glitter"}""", "custom_x")!!
+        assertEquals(com.mechboard.render.ThemePalette.BORDER_SOLID, weird.borderStyle)
+        assertNull(PackParser.parseThemeWithId("not json", "custom_x"))
         // A broken theme.json is ignored; the layout still loads.
         val brokenThemePack = ok(PackParser.parseText(packJson(), themeText = "{broken"))
         assertNull(brokenThemePack.theme)

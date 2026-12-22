@@ -2,12 +2,14 @@ package com.mechboard.settings
 
 import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.layout.KeyCustomizations
+import com.mechboard.layout.KeyRemap
 import com.mechboard.layout.KeyStyle
 import com.mechboard.layout.Layer
 import com.mechboard.layout.LayerCustomization
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.Json
 import com.mechboard.pack.JsonParseException
+import com.mechboard.pack.PackParser
 import com.mechboard.render.BuiltinThemes
 
 /** Screen orientation, used as the key for saved keyboard settings. */
@@ -34,7 +36,11 @@ data class KeyboardSettings(
     /** Optional offline suggestions and basic autocorrect. Local only, off by default. */
     val suggestionsEnabled: Boolean = false,
     /** Adds a number row above the letters. Off by default. */
-    val numberRowEnabled: Boolean = false
+    val numberRowEnabled: Boolean = false,
+    /** Legend color override for letters, symbols and words, or null for the theme color. */
+    val legendColor: Int? = null,
+    /** Adds an optional TAB key on the letters page. Off by default. */
+    val tabKeyEnabled: Boolean = false
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -153,9 +159,21 @@ object KeyCustomizationCodec {
                     val item = LinkedHashMap<String, Any?>()
                     style.colorArgb?.let { item["color"] = colorHex(it) }
                     if (style.sizeScale != KeyCustomizationLimits.DEFAULT_SIZE) item["size"] = style.sizeScale
+                    style.imageName?.let { item["image"] = it }
                     styles[id] = item
                 }
                 obj["styles"] = styles
+            }
+            if (customization.remaps.isNotEmpty()) {
+                val remaps = LinkedHashMap<String, Any?>()
+                for ((id, remap) in customization.remaps) {
+                    val item = LinkedHashMap<String, Any?>()
+                    remap.label?.let { item["label"] = it }
+                    remap.code?.let { item["code"] = it }
+                    remap.action?.let { item["action"] = it }
+                    remaps[id] = item
+                }
+                obj["remaps"] = remaps
             }
             if (obj.isNotEmpty()) layers[name] = obj
         }
@@ -178,11 +196,28 @@ object KeyCustomizationCodec {
                     val styleObj = styleValue as? Map<*, *> ?: continue
                     val color = parseColor(styleObj["color"] as? String)
                     val size = (styleObj["size"] as? Double)?.toFloat() ?: KeyCustomizationLimits.DEFAULT_SIZE
-                    styles[id] = KeyStyle(color, size)
+                    val image = KeyCustomizationLimits.imageName(styleObj["image"] as? String)
+                    styles[id] = KeyStyle(color, size, image)
                 }
             }
-            val clean = KeyCustomizationLimits.normalize(LayerCustomization(order, styles))
-            if (clean.order.isNotEmpty() || clean.styles.isNotEmpty()) layers[layer] = clean
+            val remaps = LinkedHashMap<String, KeyRemap>()
+            val remapsObj = obj["remaps"] as? Map<*, *>
+            if (remapsObj != null) {
+                for ((keyId, remapValue) in remapsObj) {
+                    val id = keyId as? String ?: continue
+                    val remapObj = remapValue as? Map<*, *> ?: continue
+                    val remap = KeyRemap(
+                        remapObj["label"] as? String,
+                        remapObj["code"] as? String,
+                        remapObj["action"] as? String
+                    )
+                    KeyCustomizationLimits.normalize(remap)?.let { remaps[id] = it }
+                }
+            }
+            val clean = KeyCustomizationLimits.normalize(LayerCustomization(order, styles, remaps))
+            if (clean.order.isNotEmpty() || clean.styles.isNotEmpty() || clean.remaps.isNotEmpty()) {
+                layers[layer] = clean
+            }
         }
         return KeyCustomizations(layers)
     }
@@ -205,6 +240,7 @@ object KeyCustomizationCodec {
 object SettingsBackup {
     const val VERSION = 1
     private const val MAX_BYTES = 64 * 1024
+    private val CUSTOM_THEME_ID = Regex("^custom_[a-z0-9_]{1,24}$")
 
     data class Backup(
         val shared: KeyboardSettings,
@@ -230,11 +266,18 @@ object SettingsBackup {
         root["hapticsEnabled"] = shared.hapticsEnabled
         root["suggestionsEnabled"] = shared.suggestionsEnabled
         root["numberRowEnabled"] = shared.numberRowEnabled
+        root["tabKeyEnabled"] = shared.tabKeyEnabled
+        root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
         root["landscape"] = orientationMap(landscape)
         root["keyCustomizations"] = KeyCustomizationCodec.encode(keyCustomizations)
         return Json.write(root)
+    }
+
+    private fun colorHex(color: Int): String {
+        val full = color or 0xFF000000.toInt()
+        return "#" + Integer.toHexString(full).padStart(8, '0').uppercase()
     }
 
     private fun orientationMap(s: OrientationSettings): Map<String, Any?> = linkedMapOf(
@@ -257,16 +300,31 @@ object SettingsBackup {
         val obj = root as? Map<*, *> ?: return null
         val version = (obj["version"] as? Double)?.toInt() ?: return null
         if (version != VERSION) return null
-        val themeId = BuiltinThemes.byId(obj["theme"] as? String).id
+        val rawThemeId = obj["theme"] as? String
+        val themeId = BuiltinThemes.builtinOrNull(rawThemeId)?.id
+            ?: rawThemeId?.takeIf { CUSTOM_THEME_ID.matches(it) }
+            ?: BuiltinThemes.DEFAULT_ID
         val volume = SettingsLimits.soundVolume((obj["soundVolume"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_SOUND_VOLUME)
         val hapticMs = SettingsLimits.hapticMs((obj["hapticMs"] as? Double)?.toLong() ?: SettingsLimits.DEFAULT_HAPTIC_MS)
         val soundEnabled = obj["soundEnabled"] as? Boolean ?: true
         val hapticsEnabled = obj["hapticsEnabled"] as? Boolean ?: true
         val suggestionsEnabled = obj["suggestionsEnabled"] as? Boolean ?: false
         val numberRowEnabled = obj["numberRowEnabled"] as? Boolean ?: false
+        val tabKeyEnabled = obj["tabKeyEnabled"] as? Boolean ?: false
+        val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
-        val shared = KeyboardSettings(themeId, volume, hapticMs, soundEnabled, hapticsEnabled, suggestionsEnabled, numberRowEnabled)
+        val shared = KeyboardSettings(
+            themeId,
+            volume,
+            hapticMs,
+            soundEnabled,
+            hapticsEnabled,
+            suggestionsEnabled,
+            numberRowEnabled,
+            legendColor,
+            tabKeyEnabled
+        )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(
                 mode = SettingsLimits.defaultMode(ScreenOrientation.PORTRAIT, smallestWidthDp),

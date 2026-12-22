@@ -77,6 +77,58 @@ class KeyCustomizationTest {
     }
 
     @Test
+    fun remapChangesActionCodeAndLabel() {
+        val custom = LayerCustomization(
+            remaps = mapOf(
+                "a" to KeyRemap(action = "tab"),
+                "q" to KeyRemap(code = "!", label = "!"),
+                "bksp" to KeyRemap(label = "ERASE")
+            )
+        )
+        val effective = KeyCustomizationEngine.apply(letters, custom)
+        val flat = effective.rows.flatMap { it.keys }
+        val a = flat.first { it.id == "a" }
+        assertEquals(KeyAction.TAB, a.action)
+        val q = flat.first { it.id == "q" }
+        assertEquals("!", q.code)
+        assertEquals("!", q.label)
+        assertEquals(KeyAction.CHARACTER, q.action)
+        val bksp = flat.first { it.id == "bksp" }
+        assertEquals("ERASE", bksp.label)
+        assertEquals(KeyAction.BACKSPACE, bksp.action)
+        // Bad remap values are cleaned.
+        val clean = KeyCustomizationLimits.normalize(
+            LayerCustomization(
+                remaps = mapOf(
+                    "a" to KeyRemap(action = "explode", code = "", label = ""),
+                    "b" to KeyRemap(code = "123456789")
+                )
+            )
+        )
+        assertTrue(clean.remaps.isEmpty())
+    }
+
+    @Test
+    fun keyImageStyleIsKeptPerKeyAndChecked() {
+        val custom = LayerCustomization(
+            styles = mapOf(
+                "enter" to KeyStyle(imageName = "letters_enter.png"),
+                "bksp" to KeyStyle(imageName = "../bad.png")
+            )
+        )
+        val effective = KeyCustomizationEngine.apply(letters, custom)
+        val enter = effective.rows.flatMap { it.keys }.first { it.id == "enter" }
+        assertEquals("letters_enter.png", enter.customImage)
+        val bksp = effective.rows.flatMap { it.keys }.first { it.id == "bksp" }
+        assertEquals(null, bksp.customImage)
+        // A style with only an image is not treated as empty.
+        val kept = KeyCustomizations().withLayer(Layer.LETTERS, custom)
+        assertFalse(kept.isEmpty())
+        assertEquals("letters_enter.png", kept.layer(Layer.LETTERS).styles.getValue("enter").imageName)
+        assertEquals(null, kept.layer(Layer.LETTERS).styles["bksp"])
+    }
+
+    @Test
     fun emptyStyleAndEmptyOrderAreRemoved() {
         val styles = mapOf("a" to KeyStyle(colorArgb = null, sizeScale = 1f))
         val custom = KeyCustomizations().withLayer(Layer.LETTERS, LayerCustomization(emptyList(), styles))

@@ -545,6 +545,22 @@ class InputControllerTest {
     }
 
     @Test
+    fun tabKeyInsertsTabAndEmojiTextCommits() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(KeySpec(id = "tab", label = "TAB", action = com.mechboard.layout.KeyAction.TAB), 1)
+        assertEquals("\t", editor.text.toString())
+        assertTrue(c.insertText("\uD83D\uDE00"))
+        assertEquals("\t\uD83D\uDE00", editor.text.toString())
+        assertFalse(c.insertText(""))
+        c.handleKey(lettersKey("emoji"), 2)
+        assertEquals(Layer.EMOJI, c.layer)
+        c.showLetters()
+        assertEquals(Layer.LETTERS, c.layer)
+    }
+
+    @Test
     fun fieldProfileMappingAndStartLayer() {
         assertEquals(FieldProfile.TEXT, fieldProfileFor(InputTypes.CLASS_TEXT))
         assertEquals(FieldProfile.NUMBER, fieldProfileFor(InputTypes.CLASS_NUMBER))

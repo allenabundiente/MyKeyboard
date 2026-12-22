@@ -254,8 +254,18 @@ object PackParser {
             shiftOneShot = parseColors(obj["shiftOneShot"]) ?: base.shiftOneShot,
             shiftCapsLock = parseColors(obj["shiftCapsLock"]) ?: base.shiftCapsLock,
             ledOneShot = parseColor(obj["ledOneShot"]) ?: defaults.ledOneShot,
-            ledCapsLock = parseColor(obj["ledCapsLock"]) ?: defaults.ledCapsLock
+            ledCapsLock = parseColor(obj["ledCapsLock"]) ?: defaults.ledCapsLock,
+            borderStyle = (obj["borderStyle"] as? String)
+                ?.lowercase()
+                ?.takeIf { it in ThemePalette.BORDER_STYLES }
+                ?: base.borderStyle
         )
+    }
+
+    /** Parses a standalone theme JSON file and gives it [themeId]. Returns null when invalid. */
+    fun parseThemeWithId(themeText: String, themeId: String): ThemePalette? {
+        val parsed = parseTheme(themeText, "import") ?: return null
+        return parsed.copy(id = themeId)
     }
 
     private fun parseColors(value: Any?): KeyColors? {

@@ -279,6 +279,60 @@
                 android:layout_height="wrap_content"
                 android:max="100" />
 
+            <TextView
+                android:id="@+id/keyActionLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:text="Key action (remap this key)"
+                android:textColor="@color/ink_dim"
+                android:textSize="13sp" />
+
+            <Spinner
+                android:id="@+id/keyActionSpinner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <EditText
+                android:id="@+id/keyTextEdit"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/edit_bg"
+                android:fontFamily="monospace"
+                android:hint="New key text or symbol (character keys)"
+                android:inputType="text"
+                android:maxLength="8"
+                android:padding="10dp"
+                android:textColor="@color/key_cream"
+                android:textColorHint="@color/ink_dim"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnApplyKeyText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="APPLY KEY TEXT" />
+
+            <Button
+                android:id="@+id/btnKeyImage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="SET KEY PHOTO OR ICON" />
+
+            <Button
+                android:id="@+id/btnClearKeyImage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="CLEAR KEY PHOTO" />
+
             <Button
                 android:id="@+id/btnResetKey"
                 android:layout_width="match_parent"
@@ -329,6 +383,29 @@
             android:id="@+id/themeSpinner"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/legendColorLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:text="Legend color (letters, symbols and words)"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <Spinner
+            android:id="@+id/legendColorSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <CheckBox
+            android:id="@+id/tabKeySwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="Show optional TAB key on the letters page" />
 
         <TextView
             android:id="@+id/soundLabel"
@@ -448,6 +525,14 @@
             android:layout_marginTop="6dp"
             android:fontFamily="monospace"
             android:text="IMPORT PACK (.zip)" />
+
+        <Button
+            android:id="@+id/btnImportTheme"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="IMPORT THEME (.json)" />
 
         <Spinner
             android:id="@+id/packSpinner"

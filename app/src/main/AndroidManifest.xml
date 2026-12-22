@@ -7,14 +7,14 @@
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="@string/app_name"
+        android:label="${appLabel}"
         android:supportsRtl="false"
         android:theme="@style/AppTheme">
 
         <activity
             android:name=".settings.SetupActivity"
             android:exported="true"
-            android:label="@string/app_name">
+            android:label="${appLabel}">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -25,7 +25,7 @@
             android:name=".ime.MechInputMethodService"
             android:directBootAware="true"
             android:exported="true"
-            android:label="@string/ime_label"
+            android:label="${appLabel}"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

@@ -19,7 +19,8 @@ enum class KeyAction {
     LAYER_SYMBOLS2,
     EMOJI,
     PASTE,
-    CTRL
+    CTRL,
+    TAB
 }
 
 /**
@@ -37,7 +38,9 @@ data class KeySpec(
     val shiftCode: String? = null,
     val altCodes: List<String> = emptyList(),
     /** User color override, or null to use the theme color. */
-    val customColor: Int? = null
+    val customColor: Int? = null,
+    /** File name of a user image in files/key_images, or null for a text label. */
+    val customImage: String? = null
 )
 
 /**

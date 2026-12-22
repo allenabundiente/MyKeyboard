@@ -3,8 +3,11 @@ package com.mechboard.settings
 import android.content.Context
 import android.content.res.Configuration
 import com.mechboard.layout.KeyCustomizations
+import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.pack.Json
+import com.mechboard.pack.PackParser
 import com.mechboard.render.BuiltinThemes
+import com.mechboard.render.ThemePalette
 
 /**
  * Saves MechBoard settings in SharedPreferences.
@@ -27,15 +30,20 @@ class SettingsStore(context: Context) {
             appContext.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         )
 
-    fun keyboardSettings(): KeyboardSettings = KeyboardSettings(
-        themeId = BuiltinThemes.byId(prefs.getString(KEY_THEME, null)).id,
-        soundVolume = SettingsLimits.soundVolume(readFloat(KEY_SOUND_VOLUME, SettingsLimits.DEFAULT_SOUND_VOLUME)),
-        hapticMs = SettingsLimits.hapticMs(readInt(KEY_HAPTIC_MS, SettingsLimits.DEFAULT_HAPTIC_MS.toInt()).toLong()),
-        soundEnabled = readBool(KEY_SOUND_ENABLED, true),
-        hapticsEnabled = readBool(KEY_HAPTICS_ENABLED, true),
-        suggestionsEnabled = readBool(KEY_SUGGESTIONS_ENABLED, false),
-        numberRowEnabled = readBool(KEY_NUMBER_ROW_ENABLED, false)
-    )
+    fun keyboardSettings(): KeyboardSettings {
+        val legend = readInt(KEY_LEGEND_COLOR, 0)
+        return KeyboardSettings(
+            themeId = themePalette(readString(KEY_THEME)).id,
+            soundVolume = SettingsLimits.soundVolume(readFloat(KEY_SOUND_VOLUME, SettingsLimits.DEFAULT_SOUND_VOLUME)),
+            hapticMs = SettingsLimits.hapticMs(readInt(KEY_HAPTIC_MS, SettingsLimits.DEFAULT_HAPTIC_MS.toInt()).toLong()),
+            soundEnabled = readBool(KEY_SOUND_ENABLED, true),
+            hapticsEnabled = readBool(KEY_HAPTICS_ENABLED, true),
+            suggestionsEnabled = readBool(KEY_SUGGESTIONS_ENABLED, false),
+            numberRowEnabled = readBool(KEY_NUMBER_ROW_ENABLED, false),
+            legendColor = if (legend == 0) null else (legend or 0xFF000000.toInt()),
+            tabKeyEnabled = readBool(KEY_TAB_KEY_ENABLED, false)
+        )
+    }
 
     fun orientationSettings(orientation: ScreenOrientation = currentOrientation()): OrientationSettings {
         val prefix = keyPrefix(orientation)
@@ -88,6 +96,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_HAPTICS_ENABLED, shared.hapticsEnabled)
             .putBoolean(KEY_SUGGESTIONS_ENABLED, shared.suggestionsEnabled)
             .putBoolean(KEY_NUMBER_ROW_ENABLED, shared.numberRowEnabled)
+            .putInt(KEY_LEGEND_COLOR, shared.legendColor ?: 0)
+            .putBoolean(KEY_TAB_KEY_ENABLED, shared.tabKeyEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -97,7 +107,22 @@ class SettingsStore(context: Context) {
     }
 
     fun saveTheme(themeId: String) {
-        prefs.edit().putString(KEY_THEME, BuiltinThemes.byId(themeId).id).apply()
+        val clean = when {
+            BuiltinThemes.builtinOrNull(themeId) != null -> themeId
+            CUSTOM_THEME_ID.matches(themeId) && customThemes().containsKey(themeId) -> themeId
+            else -> BuiltinThemes.DEFAULT_ID
+        }
+        prefs.edit().putString(KEY_THEME, clean).apply()
+    }
+
+    /** Legend color for letters, symbols and words, or null for the theme color. */
+    fun saveLegendColor(color: Int?) {
+        prefs.edit().putInt(KEY_LEGEND_COLOR, color?.let { it or 0xFF000000.toInt() } ?: 0).apply()
+    }
+
+    /** Optional TAB key on the letters page. */
+    fun saveTabKeyEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TAB_KEY_ENABLED, enabled).apply()
     }
 
     fun saveSoundVolume(volume: Float) {
@@ -118,19 +143,19 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_NUMBER_ROW_ENABLED, enabled).apply()
     }
 
-    /** Custom key order, colors and sizes. No typed text is stored. */
+    /** Custom key order, colors, images and remaps. No typed text is stored. */
     fun keyCustomizations(): KeyCustomizations {
         val raw = readString(KEY_KEY_CUSTOMIZATIONS) ?: return KeyCustomizations()
         return try {
-            KeyCustomizationCodec.decode(Json.parse(raw))
+            com.mechboard.settings.KeyCustomizationCodec.decode(Json.parse(raw))
         } catch (_: Exception) {
             KeyCustomizations()
         }
     }
 
     fun saveKeyCustomizations(customizations: KeyCustomizations) {
-        val clean = com.mechboard.layout.KeyCustomizationLimits.normalize(customizations)
-        prefs.edit().putString(KEY_KEY_CUSTOMIZATIONS, Json.write(KeyCustomizationCodec.encode(clean))).apply()
+        val clean = KeyCustomizationLimits.normalize(customizations)
+        prefs.edit().putString(KEY_KEY_CUSTOMIZATIONS, Json.write(com.mechboard.settings.KeyCustomizationCodec.encode(clean))).apply()
     }
 
     /** Id of the active imported pack, or null for the built-in default. */
@@ -142,6 +167,77 @@ class SettingsStore(context: Context) {
         } else {
             prefs.edit().putString(KEY_ACTIVE_PACK, packId).apply()
         }
+    }
+
+    /** Raw theme JSON files imported by the user, keyed by theme id. */
+    fun customThemes(): Map<String, String> {
+        val raw = readString(KEY_CUSTOM_THEMES) ?: return emptyMap()
+        return try {
+            val parsed = Json.parse(raw) as? Map<*, *> ?: return emptyMap()
+            val out = LinkedHashMap<String, String>()
+            for ((key, value) in parsed) {
+                val id = key as? String ?: continue
+                val json = value as? String ?: continue
+                if (CUSTOM_THEME_ID.matches(id)) out[id] = json
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun saveCustomThemes(themes: Map<String, String>) {
+        prefs.edit().putString(KEY_CUSTOM_THEMES, Json.write(themes)).apply()
+    }
+
+    /**
+     * Imports a theme JSON file. Returns the saved theme, or null when the file is not
+     * a valid theme. A new id is made from the theme name; an existing theme with the
+     * same name is replaced.
+     */
+    fun importTheme(themeJson: String): ThemePalette? {
+        if (themeJson.toByteArray(Charsets.UTF_8).size > MAX_THEME_BYTES) return null
+        val parsed = PackParser.parseThemeWithId(themeJson, "custom_preview") ?: return null
+        val slug = buildString {
+            for (ch in parsed.name.lowercase()) {
+                if (ch in 'a'..'z' || ch in '0'..'9') append(ch)
+                if (length >= 16) break
+            }
+        }.ifEmpty { "theme" }
+        val themes = customThemes().toMutableMap()
+        var id = "custom_$slug"
+        var n = 2
+        while (themes.containsKey(id)) {
+            val existing = PackParser.parseThemeWithId(themes.getValue(id), id)
+            if (existing != null && existing.name == parsed.name) break
+            id = "custom_${slug}_$n"
+            n++
+        }
+        val theme = parsed.copy(id = id, name = parsed.name)
+        themes[id] = themeJson
+        saveCustomThemes(themes)
+        return theme
+    }
+
+    /** Resolves a builtin or imported theme. Unknown ids fall back to Cassette Terminal. */
+    fun themePalette(themeId: String?): ThemePalette {
+        BuiltinThemes.builtinOrNull(themeId)?.let { return it }
+        if (themeId != null && CUSTOM_THEME_ID.matches(themeId)) {
+            val json = customThemes()[themeId] ?: return BuiltinThemes.cassette
+            PackParser.parseThemeWithId(json, themeId)?.let { return it }
+        }
+        return BuiltinThemes.cassette
+    }
+
+    /** Spinner choices: every builtin theme, then imported themes. */
+    fun themeChoices(): List<Pair<String, String>> {
+        val out = ArrayList<Pair<String, String>>()
+        for (theme in BuiltinThemes.all) out.add(theme.id to theme.name)
+        for ((id, json) in customThemes()) {
+            val theme = PackParser.parseThemeWithId(json, id) ?: continue
+            out.add(id to "${theme.name} (imported)")
+        }
+        return out
     }
 
     private fun keyPrefix(orientation: ScreenOrientation): String =
@@ -190,5 +286,10 @@ class SettingsStore(context: Context) {
         const val KEY_NUMBER_ROW_ENABLED = "number_row_enabled"
         const val KEY_ACTIVE_PACK = "active_pack"
         const val KEY_KEY_CUSTOMIZATIONS = "key_customizations"
+        const val KEY_LEGEND_COLOR = "legend_color"
+        const val KEY_TAB_KEY_ENABLED = "tab_key_enabled"
+        const val KEY_CUSTOM_THEMES = "custom_themes"
+        const val MAX_THEME_BYTES = 64 * 1024
+        val CUSTOM_THEME_ID = Regex("^custom_[a-z0-9_]{1,24}$")
     }
 }

@@ -417,6 +417,11 @@ class InputController(
                 // Secure password fields never read the clipboard.
                 if (profile != FieldProfile.PASSWORD) editor.pasteFromClipboard()
             }
+            KeyAction.TAB -> {
+                clearLastCharacter()
+                editor.commitText("\t")
+                shift.onCharacterTyped()
+            }
             KeyAction.CHARACTER, KeyAction.SPACE -> {
                 val text = resolveText(key, shift.isActive, layer)
                 if (text.isEmpty()) return
@@ -434,6 +439,21 @@ class InputController(
                 }
             }
         }
+    }
+
+    /** Commits text picked from the emoji panel. Returns false for empty text. */
+    fun insertText(text: String): Boolean {
+        if (text.isEmpty()) return false
+        clearLastCharacter()
+        editor.commitText(text)
+        shift.onCharacterTyped()
+        return true
+    }
+
+    /** Leaves the emoji panel and returns to the letters page. */
+    fun showLetters() {
+        layer = Layer.LETTERS
+        clearLastCharacter()
     }
 
     /**

@@ -174,6 +174,43 @@ class BuiltinLayoutsTest {
     }
 
     @Test
+    fun numberKeysHoldFractionsOnLongPress() {
+        val one = BuiltinLayouts.key(Layer.NUMBERS, "sym_31")!!
+        assertEquals(listOf("½", "⅓", "¼", "⅛"), one.altCodes)
+        for (layer in listOf(Layer.NUMBERS)) {
+            for (row in config.layer(layer).rows.take(1)) {
+                for (key in row.keys) {
+                    assertTrue("number key ${key.id} needs fraction alternates", key.altCodes.isNotEmpty())
+                }
+            }
+        }
+        val row = BuiltinLayouts.numberRowLayer(Layer.LETTERS, config.layer(Layer.LETTERS), show = true).rows.first()
+        assertEquals(listOf("½", "⅓", "¼", "⅛"), row.keys.first().altCodes)
+        val eight = row.keys.first { it.code == "8" }
+        assertTrue(eight.altCodes.contains("⅞"))
+    }
+
+    @Test
+    fun optionalTabKeyCanBeAddedToLettersOnly() {
+        val letters = config.layer(Layer.LETTERS)
+        val withTab = BuiltinLayouts.tabKeyLayer(Layer.LETTERS, letters, show = true)
+        assertEquals(letters.rows.size, withTab.rows.size)
+        assertEquals(letters.rows.last().keys.size + 1, withTab.rows.last().keys.size)
+        val tab = withTab.rows.last().keys.first()
+        assertEquals(KeyAction.TAB, tab.action)
+        assertEquals("TAB", tab.label)
+        // Adding twice does not duplicate the key.
+        assertEquals(
+            withTab.rows.last().keys.size,
+            BuiltinLayouts.tabKeyLayer(Layer.LETTERS, withTab, show = true).rows.last().keys.size
+        )
+        // Off and other layers stay unchanged.
+        assertEquals(letters, BuiltinLayouts.tabKeyLayer(Layer.LETTERS, letters, show = false))
+        val numbers = config.layer(Layer.NUMBERS)
+        assertEquals(numbers, BuiltinLayouts.tabKeyLayer(Layer.NUMBERS, numbers, show = true))
+    }
+
+    @Test
     fun everyLayerHasWayBackToLetters() {
         for (layer in listOf(Layer.NUMBERS, Layer.SYMBOLS1, Layer.SYMBOLS2, Layer.EMOJI)) {
             val hasBack = config.layer(layer).rows.any { row -> row.keys.any { it.action == KeyAction.LAYER_LETTERS } }

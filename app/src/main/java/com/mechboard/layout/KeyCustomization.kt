@@ -2,20 +2,30 @@ package com.mechboard.layout
 
 import kotlin.math.abs
 
-/** User customization for one key: an optional color and width scale. */
+/** User customization for one key: optional color, width scale and image label file. */
 data class KeyStyle(
     val colorArgb: Int? = null,
-    val sizeScale: Float = KeyCustomizationLimits.DEFAULT_SIZE
+    val sizeScale: Float = KeyCustomizationLimits.DEFAULT_SIZE,
+    /** File name under files/key_images, or null for the normal text label. */
+    val imageName: String? = null
+)
+
+/** Reassigns what a key types or does. Null fields keep the original value. */
+data class KeyRemap(
+    val label: String? = null,
+    val code: String? = null,
+    val action: String? = null
 )
 
 /**
  * Per-layer changes. [order] holds flat key ids in display order; row sizes and
- * split indexes stay the same. [styles] are keyed by key id, so a style follows
- * its key when the key moves.
+ * split indexes stay the same. [styles] and [remaps] are keyed by key id, so they
+ * follow the key when it moves.
  */
 data class LayerCustomization(
     val order: List<String> = emptyList(),
-    val styles: Map<String, KeyStyle> = emptyMap()
+    val styles: Map<String, KeyStyle> = emptyMap(),
+    val remaps: Map<String, KeyRemap> = emptyMap()
 )
 
 data class KeyCustomizations(
@@ -26,7 +36,11 @@ data class KeyCustomizations(
     fun withLayer(layer: Layer, customization: LayerCustomization): KeyCustomizations {
         val clean = KeyCustomizationLimits.normalize(customization)
         val out = layers.toMutableMap()
-        if (clean.order.isEmpty() && clean.styles.isEmpty()) out.remove(layer) else out[layer] = clean
+        if (clean.order.isEmpty() && clean.styles.isEmpty() && clean.remaps.isEmpty()) {
+            out.remove(layer)
+        } else {
+            out[layer] = clean
+        }
         return KeyCustomizations(out)
     }
 
@@ -39,7 +53,11 @@ object KeyCustomizationLimits {
     const val DEFAULT_SIZE = 1f
     const val MAX_ORDER = 256
     const val MAX_STYLES = 256
+    const val MAX_REMAPS = 256
+    const val MAX_LABEL = 8
+    const val MAX_CODE = 8
     private const val MAX_KEY_ID_LENGTH = 32
+    private val IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")
 
     fun sizeScale(raw: Float): Float {
         if (raw.isNaN()) return DEFAULT_SIZE
@@ -48,10 +66,25 @@ object KeyCustomizationLimits {
 
     fun color(raw: Int?): Int? = raw?.let { it or 0xFF000000.toInt() }
 
+    fun imageName(raw: String?): String? {
+        val name = raw ?: return null
+        return if (IMAGE_PATTERN.matches(name)) name else null
+    }
+
     fun normalize(style: KeyStyle): KeyStyle {
         val size = sizeScale(style.sizeScale)
         val cleanSize = if (abs(size - DEFAULT_SIZE) < 0.001f) DEFAULT_SIZE else size
-        return KeyStyle(color(style.colorArgb), cleanSize)
+        return KeyStyle(color(style.colorArgb), cleanSize, imageName(style.imageName))
+    }
+
+    fun normalize(remap: KeyRemap): KeyRemap? {
+        val label = remap.label?.takeIf { it.isNotEmpty() && it.length <= MAX_LABEL }
+        val code = remap.code?.takeIf { it.isNotEmpty() && it.length <= MAX_CODE }
+        val action = remap.action?.let { raw ->
+            KeyAction.values().firstOrNull { it.name.equals(raw, ignoreCase = true) }
+        }
+        if (label == null && code == null && action == null) return null
+        return KeyRemap(label, code, action?.name?.lowercase())
     }
 
     fun normalize(layer: LayerCustomization): LayerCustomization {
@@ -64,40 +97,76 @@ object KeyCustomizationLimits {
             if (styles.size >= MAX_STYLES) break
             if (id.isBlank() || id.length > MAX_KEY_ID_LENGTH) continue
             val clean = normalize(style)
-            if (clean.colorArgb == null && clean.sizeScale == DEFAULT_SIZE) continue
+            if (clean.colorArgb == null && clean.sizeScale == DEFAULT_SIZE && clean.imageName == null) continue
             styles[id] = clean
         }
-        return LayerCustomization(order, styles)
+        val remaps = LinkedHashMap<String, KeyRemap>()
+        for ((id, remap) in layer.remaps) {
+            if (remaps.size >= MAX_REMAPS) break
+            if (id.isBlank() || id.length > MAX_KEY_ID_LENGTH) continue
+            val clean = normalize(remap) ?: continue
+            remaps[id] = clean
+        }
+        return LayerCustomization(order, styles, remaps)
     }
 
     fun normalize(customizations: KeyCustomizations): KeyCustomizations {
         val out = LinkedHashMap<Layer, LayerCustomization>()
         for ((layer, customization) in customizations.layers) {
             val clean = normalize(customization)
-            if (clean.order.isNotEmpty() || clean.styles.isNotEmpty()) out[layer] = clean
+            if (clean.order.isNotEmpty() || clean.styles.isNotEmpty() || clean.remaps.isNotEmpty()) {
+                out[layer] = clean
+            }
         }
         return KeyCustomizations(out)
     }
 }
 
-/** Applies key order and per-key style changes to a layer. Pure Kotlin, JVM-testable. */
+/** Applies key order, style and remap changes to a layer. Pure Kotlin, JVM-testable. */
 object KeyCustomizationEngine {
 
     fun apply(base: LayerSpec, customization: LayerCustomization?): LayerSpec {
         if (customization == null) return base
         val clean = KeyCustomizationLimits.normalize(customization)
         val ordered = applyOrder(base, clean.order)
-        if (clean.styles.isEmpty()) return ordered
+        if (clean.styles.isEmpty() && clean.remaps.isEmpty()) return ordered
         val styledRows = ordered.rows.map { row ->
             row.copy(keys = row.keys.map { key ->
-                val style = clean.styles[key.id] ?: return@map key
-                key.copy(
-                    weight = Limits.weight(Limits.weight(key.weight) * style.sizeScale),
-                    customColor = style.colorArgb
-                )
+                val style = clean.styles[key.id]
+                val remap = clean.remaps[key.id]
+                if (style == null && remap == null) return@map key
+                var out = key
+                if (style != null) {
+                    out = out.copy(
+                        weight = Limits.weight(Limits.weight(out.weight) * style.sizeScale),
+                        customColor = style.colorArgb,
+                        customImage = style.imageName
+                    )
+                }
+                if (remap != null) {
+                    out = applyRemap(out, remap)
+                }
+                out
             })
         }
         return LayerSpec(styledRows)
+    }
+
+    private fun applyRemap(key: KeySpec, remap: KeyRemap): KeySpec {
+        var out = key
+        if (remap.action != null) {
+            val action = KeyAction.values().firstOrNull { it.name.equals(remap.action, ignoreCase = true) }
+            if (action != null) out = out.copy(action = action)
+        }
+        val code = remap.code
+        if (code != null) {
+            out = out.copy(code = code)
+            if (out.action == KeyAction.CHARACTER && remap.label == null) {
+                out = out.copy(label = code)
+            }
+        }
+        if (remap.label != null) out = out.copy(label = remap.label)
+        return out
     }
 
     /**

@@ -52,12 +52,48 @@ object BuiltinLayouts {
         'm' to listOf("©", "®")
     )
 
-    private val NUMBER_ROW = RowSpec(5, symbols("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"))
+    /** Fractions on the number keys' long-press menu. */
+    private val FRACTIONS: Map<Char, List<String>> = mapOf(
+        '1' to listOf("½", "⅓", "¼", "⅛"),
+        '2' to listOf("⅔", "⅖", "¾", "⅜"),
+        '3' to listOf("⅓", "⅔", "⅜", "⅝"),
+        '4' to listOf("¼", "¾", "⅖", "⅗"),
+        '5' to listOf("⅕", "⅖", "⅗", "⅘"),
+        '6' to listOf("⅙", "⅚", "⅜", "⅝"),
+        '7' to listOf("⅐", "⅞", "⅙", "⅛"),
+        '8' to listOf("⅛", "⅜", "⅝", "⅞"),
+        '9' to listOf("⅑", "⅔", "⅗", "⅘"),
+        '0' to listOf("⅒", "⁰", "°", "′")
+    )
+
+    private fun digit(code: String): KeySpec = sym(code, alt = FRACTIONS[code[0]] ?: emptyList())
+
+    private val NUMBER_ROW = RowSpec(5, listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { digit(it) })
 
     /** Adds a number row above [spec] when [show] is true, except on number and emoji pages. */
     fun numberRowLayer(layer: Layer, spec: LayerSpec, show: Boolean): LayerSpec {
         if (!show || layer == Layer.NUMBERS || layer == Layer.EMOJI) return spec
         return LayerSpec(listOf(NUMBER_ROW) + spec.rows)
+    }
+
+    private val TAB = KeySpec(
+        id = "tab",
+        label = "TAB",
+        action = KeyAction.TAB,
+        weight = 0.95f,
+        category = MODIFIER,
+        altCodes = emptyList()
+    )
+
+    /** Adds an optional TAB key at the start of the bottom row on the letters page. */
+    fun tabKeyLayer(layer: Layer, spec: LayerSpec, show: Boolean): LayerSpec {
+        if (!show || layer != Layer.LETTERS || spec.rows.isEmpty()) return spec
+        val rows = spec.rows.toMutableList()
+        val lastIndex = rows.lastIndex
+        if (rows[lastIndex].keys.any { it.action == KeyAction.TAB }) return spec
+        val row = rows[lastIndex]
+        rows[lastIndex] = row.copy(keys = listOf(TAB) + row.keys)
+        return LayerSpec(rows)
     }
 
     private fun keyId(code: String): String {
@@ -158,7 +194,7 @@ object BuiltinLayouts {
     )
 
     private val numbersRows: List<RowSpec> = listOf(
-        RowSpec(5, symbols("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")),
+        RowSpec(5, listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { digit(it) }),
         RowSpec(5, symbols("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")),
         RowSpec(4, listOf(sym("*"), COMMA, EXCLAMATION, QUESTION, sym(":"), sym(";"), sym("'"), sym("\""), BKSP)),
         RowSpec(5, listOf(LAYER_ABC, EMOJI_KEY, PASTE_KEY, LAYER_SYM1, SPACE_L, SPACE_R, PERIOD, ENTER))
