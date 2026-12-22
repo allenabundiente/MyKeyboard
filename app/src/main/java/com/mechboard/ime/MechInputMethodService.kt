@@ -21,11 +21,16 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import com.mechboard.feedback.FeedbackEngine
+import com.mechboard.input.CtrlCommand
 import com.mechboard.input.EditorBridge
 import com.mechboard.input.InputController
+import com.mechboard.input.trailingWordDeletionCodePoints
 import com.mechboard.layout.BuiltinLayouts
 import com.mechboard.layout.FieldProfile
+import com.mechboard.layout.KeyCustomizationEngine
+import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyAction
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.Layer
@@ -63,10 +68,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var floatingDragStartX: Float = 0f
     private var floatingDragStartY: Float = 0f
     private var fullWindowLayoutApplied: Boolean = false
+    private var inputViewAttached: Boolean = false
     private var dockedWindowHeight: Int = Int.MIN_VALUE
     private var dockedInputAreaHeight: Int = Int.MIN_VALUE
     private var dockedInputAreaGravity: Int = Int.MIN_VALUE
     private var numberRowEnabled: Boolean = false
+    private var keyCustomizations: KeyCustomizations = KeyCustomizations()
     private var feedback: FeedbackEngine? = null
     private lateinit var settingsStore: SettingsStore
     private lateinit var packRepository: PackRepository
@@ -95,6 +102,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onCreateInputView(): View {
+        inputViewAttached = false
         window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -189,6 +197,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun setInputView(view: View) {
         super.setInputView(view)
+        inputViewAttached = true
+        // The system has just set its own docked window layout. Record it fresh
+        // before floating mode changes the window and inputArea heights.
+        dockedWindowHeight = Int.MIN_VALUE
+        dockedInputAreaHeight = Int.MIN_VALUE
+        dockedInputAreaGravity = Int.MIN_VALUE
         applyFloatingWindowLayout(force = true)
     }
 
@@ -260,9 +274,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onKeyDown(key: KeySpec) {
         if (!::controller.isInitialized) return
+        val ctrlWasActive = controller.ctrlActive
         controller.handleKey(key, SystemClock.uptimeMillis())
         feedback?.triggerPress(key.category)
-        if (key.action == KeyAction.BACKSPACE) startBackspaceRepeat()
+        if (key.action == KeyAction.BACKSPACE) {
+            if (ctrlWasActive) stopBackspaceRepeat() else startBackspaceRepeat()
+        }
         syncView(forceLayer = false)
     }
 
@@ -271,6 +288,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onKeyLongPress(key: KeySpec): List<String> = controller.alternatesFor(key)
+
+    override fun onKeyPreviewAlternates(key: KeySpec): List<String> =
+        if (!::controller.isInitialized || controller.profile == FieldProfile.PASSWORD) emptyList() else key.altCodes
 
     override fun onAlternateSelected(key: KeySpec, text: String) {
         if (!::controller.isInitialized) return
@@ -306,6 +326,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         controller.suggestionsEnabled = shared.suggestionsEnabled
         numberRowEnabled = shared.numberRowEnabled
         activePack = packRepository.loadActive(settingsStore.activePackId())
+        keyCustomizations = settingsStore.keyCustomizations()
         val pack = activePack?.pack
         view.setLayoutConfig(pack?.layout ?: BuiltinLayouts.defaultConfig)
         val palette = pack?.theme ?: BuiltinThemes.byId(shared.themeId)
@@ -340,6 +361,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     /** Moves the IME window between wrapped docked height and full-height floating mode. */
     private fun applyFloatingWindowLayout(force: Boolean) {
+        if (!inputViewAttached) return
         val floating = keyboardMode == LayoutConfig.MODE_FLOATING
         if (!force && floating == fullWindowLayoutApplied) return
         fullWindowLayoutApplied = floating
@@ -352,19 +374,40 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         if (floating && areaParams is FrameLayout.LayoutParams && dockedInputAreaGravity == Int.MIN_VALUE) {
             dockedInputAreaGravity = areaParams.gravity
         }
-        val windowHeight = if (floating) ViewGroup.LayoutParams.MATCH_PARENT else dockedWindowHeight
-        if (windowHeight != Int.MIN_VALUE && attrs.height != windowHeight) {
+        // Docked mode always wraps content. This also protects the return from
+        // floating if a saved docked value is missing or was full height.
+        val savedWindowHeight = dockedWindowHeight
+        val windowHeight = if (floating) {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        } else {
+            if (savedWindowHeight != Int.MIN_VALUE && savedWindowHeight != ViewGroup.LayoutParams.MATCH_PARENT) {
+                savedWindowHeight
+            } else {
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+        }
+        if (attrs.height != windowHeight) {
             attrs.height = windowHeight
             win.setAttributes(attrs)
         }
-        val areaHeight = if (floating) ViewGroup.LayoutParams.MATCH_PARENT else dockedInputAreaHeight
-        if (areaParams != null && areaHeight != Int.MIN_VALUE && areaParams.height != areaHeight) {
+        val savedAreaHeight = dockedInputAreaHeight
+        val areaHeight = if (floating) {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        } else {
+            if (savedAreaHeight != Int.MIN_VALUE && savedAreaHeight != ViewGroup.LayoutParams.MATCH_PARENT) {
+                savedAreaHeight
+            } else {
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+        }
+        if (areaParams != null && areaParams.height != areaHeight) {
             areaParams.height = areaHeight
             inputArea?.layoutParams = areaParams
         }
         if (areaParams is FrameLayout.LayoutParams) {
-            val gravity = if (floating) Gravity.BOTTOM else dockedInputAreaGravity
-            if (gravity != Int.MIN_VALUE && areaParams.gravity != gravity) {
+            val savedGravity = dockedInputAreaGravity
+            val gravity = if (floating) Gravity.BOTTOM else if (savedGravity != Int.MIN_VALUE) savedGravity else Gravity.BOTTOM
+            if (areaParams.gravity != gravity) {
                 areaParams.gravity = gravity
                 inputArea?.layoutParams = areaParams
             }
@@ -530,10 +573,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             } else {
                 BuiltinLayouts.layer(currentProfile, currentLayer)
             }
-            val spec = BuiltinLayouts.numberRowLayer(currentLayer, baseSpec, numberRowEnabled)
+            val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(currentLayer))
+            val spec = BuiltinLayouts.numberRowLayer(currentLayer, customized, numberRowEnabled)
             view.setLayer(spec)
         }
         view.setShiftState(controller.shift.state)
+        view.setCtrlActive(controller.ctrlActive)
         view.setEnterLabel(controller.enterLabel)
         suggestionBar?.setSuggestions(controller.currentSuggestions())
     }
@@ -616,6 +661,53 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             val code = if (direction < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+
+        override fun performCtrlCommand(command: CtrlCommand) {
+            val ic = currentInputConnection ?: return
+            when (command) {
+                CtrlCommand.SELECT_ALL -> if (!ic.performContextMenuAction(android.R.id.selectAll)) {
+                    sendCtrlKey(ic, KeyEvent.KEYCODE_A)
+                }
+                CtrlCommand.COPY -> if (!ic.performContextMenuAction(android.R.id.copy)) {
+                    sendCtrlKey(ic, KeyEvent.KEYCODE_C)
+                }
+                CtrlCommand.CUT -> if (!ic.performContextMenuAction(android.R.id.cut)) {
+                    sendCtrlKey(ic, KeyEvent.KEYCODE_X)
+                }
+                CtrlCommand.PASTE -> if (!ic.performContextMenuAction(android.R.id.paste)) {
+                    pasteFromClipboard()
+                }
+                CtrlCommand.UNDO -> if (!ic.performContextMenuAction(android.R.id.undo)) {
+                    sendCtrlKey(ic, KeyEvent.KEYCODE_Z)
+                }
+                CtrlCommand.REDO -> if (!ic.performContextMenuAction(android.R.id.redo)) {
+                    sendCtrlKey(ic, KeyEvent.KEYCODE_Y)
+                }
+                CtrlCommand.DELETE_WORD -> {
+                    val selected = ic.getSelectedText(0)
+                    if (!selected.isNullOrEmpty()) {
+                        ic.commitText("", 1)
+                        return
+                    }
+                    val before = ic.getTextBeforeCursor(128, 0)?.toString() ?: return
+                    val count = trailingWordDeletionCodePoints(before)
+                    if (count <= 0) return
+                    if (!ic.deleteSurroundingTextInCodePoints(count, 0)) {
+                        repeat(count) {
+                            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+                            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+                        }
+                    }
+                }
+            }
+        }
+
+        private fun sendCtrlKey(ic: InputConnection, keyCode: Int) {
+            val now = SystemClock.uptimeMillis()
+            val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0, meta))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0, meta))
         }
     }
 }

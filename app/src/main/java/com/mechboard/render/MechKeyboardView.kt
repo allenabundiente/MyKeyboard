@@ -56,6 +56,15 @@ class MechKeyboardView(context: Context) : View(context) {
 
         /** Called when the user slides on a space key: -1 left, +1 right. */
         fun onSpaceSlide(direction: Int) {}
+
+        /** Hidden alternates shown in the key press preview. */
+        fun onKeyPreviewAlternates(key: KeySpec): List<String> = key.altCodes
+
+        /** Edit mode: a key was tapped to select it. */
+        fun onKeyEditSelected(key: KeySpec) {}
+
+        /** Edit mode: a key was dragged onto another key and should swap with it. */
+        fun onKeyEditSwap(fromKey: KeySpec, toKey: KeySpec) {}
     }
 
     var listener: Listener? = null
@@ -73,7 +82,19 @@ class MechKeyboardView(context: Context) : View(context) {
     private var oneHanded: String = "off"
     private var theme: ThemePalette = BuiltinTheme.default
     private var shiftState: ShiftState = ShiftState.OFF
+    private var ctrlActive: Boolean = false
     private var enterLabel: String = "Enter"
+    private var editMode: Boolean = false
+    private var editSelectedKeyId: String? = null
+    private var editSelectedIndex: Int = -1
+    private var editTargetIndex: Int = -1
+    private var editDragIndex: Int = -1
+    private var editDownIndex: Int = -1
+    private var editDownX: Float = 0f
+    private var editDownY: Float = 0f
+    private var editDragging: Boolean = false
+    private var editDragX: Float = 0f
+    private var editDragY: Float = 0f
 
     private val density = resources.displayMetrics.density
     private val paddingPx = PADDING_DP * density
@@ -91,6 +112,8 @@ class MechKeyboardView(context: Context) : View(context) {
     private val popupBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val popupSelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val popupBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val editSelectPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val editTargetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.CENTER
@@ -116,6 +139,8 @@ class MechKeyboardView(context: Context) : View(context) {
     private var animVel = FloatArray(0)
     private var shiftIndices = IntArray(0)
     private var shiftIndexCount = 0
+    private var ctrlIndices = IntArray(0)
+    private var ctrlIndexCount = 0
     private val pointerKeys = SparseIntArray()
     private val spaceStepPx = SPACE_SLIDE_STEP_DP * density
     private var spacePointerId = -1
@@ -142,6 +167,21 @@ class MechKeyboardView(context: Context) : View(context) {
     private val popupTextSize = FloatArray(MAX_ALTERNATES)
     private var popupBgColor = theme.colorsFor("space_l", "space").face
     private var popupTextColor = theme.colorsFor("alpha", "alpha").face
+    private var previewActive = false
+    private var previewPointerId = -1
+    private var previewKeyIndex = -1
+    private var previewLeft = 0f
+    private var previewRight = 0f
+    private var previewTop = 0f
+    private var previewBottom = 0f
+    private var previewLabel: String? = null
+    private var previewTextSize = 0f
+    private var previewAltCount = 0
+    private val previewAltLabels: Array<String?> = arrayOfNulls(MAX_ALTERNATES)
+    private val previewAltLeft = FloatArray(MAX_ALTERNATES)
+    private val previewAltRight = FloatArray(MAX_ALTERNATES)
+    private val previewAltTextSize = FloatArray(MAX_ALTERNATES)
+    private var previewAltColor = theme.shiftOneShot.face
     private var lastFrameMs = 0L
 
     private val longPressRunnable = Runnable { checkLongPress() }
@@ -149,6 +189,8 @@ class MechKeyboardView(context: Context) : View(context) {
     init {
         borderPaint.strokeWidth = borderWidthPx
         popupBorderPaint.strokeWidth = 1.25f * density
+        editSelectPaint.strokeWidth = 2.5f * density
+        editTargetPaint.strokeWidth = 2.5f * density
         contentDescription = "MechBoard keyboard"
     }
 
@@ -160,6 +202,7 @@ class MechKeyboardView(context: Context) : View(context) {
         borderPaint.strokeWidth = borderWidthPx
         popupBgColor = newTheme.colorsFor("space_l", "space").face
         popupTextColor = newTheme.colorsFor("alpha", "alpha").face
+        previewAltColor = newTheme.shiftOneShot.face
         updateBorderRect()
         applyColors()
         updateLabels()
@@ -261,6 +304,32 @@ class MechKeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
+    fun setCtrlActive(active: Boolean) {
+        if (ctrlActive == active) return
+        ctrlActive = active
+        applyColors()
+        invalidate()
+    }
+
+    /** Edit mode turns key drags into swaps and taps into selections. Typing stops. */
+    fun setEditMode(enabled: Boolean) {
+        if (editMode == enabled) return
+        editMode = enabled
+        cancelActiveTouches()
+        resetEditDrag()
+        parent?.requestDisallowInterceptTouchEvent(false)
+        if (!enabled) editSelectedKeyId = null
+        updateEditIndices()
+        invalidate()
+    }
+
+    fun setEditSelectedKey(keyId: String?) {
+        if (editSelectedKeyId == keyId) return
+        editSelectedKeyId = keyId
+        updateEditIndices()
+        invalidate()
+    }
+
     fun setEnterLabel(label: String) {
         if (enterLabel == label) return
         enterLabel = label
@@ -345,11 +414,18 @@ class MechKeyboardView(context: Context) : View(context) {
         anim = FloatArray(n)
         animVel = FloatArray(n)
         shiftIndices = IntArray(n)
+        ctrlIndices = IntArray(n)
         var sCount = 0
+        var cCount = 0
         for (i in 0 until n) {
-            if (specs[i]!!.action == KeyAction.SHIFT) shiftIndices[sCount++] = i
+            when (specs[i]!!.action) {
+                KeyAction.SHIFT -> shiftIndices[sCount++] = i
+                KeyAction.CTRL -> ctrlIndices[cCount++] = i
+                else -> {}
+            }
         }
         shiftIndexCount = sCount
+        ctrlIndexCount = cCount
         pointerKeys.clear()
         handler.removeCallbacks(longPressRunnable)
         pendingSince.clear()
@@ -358,8 +434,14 @@ class MechKeyboardView(context: Context) : View(context) {
         popupPointerId = -1
         popupKeyIndex = -1
         popupCount = 0
+        previewActive = false
+        previewPointerId = -1
+        previewKeyIndex = -1
+        previewAltCount = 0
         spacePointerId = -1
         spaceAccum = 0f
+        resetEditDrag()
+        updateEditIndices()
         applyColors()
         updateLabels()
     }
@@ -368,7 +450,8 @@ class MechKeyboardView(context: Context) : View(context) {
         if (keyCount == 0) return
         for (i in 0 until keyCount) {
             val spec = specs[i]!!
-            val c = theme.colorsFor(spec.id, spec.category)
+            val c = spec.customColor?.let { ThemePalette.customKeyColors(it) }
+                ?: theme.colorsFor(spec.id, spec.category)
             faceColors[i] = c.face
             skirtColors[i] = c.skirt
             textColors[i] = c.text
@@ -384,6 +467,14 @@ class MechKeyboardView(context: Context) : View(context) {
                 faceColors[i] = active.face
                 skirtColors[i] = active.skirt
                 textColors[i] = active.text
+            }
+        }
+        if (ctrlActive) {
+            for (j in 0 until ctrlIndexCount) {
+                val i = ctrlIndices[j]
+                faceColors[i] = theme.shiftOneShot.face
+                skirtColors[i] = theme.shiftOneShot.skirt
+                textColors[i] = theme.shiftOneShot.text
             }
         }
     }
@@ -498,6 +589,77 @@ class MechKeyboardView(context: Context) : View(context) {
             }
         }
 
+        // Key press preview with the hidden alternates.
+        if (previewActive && previewKeyIndex in 0 until keyCount && !editMode) {
+            scratch.set(previewLeft, previewTop, previewRight, previewBottom)
+            popupBgPaint.color = popupBgColor
+            canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, popupBgPaint)
+            popupBorderPaint.color = theme.chassisBorder
+            canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, popupBorderPaint)
+
+            val bigTop = previewTop + POPUP_PAD_DP * density
+            val bigCenterY = if (previewAltCount > 0) {
+                bigTop + PREVIEW_BIG_H_DP * density * 0.5f
+            } else {
+                (previewTop + previewBottom) * 0.5f
+            }
+            val mainLabel = previewLabel
+            if (!mainLabel.isNullOrEmpty()) {
+                textPaint.color = popupTextColor
+                textPaint.textSize = previewTextSize
+                val baseline = bigCenterY - (textPaint.descent() + textPaint.ascent()) * 0.5f
+                canvas.drawText(mainLabel, (previewLeft + previewRight) * 0.5f, baseline, textPaint)
+            }
+            if (previewAltCount > 0) {
+                textPaint.color = previewAltColor
+                val altCenterY = bigTop + PREVIEW_BIG_H_DP * density + PREVIEW_ALT_H_DP * density * 0.5f
+                for (i in 0 until previewAltCount) {
+                    val label = previewAltLabels[i] ?: continue
+                    textPaint.textSize = previewAltTextSize[i]
+                    val baseline = altCenterY - (textPaint.descent() + textPaint.ascent()) * 0.5f
+                    canvas.drawText(label, (previewAltLeft[i] + previewAltRight[i]) * 0.5f, baseline, textPaint)
+                }
+            }
+        }
+
+        // Edit mode: selected key, swap target and dragged key copy.
+        if (editMode && keyCount > 0) {
+            if (editSelectedIndex in 0 until keyCount) {
+                val i = editSelectedIndex
+                editSelectPaint.color = theme.shiftOneShot.face
+                scratch.set(kl[i] + 1.5f, kt[i] + 1.5f, kr[i] - 1.5f, kb[i] - 1.5f)
+                canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, editSelectPaint)
+            }
+            if (editDragging && editTargetIndex in 0 until keyCount && editTargetIndex != editDragIndex) {
+                val i = editTargetIndex
+                editTargetPaint.color = theme.ledCapsLock
+                scratch.set(kl[i] + 1.5f, kt[i] + 1.5f, kr[i] - 1.5f, kb[i] - 1.5f)
+                canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, editTargetPaint)
+            }
+            if (editDragging && editDragIndex in 0 until keyCount) {
+                val i = editDragIndex
+                val halfW = (kr[i] - kl[i]) * 0.5f
+                val halfH = (kb[i] - kt[i]) * 0.5f
+                val left = editDragX - halfW
+                val top = editDragY - halfH
+                val right = left + kr[i] - kl[i]
+                val bottom = top + kb[i] - kt[i]
+                skirtPaint.color = skirtColors[i]
+                scratch.set(left, top + maxTravelPx, right, bottom + maxTravelPx)
+                canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, skirtPaint)
+                facePaint.color = faceColors[i]
+                scratch.set(left, top, right, bottom)
+                canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, facePaint)
+                val dragLabel = labels[i]
+                if (!dragLabel.isNullOrEmpty()) {
+                    textPaint.color = textColors[i]
+                    textPaint.textSize = textSizes[i]
+                    val baseline = scratch.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f
+                    canvas.drawText(dragLabel, scratch.centerX(), baseline, textPaint)
+                }
+            }
+        }
+
         // Accent popup above the held key.
         if (popupActive && popupCount > 0) {
             scratch.set(popupLeft, popupTop, popupRight, popupBottom)
@@ -532,6 +694,10 @@ class MechKeyboardView(context: Context) : View(context) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (editMode) {
+            handleEditTouch(event)
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 if (popupActive) finishPopup(commit = false)
@@ -547,6 +713,7 @@ class MechKeyboardView(context: Context) : View(context) {
                         pressedCount[keyIdx]++
                         invalidate()
                         val spec = specs[keyIdx]!!
+                        preparePressPreview(keyIdx, pid)
                         listener?.onKeyDown(spec)
                         if (spec.action == KeyAction.SPACE && spacePointerId == -1) {
                             spacePointerId = pid
@@ -610,6 +777,7 @@ class MechKeyboardView(context: Context) : View(context) {
                 } else {
                     cancelPending(pid)
                     releasePointer(pid)
+                    clearPressPreview(pid)
                 }
                 if (pendingSince.size() == 0) handler.removeCallbacks(longPressRunnable)
             }
@@ -621,6 +789,10 @@ class MechKeyboardView(context: Context) : View(context) {
                 popupPointerId = -1
                 popupKeyIndex = -1
                 popupCount = 0
+                previewActive = false
+                previewPointerId = -1
+                previewKeyIndex = -1
+                previewAltCount = 0
                 spacePointerId = -1
                 spaceAccum = 0f
                 for (i in 0 until pointerKeys.size()) {
@@ -679,6 +851,10 @@ class MechKeyboardView(context: Context) : View(context) {
     }
 
     private fun openPopup(pid: Int, keyIdx: Int, alts: List<String>) {
+        previewActive = false
+        previewPointerId = -1
+        previewKeyIndex = -1
+        previewAltCount = 0
         preparePopup(keyIdx, alts)
         popupActive = true
         popupPointerId = pid
@@ -788,6 +964,196 @@ class MechKeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
+    private fun hitKeyAt(x: Float, y: Float): Int {
+        val res = result ?: return -1
+        val idx = engine.hitTest(res, x, y)
+        return if (idx in 0 until keyCount) idx else -1
+    }
+
+    private fun updateEditIndices() {
+        var selected = -1
+        if (editSelectedKeyId != null) {
+            for (i in 0 until keyCount) {
+                if (specs[i]?.id == editSelectedKeyId) {
+                    selected = i
+                    break
+                }
+            }
+        }
+        editSelectedIndex = selected
+    }
+
+    private fun resetEditDrag() {
+        editTargetIndex = -1
+        editDragIndex = -1
+        editDownIndex = -1
+        editDownX = 0f
+        editDownY = 0f
+        editDragging = false
+        editDragX = 0f
+        editDragY = 0f
+    }
+
+    private fun cancelActiveTouches() {
+        handler.removeCallbacks(longPressRunnable)
+        pendingSince.clear()
+        pendingDown.clear()
+        popupActive = false
+        popupPointerId = -1
+        popupKeyIndex = -1
+        popupCount = 0
+        previewActive = false
+        previewPointerId = -1
+        previewKeyIndex = -1
+        previewAltCount = 0
+        spacePointerId = -1
+        spaceAccum = 0f
+        pointerKeys.clear()
+        if (pressedCount.isNotEmpty()) pressedCount.fill(0)
+    }
+
+    private fun handleEditTouch(event: MotionEvent) {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val x = event.getX(0)
+                val y = event.getY(0)
+                val idx = hitKeyAt(x, y)
+                resetEditDrag()
+                editDownIndex = idx
+                editDragIndex = idx
+                editDownX = x
+                editDownY = y
+                editDragX = x
+                editDragY = y
+                invalidate()
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (editDownIndex in 0 until keyCount) {
+                    val x = event.getX(0)
+                    val y = event.getY(0)
+                    if (!editDragging) {
+                        val dx = x - editDownX
+                        val dy = y - editDownY
+                        if (dx * dx + dy * dy > touchSlop * touchSlop) editDragging = true
+                    }
+                    if (editDragging) {
+                        editDragX = x
+                        editDragY = y
+                        val target = hitKeyAt(x, y)
+                        editTargetIndex = if (target in 0 until keyCount && target != editDragIndex) target else -1
+                        invalidate()
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (editDownIndex in 0 until keyCount) {
+                    val fromIdx = editDragIndex
+                    if (editDragging && editTargetIndex in 0 until keyCount && editTargetIndex != fromIdx) {
+                        val from = specs.getOrNull(fromIdx)
+                        val to = specs.getOrNull(editTargetIndex)
+                        if (from != null && to != null) listener?.onKeyEditSwap(from, to)
+                    } else if (!editDragging) {
+                        specs.getOrNull(editDownIndex)?.let { listener?.onKeyEditSelected(it) }
+                    }
+                }
+                resetEditDrag()
+                parent?.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                resetEditDrag()
+                parent?.requestDisallowInterceptTouchEvent(false)
+                invalidate()
+            }
+            else -> {}
+        }
+    }
+
+    private fun preparePressPreview(keyIdx: Int, pid: Int) {
+        val res = result ?: return
+        val spec = specs[keyIdx] ?: return
+        val label = labels[keyIdx] ?: spec.label
+        val hidden = if (spec.action == KeyAction.CHARACTER && spec.altCodes.isNotEmpty()) {
+            listener?.onKeyPreviewAlternates(spec) ?: spec.altCodes
+        } else {
+            emptyList()
+        }
+        val count = minOf(hidden.size, MAX_ALTERNATES)
+        val pad = POPUP_PAD_DP * density
+        val bigH = PREVIEW_BIG_H_DP * density
+        val altH = if (count > 0) PREVIEW_ALT_H_DP * density else 0f
+        val panelH = pad * 2f + bigH + altH
+        val contentLeft = res.contentLeft
+        val contentRight = res.contentRight
+        val contentTop = res.contentTop
+        val contentBottom = res.contentBottom
+        val available = (contentRight - contentLeft).coerceAtLeast(1f)
+        val cellGap = PREVIEW_CELL_GAP_DP * density
+        val gaps = if (count > 1) cellGap * (count - 1) else 0f
+        var cellW = PREVIEW_CELL_W_DP * density
+        if (count > 0 && cellW * count + gaps + pad * 2f > available) {
+            cellW = ((available - gaps - pad * 2f) / count).coerceAtLeast(8f * density)
+        }
+        val panelW = if (count > 0) {
+            cellW * count + gaps + pad * 2f
+        } else {
+            val minW = minOf(38f * density, available)
+            ((label.length + 2) * 14f * density).coerceIn(minW, available)
+        }
+        val keyCenterX = (kl[keyIdx] + kr[keyIdx]) * 0.5f
+        var left = keyCenterX - panelW * 0.5f
+        val maxLeft = (contentRight - panelW).coerceAtLeast(contentLeft)
+        left = left.coerceIn(contentLeft, maxLeft)
+        previewLeft = left
+        previewRight = left + panelW
+        val keyGap = POPUP_KEY_GAP_DP * density
+        var top = kt[keyIdx] - keyGap - panelH
+        if (top < contentTop) {
+            top = kb[keyIdx] + keyGap
+            val maxTop = (contentBottom - panelH).coerceAtLeast(contentTop)
+            if (top > maxTop) top = maxTop
+        }
+        previewTop = top
+        previewBottom = top + panelH
+        previewLabel = label
+        var mainSize = PREVIEW_BIG_TEXT_DP * density
+        val byWidth = (panelW - pad * 2f) / (label.length.coerceAtLeast(1) * 0.62f)
+        if (mainSize > byWidth) mainSize = byWidth
+        if (mainSize < 9f * density) mainSize = 9f * density
+        previewTextSize = mainSize
+        previewAltCount = count
+        if (count > 0) {
+            var cx = previewLeft + pad
+            for (i in 0 until count) {
+                val alt = hidden[i]
+                previewAltLabels[i] = alt
+                previewAltLeft[i] = cx
+                previewAltRight[i] = cx + cellW
+                val inner = (cellW - PREVIEW_TEXT_INSET_DP * density).coerceAtLeast(4f * density)
+                val altByWidth = inner / (alt.length.coerceAtLeast(1) * 0.62f)
+                previewAltTextSize[i] = (PREVIEW_ALT_TEXT_DP * density)
+                    .coerceAtMost(altByWidth)
+                    .coerceAtLeast(PREVIEW_ALT_MIN_DP * density)
+                cx += cellW + cellGap
+            }
+            for (i in count until MAX_ALTERNATES) previewAltLabels[i] = null
+        }
+        previewActive = true
+        previewPointerId = pid
+        previewKeyIndex = keyIdx
+        invalidate()
+    }
+
+    private fun clearPressPreview(pid: Int) {
+        if (!previewActive || previewPointerId != pid) return
+        previewActive = false
+        previewPointerId = -1
+        previewKeyIndex = -1
+        previewAltCount = 0
+        invalidate()
+    }
+
     companion object {
         const val KEY_ROW_DP = 52f
         const val MIN_ROW_HEIGHT_DP = 40f
@@ -804,5 +1170,13 @@ class MechKeyboardView(context: Context) : View(context) {
         private const val POPUP_KEY_GAP_DP = 6f
         private const val POPUP_TEXT_MAX_DP = 20f
         private const val POPUP_TEXT_MIN_DP = 9f
+        private const val PREVIEW_BIG_H_DP = 28f
+        private const val PREVIEW_ALT_H_DP = 18f
+        private const val PREVIEW_CELL_W_DP = 26f
+        private const val PREVIEW_CELL_GAP_DP = 2f
+        private const val PREVIEW_BIG_TEXT_DP = 18f
+        private const val PREVIEW_ALT_TEXT_DP = 12f
+        private const val PREVIEW_ALT_MIN_DP = 7f
+        private const val PREVIEW_TEXT_INSET_DP = 3f
     }
 }

@@ -31,6 +31,21 @@ data class ThemePalette(
         val DEFAULT_OVERRIDES: Map<String, KeyColors> = mapOf(
             "f" to KeyColors(0xFFD9D2B0.toInt(), 0xFF8F8A6E.toInt(), 0xFF121210.toInt())
         )
+
+        /** Builds readable skirt and text colors from a user key color. */
+        fun customKeyColors(color: Int): KeyColors {
+            val face = color or 0xFF000000.toInt()
+            val r = (face shr 16) and 0xFF
+            val g = (face shr 8) and 0xFF
+            val b = face and 0xFF
+            val sr = (r * 0.62f).toInt().coerceIn(0, 255)
+            val sg = (g * 0.62f).toInt().coerceIn(0, 255)
+            val sb = (b * 0.62f).toInt().coerceIn(0, 255)
+            val skirt = (0xFF shl 24) or (sr shl 16) or (sg shl 8) or sb
+            val luminance = 0.299f * r + 0.587f * g + 0.114f * b
+            val text = if (luminance > 140f) 0xFF121210.toInt() else 0xFFF3EFE0.toInt()
+            return KeyColors(face, skirt, text)
+        }
     }
 }
 

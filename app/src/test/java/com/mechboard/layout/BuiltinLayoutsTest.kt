@@ -121,7 +121,15 @@ class BuiltinLayoutsTest {
             assertNotNull(key)
             assertTrue("missing $accented on $base", key!!.altCodes.contains(accented))
         }
-        assertTrue(BuiltinLayouts.key(Layer.LETTERS, "sym_2e")!!.altCodes.contains(".com"))
+        val period = BuiltinLayouts.key(Layer.LETTERS, "sym_2e")!!
+        assertTrue(period.altCodes.contains(".com"))
+        assertTrue(period.altCodes.contains(","))
+        assertTrue(period.altCodes.contains(";"))
+        // The letters row has Ctrl in place of comma.
+        val ctrl = BuiltinLayouts.key(Layer.LETTERS, "ctrl")
+        assertNotNull(ctrl)
+        assertEquals(KeyAction.CTRL, ctrl!!.action)
+        org.junit.Assert.assertNull(BuiltinLayouts.key(Layer.LETTERS, "sym_2c"))
     }
 
     @Test

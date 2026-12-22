@@ -1,5 +1,10 @@
 package com.mechboard.settings
 
+import com.mechboard.layout.KeyCustomizationLimits
+import com.mechboard.layout.KeyCustomizations
+import com.mechboard.layout.KeyStyle
+import com.mechboard.layout.Layer
+import com.mechboard.layout.LayerCustomization
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.Json
 import com.mechboard.pack.JsonParseException
@@ -124,6 +129,78 @@ object SettingsLimits {
     )
 }
 
+/** JSON map codec for custom key order, colors and sizes. Settings only. */
+object KeyCustomizationCodec {
+    private val LAYER_NAMES = mapOf(
+        "letters" to Layer.LETTERS,
+        "numbers" to Layer.NUMBERS,
+        "symbols1" to Layer.SYMBOLS1,
+        "symbols2" to Layer.SYMBOLS2,
+        "emoji" to Layer.EMOJI
+    )
+    private val COLOR_PATTERN = Regex("^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$")
+
+    fun encode(customizations: KeyCustomizations): Map<String, Any?> {
+        val clean = KeyCustomizationLimits.normalize(customizations)
+        val layers = LinkedHashMap<String, Any?>()
+        for ((name, layer) in LAYER_NAMES) {
+            val customization = clean.layers[layer] ?: continue
+            val obj = LinkedHashMap<String, Any?>()
+            if (customization.order.isNotEmpty()) obj["order"] = customization.order
+            if (customization.styles.isNotEmpty()) {
+                val styles = LinkedHashMap<String, Any?>()
+                for ((id, style) in customization.styles) {
+                    val item = LinkedHashMap<String, Any?>()
+                    style.colorArgb?.let { item["color"] = colorHex(it) }
+                    if (style.sizeScale != KeyCustomizationLimits.DEFAULT_SIZE) item["size"] = style.sizeScale
+                    styles[id] = item
+                }
+                obj["styles"] = styles
+            }
+            if (obj.isNotEmpty()) layers[name] = obj
+        }
+        return linkedMapOf("layers" to layers)
+    }
+
+    fun decode(value: Any?): KeyCustomizations {
+        val root = value as? Map<*, *> ?: return KeyCustomizations()
+        val layersObj = root["layers"] as? Map<*, *> ?: return KeyCustomizations()
+        val layers = LinkedHashMap<Layer, LayerCustomization>()
+        for ((name, layerValue) in layersObj) {
+            val layer = LAYER_NAMES[name as? String] ?: continue
+            val obj = layerValue as? Map<*, *> ?: continue
+            val order = (obj["order"] as? List<*>)?.mapNotNull { it as? String } ?: emptyList()
+            val styles = LinkedHashMap<String, KeyStyle>()
+            val stylesObj = obj["styles"] as? Map<*, *>
+            if (stylesObj != null) {
+                for ((keyId, styleValue) in stylesObj) {
+                    val id = keyId as? String ?: continue
+                    val styleObj = styleValue as? Map<*, *> ?: continue
+                    val color = parseColor(styleObj["color"] as? String)
+                    val size = (styleObj["size"] as? Double)?.toFloat() ?: KeyCustomizationLimits.DEFAULT_SIZE
+                    styles[id] = KeyStyle(color, size)
+                }
+            }
+            val clean = KeyCustomizationLimits.normalize(LayerCustomization(order, styles))
+            if (clean.order.isNotEmpty() || clean.styles.isNotEmpty()) layers[layer] = clean
+        }
+        return KeyCustomizations(layers)
+    }
+
+    private fun colorHex(color: Int): String {
+        val full = color or 0xFF000000.toInt()
+        return "#" + Integer.toHexString(full).padStart(8, '0').uppercase()
+    }
+
+    private fun parseColor(text: String?): Int? {
+        val s = text ?: return null
+        if (!COLOR_PATTERN.matches(s)) return null
+        val hex = s.substring(1)
+        val parsed = hex.toLongOrNull(16) ?: return null
+        return if (hex.length == 6) (0xFF000000L or parsed).toInt() else parsed.toInt()
+    }
+}
+
 /** Plain-text settings backup. It holds settings only, never typed text. */
 object SettingsBackup {
     const val VERSION = 1
@@ -133,14 +210,16 @@ object SettingsBackup {
         val shared: KeyboardSettings,
         val portrait: OrientationSettings,
         val landscape: OrientationSettings,
-        val activePackId: String?
+        val activePackId: String?,
+        val keyCustomizations: KeyCustomizations = KeyCustomizations()
     )
 
     fun encode(
         shared: KeyboardSettings,
         portrait: OrientationSettings,
         landscape: OrientationSettings,
-        activePackId: String?
+        activePackId: String?,
+        keyCustomizations: KeyCustomizations = KeyCustomizations()
     ): String {
         val root = LinkedHashMap<String, Any?>()
         root["version"] = VERSION
@@ -154,6 +233,7 @@ object SettingsBackup {
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
         root["landscape"] = orientationMap(landscape)
+        root["keyCustomizations"] = KeyCustomizationCodec.encode(keyCustomizations)
         return Json.write(root)
     }
 
@@ -199,7 +279,8 @@ object SettingsBackup {
                 rowHeightDp = SettingsLimits.defaultRowHeightDp(ScreenOrientation.LANDSCAPE),
                 splitGapDp = SettingsLimits.DEFAULT_SPLIT_GAP_DP
             )
-        return Backup(shared, portrait, landscape, activePack)
+        val keyCustomizations = KeyCustomizationCodec.decode(obj["keyCustomizations"])
+        return Backup(shared, portrait, landscape, activePack, keyCustomizations)
     }
 
     private fun decodeOrientation(value: Any?, orientation: ScreenOrientation, smallestWidthDp: Int): OrientationSettings? {

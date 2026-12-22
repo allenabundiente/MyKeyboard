@@ -30,6 +30,15 @@
             android:textColor="@color/accent_orange"
             android:textSize="12sp" />
 
+        <TextView
+            android:id="@+id/versionText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:textColor="@color/ink_dim"
+            android:textSize="11sp" />
+
         <Button
             android:id="@+id/btnEnable"
             android:layout_width="match_parent"
@@ -197,6 +206,96 @@
             android:layout_marginTop="6dp"
             android:background="@drawable/panel_bg"
             android:padding="6dp" />
+
+        <Button
+            android:id="@+id/btnEditKeys"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="EDIT KEYS: OFF" />
+
+        <TextView
+            android:id="@+id/keyEditHelp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="Turn on edit mode to drag keys and change key color or size."
+            android:textColor="@color/ink_dim"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:id="@+id/keyEditorPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <Spinner
+                android:id="@+id/keyLayerSpinner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" />
+
+            <TextView
+                android:id="@+id/keyEditStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="Tap a key to select it. Drag a key onto another key to swap."
+                android:textColor="@color/accent_teal"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/keyColorLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:text="Key color"
+                android:textColor="@color/ink_dim"
+                android:textSize="13sp" />
+
+            <Spinner
+                android:id="@+id/keyColorSpinner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/keySizeLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:fontFamily="monospace"
+                android:text="Key size: 100%"
+                android:textColor="@color/ink_dim"
+                android:textSize="13sp" />
+
+            <SeekBar
+                android:id="@+id/keySizeSeek"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:max="100" />
+
+            <Button
+                android:id="@+id/btnResetKey"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="RESET SELECTED KEY" />
+
+            <Button
+                android:id="@+id/btnResetAllKeys"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="monospace"
+                android:text="RESET ALL KEY CHANGES" />
+
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"

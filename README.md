@@ -13,7 +13,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   switch the key mode for the current orientation, and 123 turns the number row on or
   off. Floating mode shows a movable keyboard panel. Drag its top "DRAG TO MOVE" bar
   anywhere on the screen. The panel width is 80% of the screen, kept between 240 and
-  480 dp. The position is saved per orientation.
+  480 dp. The position is saved per orientation. Switching back to normal restores
+  the wrapped docked window and keyboard height.
 - Floating mode uses a full-height transparent IME window inside the normal IME bounds.
   No overlay permission is needed. The app keeps its full height; touches inside the
   panel go to keys, and touches outside the panel go to the app behind it. The panel can
@@ -33,11 +34,17 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Per-field layouts: number, date and phone fields start on the number page. Email adds
   `@` and `.`. URL adds `/`, `.` and `:`. Password adds `.`, `_` and `-`, has no
   auto-cap, skips long-press accents and never reads the clipboard.
+- Key previews: pressing a key shows a preview bubble with the key label and a row of
+  its hidden long-press symbols. The preview closes when a long-press popup opens.
 - Long-press symbols and accents: hold a key for 350 ms and a popup opens. Slide to
   pick an alternate and lift to type it. Every letter offers symbols (for example hold
   Q for ~ and `, hold L for ? and !). Keys with accents list accents first, then
-  symbols. Shift gives uppercase accents (Á, Ñ, ...); comma and period keep their
-  punctuation alternates.
+  symbols. Shift gives uppercase accents (Á, Ñ, ...). The period key holds comma and
+  other common symbols: `, ; : ! ? - ( ) / @ # .com`.
+- Ctrl key: the letters row has CTRL in place of comma. Tap CTRL, then a key to run a
+  keyboard combination. Ctrl+A selects all, Ctrl+C copies, Ctrl+X cuts, Ctrl+V pastes,
+  Ctrl+Z undoes, Ctrl+Y redoes and Ctrl+Delete deletes the last word. Ctrl+V is blocked
+  in password fields. Tap CTRL again to turn it off.
 - Emoji and clipboard: the EMOJI key (`: )`) opens the emoji panel. The PASTE key reads
   the clipboard once and commits its text. Nothing is stored.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
@@ -52,6 +59,11 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   key height, key mode (normal, split, floating) and split gap. Height, mode, gap and
   floating position save separately per orientation in `SharedPreferences`. No typed
   text is saved.
+- Key editor: turn on EDIT KEYS below the live preview. Pick a layer, then drag a key
+  onto another key to swap their slots. Both keys snap into place. Tap a key to pick
+  its color and size (width). Changes apply to the real keyboard and the preview, and
+  save in settings. RESET SELECTED KEY clears one key style; RESET ALL KEY CHANGES
+  clears all swaps, colors and sizes.
 - Packs: import a `.zip` in the setup screen under PACKS. Packs are data only and never
   run code. Active pack can be changed in the PACKS spinner or set to Built-in default.
   A broken pack falls back to the built-in default.
@@ -132,6 +144,7 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
+- App version 0.2.0 (versionCode 2)
 - JDK 17 or newer (built with Temurin 21)
 - Android SDK Platform 37 (`platforms;android-37.0`) and Build-Tools 36.0.0
 - Set `ANDROID_HOME`, or create `local.properties` with `sdk.dir=/path/to/android-sdk`
@@ -227,7 +240,7 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 
 ```
 app/src/main/java/com/mechboard/
-  layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt    pure Kotlin, JVM-testable
+  layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt, KeyCustomization.kt  pure Kotlin, JVM-testable
   input/    InputLogic.kt, Suggestions.kt                       controller, shift, enter, layers, emoji, paste, local dictionary
   render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt, FloatingDragBar.kt, FloatingKeyboardPolicy.kt  Canvas view, popup, suggestion strip, top bar, floating drag handle and geometry
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
@@ -236,7 +249,7 @@ app/src/main/java/com/mechboard/
   pack/     Json.kt, PackModels.kt, PackZip.kt, PackRepository.kt
 tools/generate_sounds.py                                        CC0 placeholder sound generator
 app/src/test/java/com/mechboard/
-  layout/LayoutEngineTest.kt, BuiltinLayoutsTest.kt
+  layout/LayoutEngineTest.kt, BuiltinLayoutsTest.kt, KeyCustomizationTest.kt
   input/InputControllerTest.kt, SuggestionsTest.kt
   render/FloatingKeyboardPolicyTest.kt
   settings/SettingsModelTest.kt

@@ -18,7 +18,8 @@ enum class KeyAction {
     LAYER_SYMBOLS1,
     LAYER_SYMBOLS2,
     EMOJI,
-    PASTE
+    PASTE,
+    CTRL
 }
 
 /**
@@ -34,7 +35,9 @@ data class KeySpec(
     val weight: Float = 1f,
     val category: String = "alpha",
     val shiftCode: String? = null,
-    val altCodes: List<String> = emptyList()
+    val altCodes: List<String> = emptyList(),
+    /** User color override, or null to use the theme color. */
+    val customColor: Int? = null
 )
 
 /**

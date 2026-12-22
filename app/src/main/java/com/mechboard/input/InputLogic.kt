@@ -52,6 +52,36 @@ object ImeActions {
 
 enum class ShiftState { OFF, ONE_SHOT, CAPS_LOCK }
 
+/** Commands available while the Ctrl key is active. */
+enum class CtrlCommand { SELECT_ALL, COPY, CUT, PASTE, UNDO, REDO, DELETE_WORD }
+
+/** Maps a key to its Ctrl combination, or null when the combination has no command. */
+fun ctrlCommandFor(key: KeySpec): CtrlCommand? {
+    if (key.action == KeyAction.BACKSPACE) return CtrlCommand.DELETE_WORD
+    if (key.action != KeyAction.CHARACTER) return null
+    return when (key.code?.lowercase(Locale.ROOT)) {
+        "a" -> CtrlCommand.SELECT_ALL
+        "c" -> CtrlCommand.COPY
+        "x" -> CtrlCommand.CUT
+        "v" -> CtrlCommand.PASTE
+        "z" -> CtrlCommand.UNDO
+        "y" -> CtrlCommand.REDO
+        else -> null
+    }
+}
+
+/** Code points removed by Ctrl+Backspace: trailing spaces and the word before them. */
+fun trailingWordDeletionCodePoints(text: CharSequence?): Int {
+    if (text.isNullOrEmpty()) return 0
+    val cps = text.toString().codePoints().toArray()
+    if (cps.isEmpty()) return 0
+    var end = cps.size
+    while (end > 0 && Character.isWhitespace(cps[end - 1])) end--
+    var start = end
+    while (start > 0 && !Character.isWhitespace(cps[start - 1])) start--
+    return cps.size - start
+}
+
 enum class AutoCapMode { NONE, SENTENCES, WORDS, CHARACTERS }
 
 sealed interface EnterDecision {
@@ -257,6 +287,9 @@ class InputController(
         private set
     var profile: FieldProfile = FieldProfile.TEXT
         private set
+    /** True after one tap on Ctrl. The next key uses a Ctrl combination. */
+    var ctrlActive: Boolean = false
+        private set
     private var sentenceBreakPending = false
     private var lastCharKeyId: String? = null
     private var lastCharText: String? = null
@@ -301,6 +334,7 @@ class InputController(
         this.inputType = inputType
         this.imeOptions = imeOptions
         shift.reset()
+        ctrlActive = false
         sentenceBreakPending = false
         clearLastCharacter()
         autoCapMode = autoCapModeFor(inputType)
@@ -316,7 +350,30 @@ class InputController(
     }
 
     fun handleKey(key: KeySpec, nowMs: Long) {
+        if (ctrlActive && key.action != KeyAction.CTRL) {
+            ctrlActive = false
+            when (key.action) {
+                KeyAction.BACKSPACE -> {
+                    clearLastCharacter()
+                    editor.performCtrlCommand(CtrlCommand.DELETE_WORD)
+                    return
+                }
+                KeyAction.CHARACTER -> {
+                    clearLastCharacter()
+                    val command = ctrlCommandFor(key)
+                    if (command != null && !(command == CtrlCommand.PASTE && profile == FieldProfile.PASSWORD)) {
+                        editor.performCtrlCommand(command)
+                    }
+                    return
+                }
+                else -> {}
+            }
+        }
         when (key.action) {
+            KeyAction.CTRL -> {
+                ctrlActive = !ctrlActive
+                clearLastCharacter()
+            }
             KeyAction.SHIFT -> {
                 shift.onShiftTap(nowMs)
                 clearLastCharacter()
@@ -385,7 +442,7 @@ class InputController(
      * Returns an empty list when the last typed character did not come from [key].
      */
     fun alternatesFor(key: KeySpec): List<String> {
-        if (profile == FieldProfile.PASSWORD) return emptyList()
+        if (profile == FieldProfile.PASSWORD || ctrlActive) return emptyList()
         if (key.action != KeyAction.CHARACTER || key.altCodes.isEmpty()) return emptyList()
         if (lastCharKeyId != key.id) return emptyList()
         val base = lastCharText ?: return emptyList()
@@ -532,5 +589,7 @@ interface EditorBridge {
     fun pasteFromClipboard() {}
     /** Moves the editor cursor by one step left (-1) or right (+1). */
     fun moveCursorBy(direction: Int) {}
+    /** Runs a Ctrl combination. The default does nothing for test bridges. */
+    fun performCtrlCommand(command: CtrlCommand) {}
 }
 

@@ -1,7 +1,9 @@
 package com.mechboard.settings
 
 import android.widget.EditText
+import com.mechboard.input.CtrlCommand
 import com.mechboard.input.EditorBridge
+import com.mechboard.input.trailingWordDeletionCodePoints
 
 /** EditorBridge for the test field and live preview inside the setup screen. */
 class EditTextBridge(private val edit: EditText) : EditorBridge {
@@ -51,6 +53,26 @@ class EditTextBridge(private val edit: EditText) : EditorBridge {
 
     override fun pasteFromClipboard() {
         edit.onTextContextMenuItem(android.R.id.paste)
+    }
+
+    override fun performCtrlCommand(command: CtrlCommand) {
+        when (command) {
+            CtrlCommand.SELECT_ALL -> edit.onTextContextMenuItem(android.R.id.selectAll)
+            CtrlCommand.COPY -> edit.onTextContextMenuItem(android.R.id.copy)
+            CtrlCommand.CUT -> edit.onTextContextMenuItem(android.R.id.cut)
+            CtrlCommand.PASTE -> edit.onTextContextMenuItem(android.R.id.paste)
+            CtrlCommand.UNDO -> edit.onTextContextMenuItem(android.R.id.undo)
+            CtrlCommand.REDO -> edit.onTextContextMenuItem(android.R.id.redo)
+            CtrlCommand.DELETE_WORD -> {
+                if (hasSelection()) {
+                    deleteSelection()
+                    return
+                }
+                val before = textBeforeCursor(128)?.toString() ?: return
+                val count = trailingWordDeletionCodePoints(before)
+                if (count > 0) deleteBackwardCodePoints(count)
+            }
+        }
     }
 
     override fun moveCursorBy(direction: Int) {

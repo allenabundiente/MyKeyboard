@@ -1,5 +1,9 @@
 package com.mechboard.settings
 
+import com.mechboard.layout.KeyCustomizations
+import com.mechboard.layout.KeyStyle
+import com.mechboard.layout.Layer
+import com.mechboard.layout.LayerCustomization
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.render.BuiltinThemes
 import org.junit.Assert.assertEquals
@@ -162,6 +166,43 @@ class SettingsModelTest {
         assertEquals(LayoutConfig.MODE_SPLIT, badOrient.landscape.mode)
         assertEquals(48f, badOrient.landscape.rowHeightDp)
         assertEquals("off", badOrient.landscape.oneHanded)
+    }
+
+    @Test
+    fun backupRoundTripsKeyCustomizations() {
+        val keyCustomizations = KeyCustomizations().withLayer(
+            Layer.LETTERS,
+            LayerCustomization(
+                order = listOf("q", "w", "e"),
+                styles = mapOf(
+                    "enter" to KeyStyle(0xFFE8541A.toInt(), 1.4f),
+                    "bksp" to KeyStyle(null, 0.75f)
+                )
+            )
+        )
+        val text = SettingsBackup.encode(
+            KeyboardSettings(),
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null,
+            keyCustomizations
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        assertEquals(keyCustomizations, decoded.keyCustomizations)
+        // Older backups without custom key data keep the default layout.
+        val old = SettingsBackup.decode("""{"version":1}""", 400)!!
+        assertEquals(KeyCustomizations(), old.keyCustomizations)
+        // Bad colors, out-of-range sizes and unknown layers are ignored or clamped.
+        val bad = SettingsBackup.decode(
+            """{"version":1,"keyCustomizations":{"layers":{"letters":{"order":["q"],"styles":{"a":{"color":"nope","size":99},"b":{"color":"#112233","size":0.01}}},"bogus":{"styles":{"x":{"size":2}}}}}}""",
+            400
+        )!!
+        assertEquals(setOf(Layer.LETTERS), bad.keyCustomizations.layers.keys)
+        val letter = bad.keyCustomizations.layer(Layer.LETTERS)
+        assertEquals(listOf("q"), letter.order)
+        assertEquals(1.6f, letter.styles.getValue("a").sizeScale, 0.0001f)
+        assertEquals(0xFF112233.toInt(), letter.styles.getValue("b").colorArgb)
+        assertEquals(0.6f, letter.styles.getValue("b").sizeScale, 0.0001f)
     }
 
     @Test

@@ -101,8 +101,9 @@ object BuiltinLayouts {
     private val ENTER = KeySpec(id = "enter", label = "Enter", action = KeyAction.ENTER, weight = 1.5f, category = ACCENT)
     private val SPACE_L = KeySpec(id = "space_l", label = "SPACE", code = " ", action = KeyAction.SPACE, weight = 2.6f, category = SPACE_CATEGORY)
     private val SPACE_R = KeySpec(id = "space_r", label = "SPACE", code = " ", action = KeyAction.SPACE, weight = 2.6f, category = SPACE_CATEGORY)
+    private val COMMON_PERIOD_ALTERNATES = listOf(",", ";", ":", "!", "?", "-", "(", ")", "/", "@", "#", ".com")
     private val COMMA = sym(",", alt = listOf(";", "(", ")", "¿"))
-    private val PERIOD = sym(".", alt = listOf("!", "?", "…", "¡", ".com"))
+    private val PERIOD = sym(".", alt = COMMON_PERIOD_ALTERNATES)
     private val QUESTION = sym("?", alt = listOf("¿"))
     private val EXCLAMATION = sym("!", alt = listOf("¡"))
 
@@ -113,6 +114,7 @@ object BuiltinLayouts {
     private val LAYER_123_FROM_SYM2 = layerKey("layer_sym2_to_123", "123", KeyAction.LAYER_NUMBERS)
     private val EMOJI_KEY = layerKey("emoji", ": )", KeyAction.EMOJI, weight = 0.85f)
     private val PASTE_KEY = layerKey("paste", "PASTE", KeyAction.PASTE, weight = 0.95f)
+    private val CTRL_KEY = layerKey("ctrl", "CTRL", KeyAction.CTRL, weight = 1.15f)
 
     private fun quick(code: String, alt: List<String> = emptyList()): KeySpec =
         KeySpec(
@@ -127,7 +129,7 @@ object BuiltinLayouts {
 
     private val QUICK_AT = quick("@", listOf("_", "-"))
     private val QUICK_SLASH = quick("/")
-    private val QUICK_DOT = quick(".", listOf("!", "?", "…", "¡", ".com"))
+    private val QUICK_DOT = quick(".", COMMON_PERIOD_ALTERNATES)
     private val QUICK_COLON = quick(":")
     private val QUICK_DASH = quick("-")
     private val QUICK_UNDERSCORE = quick("_")
@@ -136,7 +138,7 @@ object BuiltinLayouts {
         RowSpec(5, letters("qwertyuiop")),
         RowSpec(5, letters("asdfghjkl")),
         RowSpec(4, listOf(SHIFT) + letters("zxcvbnm") + listOf(BKSP)),
-        RowSpec(5, listOf(LAYER_123, EMOJI_KEY, PASTE_KEY, COMMA, SPACE_L, SPACE_R, PERIOD, ENTER))
+        RowSpec(5, listOf(LAYER_123, EMOJI_KEY, PASTE_KEY, CTRL_KEY, SPACE_L, SPACE_R, PERIOD, ENTER))
     )
 
     // Field layouts: the first three rows are the same as the letters layer.

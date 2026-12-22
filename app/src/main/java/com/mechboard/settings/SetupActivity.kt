@@ -27,9 +27,16 @@ import com.mechboard.ime.MechInputMethodService
 import com.mechboard.input.ImeActions
 import com.mechboard.input.InputController
 import com.mechboard.input.InputTypes
+import com.mechboard.input.ShiftState
 import com.mechboard.layout.BuiltinLayouts
+import com.mechboard.layout.FieldProfile
+import com.mechboard.layout.KeyCustomizationEngine
+import com.mechboard.layout.KeyCustomizationLimits
+import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeySpec
+import com.mechboard.layout.KeyStyle
 import com.mechboard.layout.Layer
+import com.mechboard.layout.LayerSpec
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.PackRepository
 import com.mechboard.pack.PackZip
@@ -64,6 +71,33 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private var feedback: FeedbackEngine? = null
     private var previewLayer: Layer? = null
     private var previewNumberRow: Boolean = false
+    private var editMode: Boolean = false
+    private var editLayer: Layer = Layer.LETTERS
+    private var selectedKeyId: String? = null
+    private var keyCustomizations = KeyCustomizations()
+    private var loadingEditor = false
+    private lateinit var editKeysButton: Button
+    private lateinit var keyEditorPanel: LinearLayout
+    private lateinit var keyEditHelp: TextView
+    private lateinit var keyEditStatus: TextView
+    private lateinit var keyLayerSpinner: Spinner
+    private lateinit var keyColorSpinner: Spinner
+    private lateinit var keySizeLabel: TextView
+    private lateinit var keySizeSeek: SeekBar
+    private lateinit var btnResetKey: Button
+    private val editLayers = listOf(Layer.LETTERS, Layer.NUMBERS, Layer.SYMBOLS1, Layer.SYMBOLS2, Layer.EMOJI)
+    private val keyColorChoices = listOf(
+        "Color: theme default" to null,
+        "Color: cream" to 0xFFE3DEC1.toInt(),
+        "Color: orange" to 0xFFE8541A.toInt(),
+        "Color: teal" to 0xFF1CA8A3.toInt(),
+        "Color: amber" to 0xFFE5A83B.toInt(),
+        "Color: green" to 0xFF6FA85A.toInt(),
+        "Color: blue" to 0xFF4C8BE0.toInt(),
+        "Color: purple" to 0xFF8E6CD8.toInt(),
+        "Color: pink" to 0xFFE06C9F.toInt(),
+        "Color: dark" to 0xFF363532.toInt()
+    )
 
     private lateinit var orientationLabel: TextView
     private lateinit var themeSpinner: Spinner
@@ -85,10 +119,20 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private var packIds: List<String?> = listOf(null)
     private var loadingPacks = false
 
+    private fun appVersionLabel(): String {
+        val name = try {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        } catch (e: Exception) {
+            null
+        }
+        return "Version ${name ?: "unknown"}"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_setup)
         statusText = findViewById(R.id.statusText)
+        findViewById<TextView>(R.id.versionText).text = appVersionLabel()
         testField = findViewById(R.id.testField)
         testField.showSoftInputOnFocus = false
         previewContainer = findViewById(R.id.previewContainer)
@@ -154,6 +198,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
         bindSettingsControls()
         bindPackControls()
+        bindKeyEditorControls()
+        keyCustomizations = store.keyCustomizations()
         loadActivePack()
         loadPackList()
 
@@ -316,6 +362,186 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
     }
 
+    private fun bindKeyEditorControls() {
+        editKeysButton = findViewById(R.id.btnEditKeys)
+        keyEditorPanel = findViewById(R.id.keyEditorPanel)
+        keyEditHelp = findViewById(R.id.keyEditHelp)
+        keyEditStatus = findViewById(R.id.keyEditStatus)
+        keyLayerSpinner = findViewById(R.id.keyLayerSpinner)
+        keyColorSpinner = findViewById(R.id.keyColorSpinner)
+        keySizeLabel = findViewById(R.id.keySizeLabel)
+        keySizeSeek = findViewById(R.id.keySizeSeek)
+        btnResetKey = findViewById(R.id.btnResetKey)
+        val btnResetAll = findViewById<Button>(R.id.btnResetAllKeys)
+
+        val layerLabels = listOf("Layer: ABC", "Layer: 123", "Layer: SYMBOLS 1", "Layer: SYMBOLS 2", "Layer: EMOJI")
+        val layerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, layerLabels)
+        layerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        keyLayerSpinner.adapter = layerAdapter
+        keyLayerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingEditor || !editMode) return
+                val layer = editLayers.getOrNull(position) ?: return
+                editLayer = layer
+                selectedKeyId = null
+                previewView.setEditSelectedKey(null)
+                previewLayer = null
+                syncPreview(force = true)
+                refreshEditorControls()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        val colorAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, keyColorChoices.map { it.first })
+        colorAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        keyColorSpinner.adapter = colorAdapter
+        keyColorSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingEditor || !editMode || selectedKeyId == null) return
+                val color = keyColorChoices.getOrNull(position)?.second
+                updateSelectedKeyStyle({ it.copy(colorArgb = color) }, updateControls = true)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        keySizeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (loadingEditor || !fromUser || !editMode || selectedKeyId == null) return
+                val scale = KeyCustomizationLimits.MIN_SIZE + progress / 100f
+                updateSelectedKeyStyle({ it.copy(sizeScale = scale) }, updateControls = false)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (!loadingEditor) refreshEditorControls()
+            }
+        })
+
+        editKeysButton.setOnClickListener { toggleEditMode() }
+        btnResetKey.setOnClickListener { resetSelectedKeyStyle() }
+        btnResetAll.setOnClickListener { resetAllKeyChanges() }
+        refreshEditorControls()
+    }
+
+    private fun toggleEditMode() {
+        editMode = !editMode
+        editKeysButton.text = if (editMode) "EDIT KEYS: ON" else "EDIT KEYS: OFF"
+        keyEditorPanel.visibility = if (editMode) View.VISIBLE else View.GONE
+        previewView.setEditMode(editMode)
+        if (editMode) {
+            editLayer = controller.layer
+            selectedKeyId = null
+            previewView.setEditSelectedKey(null)
+            loadingEditor = true
+            keyLayerSpinner.setSelection(editLayers.indexOf(editLayer).coerceAtLeast(0))
+            loadingEditor = false
+            keyEditHelp.text = "Drag a key onto another key to swap them. Tap a key to pick color and size."
+        } else {
+            selectedKeyId = null
+            previewView.setEditSelectedKey(null)
+            keyEditHelp.text = "Turn on edit mode to drag keys and change key color or size."
+        }
+        previewLayer = null
+        previewNumberRow = false
+        syncPreview(force = true)
+        refreshEditorControls()
+    }
+
+    private fun refreshEditorControls() {
+        if (!::keyEditStatus.isInitialized) return
+        loadingEditor = true
+        val selectedId = selectedKeyId
+        if (!editMode || selectedId == null) {
+            keyEditStatus.text = if (editMode) {
+                "Tap a key to select it. Drag a key onto another key to swap."
+            } else {
+                "Edit mode is off."
+            }
+            keyColorSpinner.setSelection(0)
+            keySizeSeek.progress = 40
+            keySizeLabel.text = "Key size: 100%"
+            btnResetKey.isEnabled = false
+        } else {
+            val style = keyCustomizations.layer(editLayer).styles[selectedId] ?: KeyStyle()
+            keyEditStatus.text = "Selected key: ${findKeyLabel(editLayer, selectedId)}"
+            val colorIndex = keyColorChoices.indexOfFirst { it.second == style.colorArgb }.let { if (it < 0) 0 else it }
+            keyColorSpinner.setSelection(colorIndex)
+            val percent = (style.sizeScale * 100f).roundToInt().coerceIn(60, 160)
+            keySizeSeek.progress = (percent - 60).coerceIn(0, 100)
+            keySizeLabel.text = "Key size: $percent%"
+            btnResetKey.isEnabled = true
+        }
+        loadingEditor = false
+    }
+
+    private fun baseLayerFor(layer: Layer): LayerSpec {
+        val pack = activePack?.pack
+        return if (pack != null) pack.layout.layer(layer) else BuiltinLayouts.layer(controller.profile, layer)
+    }
+
+    private fun findKeyLabel(layer: Layer, keyId: String): String {
+        val effective = KeyCustomizationEngine.apply(baseLayerFor(layer), keyCustomizations.layer(layer))
+        for (row in effective.rows) {
+            for (key in row.keys) if (key.id == keyId) return key.label
+        }
+        return keyId
+    }
+
+    private fun updateSelectedKeyStyle(change: (KeyStyle) -> KeyStyle, updateControls: Boolean) {
+        val keyId = selectedKeyId ?: return
+        val layer = editLayer
+        val current = keyCustomizations.layer(layer)
+        val styles = current.styles.toMutableMap()
+        val existing = styles[keyId]
+        val clean = KeyCustomizationLimits.normalize(change(existing ?: KeyStyle()))
+        val unchanged = existing == clean || (existing == null && clean.colorArgb == null && clean.sizeScale == KeyCustomizationLimits.DEFAULT_SIZE)
+        if (unchanged) {
+            if (updateControls) refreshEditorControls()
+            return
+        }
+        if (clean.colorArgb == null && clean.sizeScale == KeyCustomizationLimits.DEFAULT_SIZE) {
+            styles.remove(keyId)
+        } else {
+            styles[keyId] = clean
+        }
+        keyCustomizations = keyCustomizations.withLayer(layer, current.copy(styles = styles))
+        store.saveKeyCustomizations(keyCustomizations)
+        previewLayer = null
+        syncPreview(force = true)
+        if (updateControls) {
+            refreshEditorControls()
+        } else {
+            keySizeLabel.text = "Key size: ${(clean.sizeScale * 100f).roundToInt()}%"
+        }
+    }
+
+    private fun resetSelectedKeyStyle() {
+        val keyId = selectedKeyId ?: return
+        val layer = editLayer
+        val current = keyCustomizations.layer(layer)
+        if (!current.styles.containsKey(keyId)) return
+        val styles = current.styles.toMutableMap()
+        styles.remove(keyId)
+        keyCustomizations = keyCustomizations.withLayer(layer, current.copy(styles = styles))
+        store.saveKeyCustomizations(keyCustomizations)
+        previewLayer = null
+        syncPreview(force = true)
+        refreshEditorControls()
+    }
+
+    private fun resetAllKeyChanges() {
+        keyCustomizations = KeyCustomizations()
+        store.saveKeyCustomizations(keyCustomizations)
+        selectedKeyId = null
+        previewView.setEditSelectedKey(null)
+        previewLayer = null
+        syncPreview(force = true)
+        refreshEditorControls()
+    }
+
     private fun loadPackList() {
         loadingPacks = true
         packIds = listOf<String?>(null) + packRepository.installedIds()
@@ -410,9 +636,12 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             return
         }
         loadActivePack()
+        keyCustomizations = store.keyCustomizations()
+        previewLayer = null
         loadPackList()
         applyActivePackToPreview()
         loadSettingsIntoControls()
+        refreshEditorControls()
         refreshPackStatus()
         packStatus.text = "Settings imported."
     }
@@ -626,6 +855,34 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         controller.moveCursor(direction)
     }
 
+    override fun onKeyPreviewAlternates(key: KeySpec): List<String> =
+        if (controller.profile == FieldProfile.PASSWORD) emptyList() else key.altCodes
+
+    override fun onKeyEditSelected(key: KeySpec) {
+        if (!editMode) return
+        selectedKeyId = key.id
+        previewView.setEditSelectedKey(key.id)
+        refreshEditorControls()
+        feedback?.triggerPopupTick()
+    }
+
+    override fun onKeyEditSwap(fromKey: KeySpec, toKey: KeySpec) {
+        if (!editMode) return
+        val layer = editLayer
+        val base = baseLayerFor(layer)
+        val current = keyCustomizations.layer(layer)
+        val swapped = KeyCustomizationEngine.swappedOrder(base, current, fromKey.id, toKey.id)
+        val order = if (KeyCustomizationEngine.isBaseOrder(base, swapped)) emptyList() else swapped
+        keyCustomizations = keyCustomizations.withLayer(layer, current.copy(order = order))
+        store.saveKeyCustomizations(keyCustomizations)
+        selectedKeyId = fromKey.id
+        previewView.setEditSelectedKey(fromKey.id)
+        previewLayer = null
+        syncPreview(force = true)
+        refreshEditorControls()
+        feedback?.triggerPopupTick()
+    }
+
     override fun onDestroy() {
         feedback?.release()
         feedback = null
@@ -633,21 +890,24 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     }
 
     private fun syncPreview(force: Boolean) {
-        val showNumbers = store.keyboardSettings().numberRowEnabled
-        if (force || previewLayer != controller.layer || previewNumberRow != showNumbers) {
-            previewLayer = controller.layer
+        val layerToShow = if (editMode) editLayer else controller.layer
+        val showNumbers = !editMode && store.keyboardSettings().numberRowEnabled
+        if (force || previewLayer != layerToShow || previewNumberRow != showNumbers) {
+            previewLayer = layerToShow
             previewNumberRow = showNumbers
             val pack = activePack?.pack
             val baseSpec = if (pack != null) {
-                pack.layout.layer(controller.layer)
+                pack.layout.layer(layerToShow)
             } else {
-                BuiltinLayouts.layer(controller.profile, controller.layer)
+                BuiltinLayouts.layer(controller.profile, layerToShow)
             }
-            previewView.setLayer(BuiltinLayouts.numberRowLayer(controller.layer, baseSpec, showNumbers))
+            val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(layerToShow))
+            previewView.setLayer(BuiltinLayouts.numberRowLayer(layerToShow, customized, showNumbers))
         }
-        previewView.setShiftState(controller.shift.state)
-        previewView.setEnterLabel(controller.enterLabel)
-        suggestionBar.setSuggestions(controller.currentSuggestions())
+        previewView.setShiftState(if (editMode) ShiftState.OFF else controller.shift.state)
+        previewView.setCtrlActive(if (editMode) false else controller.ctrlActive)
+        previewView.setEnterLabel(if (editMode) "Enter" else controller.enterLabel)
+        suggestionBar.setSuggestions(if (editMode) emptyList() else controller.currentSuggestions())
     }
 
     private fun refreshStatus() {

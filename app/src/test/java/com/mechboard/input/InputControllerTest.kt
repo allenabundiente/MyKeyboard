@@ -17,6 +17,7 @@ private class FakeEditor(initial: String = "") : EditorBridge {
     var pastes = 0
     val actions = mutableListOf<Int>()
     val cursorMoves = mutableListOf<Int>()
+    val ctrlCommands = mutableListOf<CtrlCommand>()
 
     override fun commitText(text: String) {
         this.text.append(text)
@@ -56,6 +57,14 @@ private class FakeEditor(initial: String = "") : EditorBridge {
 
     override fun moveCursorBy(direction: Int) {
         cursorMoves.add(direction)
+    }
+
+    override fun performCtrlCommand(command: CtrlCommand) {
+        ctrlCommands.add(command)
+        if (command == CtrlCommand.DELETE_WORD) {
+            val count = trailingWordDeletionCodePoints(text.toString())
+            if (count > 0) deleteBackwardCodePoints(count)
+        }
     }
 }
 
@@ -459,11 +468,80 @@ class InputControllerTest {
         assertTrue(c.alternatesFor(lettersKey("a")).isEmpty())
         assertFalse(c.commitAlternate(lettersKey("a"), "á"))
         assertEquals("ab", editor.text.toString())
-        // Comma has punctuation alternates such as inverted question mark.
-        c.handleKey(lettersKey("sym_2c"), 3)
-        assertTrue(c.alternatesFor(lettersKey("sym_2c")).contains("¿"))
-        assertTrue(c.commitAlternate(lettersKey("sym_2c"), "¿"))
-        assertEquals("ab¿", editor.text.toString())
+        // Period has comma and other common symbols as hidden alternates.
+        val period = lettersKey("sym_2e")
+        c.handleKey(period, 3)
+        val periodAlts = c.alternatesFor(period)
+        assertTrue(periodAlts.contains(","))
+        assertTrue(periodAlts.contains(";"))
+        assertTrue(periodAlts.contains("@"))
+        assertTrue(c.commitAlternate(period, ","))
+        assertEquals("ab,", editor.text.toString())
+    }
+
+    @Test
+    fun ctrlKeyRunsKeyboardCombinationsOnce() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val ctrl = lettersKey("ctrl")
+        assertFalse(c.ctrlActive)
+        c.handleKey(ctrl, 1)
+        assertTrue(c.ctrlActive)
+        c.handleKey(lettersKey("a"), 2)
+        assertEquals(listOf(CtrlCommand.SELECT_ALL), editor.ctrlCommands)
+        assertFalse(c.ctrlActive)
+        assertEquals("", editor.text.toString())
+
+        // Tapping Ctrl twice turns it off, and the next letter types normally.
+        c.handleKey(ctrl, 3)
+        c.handleKey(ctrl, 4)
+        assertFalse(c.ctrlActive)
+        c.handleKey(lettersKey("b"), 5)
+        assertEquals("b", editor.text.toString())
+    }
+
+    @Test
+    fun ctrlBackspaceDeletesTheLastWord() {
+        val editor = FakeEditor("hello world  ")
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(lettersKey("ctrl"), 1)
+        c.handleKey(lettersKey("bksp"), 2)
+        assertEquals(listOf(CtrlCommand.DELETE_WORD), editor.ctrlCommands)
+        assertEquals("hello ", editor.text.toString())
+        assertEquals(0, trailingWordDeletionCodePoints(""))
+        assertEquals(2, trailingWordDeletionCodePoints("ab cd"))
+    }
+
+    @Test
+    fun ctrlPasteIsBlockedInPasswordFields() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.VARIATION_PASSWORD, 0)
+        c.handleKey(lettersKey("ctrl"), 1)
+        c.handleKey(lettersKey("v"), 2)
+        assertTrue(editor.ctrlCommands.isEmpty())
+        assertFalse(c.ctrlActive)
+
+        val normal = FakeEditor()
+        val c2 = InputController(normal)
+        c2.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c2.handleKey(lettersKey("ctrl"), 1)
+        c2.handleKey(lettersKey("v"), 2)
+        assertEquals(listOf(CtrlCommand.PASTE), normal.ctrlCommands)
+    }
+
+    @Test
+    fun lettersLayerHasCtrlInsteadOfCommaAndPeriodHoldsComma() {
+        val ctrl = lettersKey("ctrl")
+        assertEquals(com.mechboard.layout.KeyAction.CTRL, ctrl.action)
+        val period = lettersKey("sym_2e")
+        assertTrue(period.altCodes.contains(","))
+        assertTrue(period.altCodes.size <= 12)
+        assertTrue(period.altCodes.contains(".com"))
+        assertTrue(period.altCodes.contains("/"))
+        assertTrue(period.altCodes.contains("#"))
     }
 
     @Test

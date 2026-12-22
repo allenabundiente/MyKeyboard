@@ -2,6 +2,8 @@ package com.mechboard.settings
 
 import android.content.Context
 import android.content.res.Configuration
+import com.mechboard.layout.KeyCustomizations
+import com.mechboard.pack.Json
 import com.mechboard.render.BuiltinThemes
 
 /**
@@ -71,7 +73,8 @@ class SettingsStore(context: Context) {
         keyboardSettings(),
         orientationSettings(ScreenOrientation.PORTRAIT),
         orientationSettings(ScreenOrientation.LANDSCAPE),
-        activePackId()
+        activePackId(),
+        keyCustomizations()
     )
 
     fun importBackup(text: String): Boolean {
@@ -89,6 +92,7 @@ class SettingsStore(context: Context) {
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
         saveActivePack(backup.activePackId)
+        saveKeyCustomizations(backup.keyCustomizations)
         return true
     }
 
@@ -112,6 +116,21 @@ class SettingsStore(context: Context) {
     /** Number row above the letters. A setting only; no typed text is stored. */
     fun saveNumberRowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NUMBER_ROW_ENABLED, enabled).apply()
+    }
+
+    /** Custom key order, colors and sizes. No typed text is stored. */
+    fun keyCustomizations(): KeyCustomizations {
+        val raw = readString(KEY_KEY_CUSTOMIZATIONS) ?: return KeyCustomizations()
+        return try {
+            KeyCustomizationCodec.decode(Json.parse(raw))
+        } catch (_: Exception) {
+            KeyCustomizations()
+        }
+    }
+
+    fun saveKeyCustomizations(customizations: KeyCustomizations) {
+        val clean = com.mechboard.layout.KeyCustomizationLimits.normalize(customizations)
+        prefs.edit().putString(KEY_KEY_CUSTOMIZATIONS, Json.write(KeyCustomizationCodec.encode(clean))).apply()
     }
 
     /** Id of the active imported pack, or null for the built-in default. */
@@ -170,5 +189,6 @@ class SettingsStore(context: Context) {
         const val KEY_SUGGESTIONS_ENABLED = "suggestions_enabled"
         const val KEY_NUMBER_ROW_ENABLED = "number_row_enabled"
         const val KEY_ACTIVE_PACK = "active_pack"
+        const val KEY_KEY_CUSTOMIZATIONS = "key_customizations"
     }
 }
