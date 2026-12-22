@@ -1,0 +1,536 @@
+package com.mechboard.input
+
+import com.mechboard.layout.FieldProfile
+import com.mechboard.layout.KeyAction
+import com.mechboard.layout.KeySpec
+import com.mechboard.layout.Layer
+import java.util.Locale
+
+/**
+ * Pure input constants. The values match android.text.InputType, so the service can
+ * pass EditorInfo.inputType directly. Keeping them here makes the logic testable on the JVM.
+ */
+object InputTypes {
+    const val CLASS_TEXT = 0x00000001
+    const val CLASS_NUMBER = 0x00000002
+    const val CLASS_PHONE = 0x00000003
+    const val CLASS_DATETIME = 0x00000004
+    const val MASK_CLASS = 0x0000000F
+
+    const val MASK_VARIATION = 0x000000F0
+    const val VARIATION_PASSWORD = 0x00000080
+    const val VARIATION_VISIBLE_PASSWORD = 0x00000090
+    const val VARIATION_WEB_EDIT_TEXT = 0x000000A0
+    const val VARIATION_URI = 0x00000010
+    const val VARIATION_EMAIL_ADDRESS = 0x00000020
+    const val VARIATION_WEB_EMAIL_ADDRESS = 0x000000D0
+    const val VARIATION_WEB_PASSWORD = 0x000000E0
+
+    const val TYPE_TEXT_FLAG_CAP_CHARACTERS = 0x00001000
+    const val TYPE_TEXT_FLAG_CAP_WORDS = 0x00002000
+    const val TYPE_TEXT_FLAG_CAP_SENTENCES = 0x00004000
+    const val TYPE_TEXT_FLAG_MULTI_LINE = 0x00020000
+
+    const val CAP_MODE_CHARACTERS = 0x00001000
+    const val CAP_MODE_WORDS = 0x00002000
+    const val CAP_MODE_SENTENCES = 0x00004000
+}
+
+/** Values match android.view.inputmethod.EditorInfo. */
+object ImeActions {
+    const val UNSPECIFIED = 0
+    const val NONE = 1
+    const val GO = 2
+    const val SEARCH = 3
+    const val SEND = 4
+    const val NEXT = 5
+    const val DONE = 6
+    const val PREVIOUS = 7
+    const val MASK_ACTION = 0xFF
+    const val FLAG_NO_ENTER_ACTION = 0x02000000
+}
+
+enum class ShiftState { OFF, ONE_SHOT, CAPS_LOCK }
+
+enum class AutoCapMode { NONE, SENTENCES, WORDS, CHARACTERS }
+
+sealed interface EnterDecision {
+    data object Newline : EnterDecision
+    data class Action(val action: Int) : EnterDecision
+}
+
+/** True when the field asks for capitalization, and for which mode. */
+fun autoCapModeFor(inputType: Int): AutoCapMode {
+    if (inputType and InputTypes.MASK_CLASS != InputTypes.CLASS_TEXT) return AutoCapMode.NONE
+    val variation = inputType and InputTypes.MASK_VARIATION
+    if (variation == InputTypes.VARIATION_PASSWORD ||
+        variation == InputTypes.VARIATION_VISIBLE_PASSWORD ||
+        variation == InputTypes.VARIATION_WEB_PASSWORD
+    ) {
+        return AutoCapMode.NONE
+    }
+    return when {
+        inputType and InputTypes.TYPE_TEXT_FLAG_CAP_CHARACTERS != 0 -> AutoCapMode.CHARACTERS
+        inputType and InputTypes.TYPE_TEXT_FLAG_CAP_WORDS != 0 -> AutoCapMode.WORDS
+        inputType and InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES != 0 -> AutoCapMode.SENTENCES
+        else -> AutoCapMode.NONE
+    }
+}
+
+/** Field type gets a fitting starting layer: numbers/phone/datetime start on the number page. */
+fun initialLayerFor(inputType: Int): Layer {
+    val cls = inputType and InputTypes.MASK_CLASS
+    return if (cls == InputTypes.CLASS_NUMBER || cls == InputTypes.CLASS_PHONE || cls == InputTypes.CLASS_DATETIME) {
+        Layer.NUMBERS
+    } else {
+        Layer.LETTERS
+    }
+}
+
+/** Maps EditorInfo.inputType to a field profile that gets a fitting layout. */
+fun fieldProfileFor(inputType: Int): FieldProfile {
+    val cls = inputType and InputTypes.MASK_CLASS
+    if (cls == InputTypes.CLASS_NUMBER || cls == InputTypes.CLASS_DATETIME) return FieldProfile.NUMBER
+    if (cls == InputTypes.CLASS_PHONE) return FieldProfile.PHONE
+    if (cls != InputTypes.CLASS_TEXT) return FieldProfile.TEXT
+    return when (inputType and InputTypes.MASK_VARIATION) {
+        InputTypes.VARIATION_EMAIL_ADDRESS,
+        InputTypes.VARIATION_WEB_EMAIL_ADDRESS -> FieldProfile.EMAIL
+        InputTypes.VARIATION_URI -> FieldProfile.URL
+        InputTypes.VARIATION_PASSWORD,
+        InputTypes.VARIATION_VISIBLE_PASSWORD,
+        InputTypes.VARIATION_WEB_PASSWORD -> FieldProfile.PASSWORD
+        else -> FieldProfile.TEXT
+    }
+}
+
+/**
+ * Returns the explicit enter action from imeOptions, or UNSPECIFIED when no action applies.
+ * IME_ACTION_NONE, IME_ACTION_UNSPECIFIED and IME_FLAG_NO_ENTER_ACTION mean "no action".
+ */
+fun enterActionFor(imeOptions: Int): Int {
+    if (imeOptions and ImeActions.FLAG_NO_ENTER_ACTION != 0) return ImeActions.UNSPECIFIED
+    val action = imeOptions and ImeActions.MASK_ACTION
+    return if (action == ImeActions.NONE) ImeActions.UNSPECIFIED else action
+}
+
+/**
+ * Search / Send / Go / Next / Done (and Previous) are performed as editor actions.
+ * A newline is inserted only when no action applies (multiline fields, or fields with no action).
+ */
+fun enterDecisionFor(inputType: Int, imeOptions: Int): EnterDecision {
+    val action = enterActionFor(imeOptions)
+    return if (action != ImeActions.UNSPECIFIED) EnterDecision.Action(action) else EnterDecision.Newline
+}
+
+fun enterLabelFor(imeOptions: Int): String = when (enterActionFor(imeOptions)) {
+    ImeActions.GO -> "Go"
+    ImeActions.SEARCH -> "Search"
+    ImeActions.SEND -> "Send"
+    ImeActions.NEXT -> "Next"
+    ImeActions.DONE -> "Done"
+    ImeActions.PREVIOUS -> "Prev"
+    else -> "Enter"
+}
+
+/** Text committed for a CHARACTER/SPACE key, with shift applied. */
+fun resolveText(key: KeySpec, shiftActive: Boolean, layer: Layer): String {
+    if (key.action == KeyAction.SPACE) return key.code ?: " "
+    val code = key.code ?: return ""
+    if (!shiftActive) return code
+    key.shiftCode?.let { return it }
+    if (layer == Layer.LETTERS && code.length == 1 && code[0] in 'a'..'z') {
+        return code[0].uppercaseChar().toString()
+    }
+    return code
+}
+
+/**
+ * Number of code points in the last grapheme cluster of [text].
+ * Backspace uses it so it never splits an emoji (surrogate pairs, skin tones, ZWJ
+ * sequences, flags, keycaps) or a letter with a combining accent.
+ * Returns 1 for null or empty input so a plain delete is sent.
+ */
+fun lastGraphemeCodePointCount(text: CharSequence?): Int {
+    if (text == null || text.isEmpty()) return 1
+    val cps = text.toString().codePoints().toArray()
+    if (cps.isEmpty()) return 1
+    var i = cps.size - 1
+    if (isRegionalIndicator(cps[i]) && i > 0 && isRegionalIndicator(cps[i - 1])) return 2
+    var count = 1
+    while (i > 0) {
+        val cur = cps[i]
+        val prev = cps[i - 1]
+        if (cur == ZWJ || isExtend(cur) || prev == ZWJ) {
+            i--
+            count++
+        } else {
+            break
+        }
+    }
+    return count
+}
+
+private const val ZWJ = 0x200D
+
+private fun isRegionalIndicator(cp: Int): Boolean = cp in 0x1F1E6..0x1F1FF
+
+private fun isExtend(cp: Int): Boolean {
+    if (cp == 0x20E3) return true
+    if (cp in 0xFE00..0xFE0F) return true
+    if (cp in 0xE0100..0xE01EF) return true
+    if (cp in 0x1F3FB..0x1F3FF) return true
+    if (cp in 0xE0020..0xE007F) return true
+    val type = Character.getType(cp)
+    return type == Character.NON_SPACING_MARK.toInt() ||
+        type == Character.COMBINING_SPACING_MARK.toInt() ||
+        type == Character.ENCLOSING_MARK.toInt()
+}
+
+/**
+ * Shift state machine:
+ * OFF -> tap -> ONE_SHOT -> type one character -> OFF.
+ * Double tap (within [doubleTapWindowMs]) on ONE_SHOT -> CAPS_LOCK. Tap again -> OFF.
+ */
+class ShiftController(private val doubleTapWindowMs: Long = 300L) {
+    var state: ShiftState = ShiftState.OFF
+        private set
+    private var lastTapMs: Long = Long.MIN_VALUE
+    private var lastTapCreatedOneShot = false
+
+    val isActive: Boolean get() = state != ShiftState.OFF
+
+    fun onShiftTap(nowMs: Long) {
+        when (state) {
+            ShiftState.OFF -> {
+                state = ShiftState.ONE_SHOT
+                lastTapCreatedOneShot = true
+            }
+            ShiftState.ONE_SHOT -> {
+                val withinWindow = lastTapCreatedOneShot && nowMs - lastTapMs in 0..doubleTapWindowMs
+                state = if (withinWindow) ShiftState.CAPS_LOCK else ShiftState.OFF
+                lastTapCreatedOneShot = false
+            }
+            ShiftState.CAPS_LOCK -> {
+                state = ShiftState.OFF
+                lastTapCreatedOneShot = false
+            }
+        }
+        lastTapMs = nowMs
+    }
+
+    fun onCharacterTyped() {
+        if (state == ShiftState.ONE_SHOT) state = ShiftState.OFF
+        lastTapCreatedOneShot = false
+    }
+
+    fun armAutoCap(target: ShiftState) {
+        if (target == ShiftState.OFF) return
+        state = target
+        lastTapCreatedOneShot = false
+    }
+
+    fun reset() {
+        state = ShiftState.OFF
+        lastTapMs = Long.MIN_VALUE
+        lastTapCreatedOneShot = false
+    }
+}
+
+/** Text input logic without Android dependencies. Suggestions and autocorrect are optional. */
+class InputController(
+    private val editor: EditorBridge,
+    doubleTapWindowMs: Long = DEFAULT_DOUBLE_TAP_MS
+) {
+    val shift = ShiftController(doubleTapWindowMs)
+
+    /** Optional and off by default. Uses only the built-in local dictionary. */
+    var suggestionsEnabled: Boolean = false
+
+    var layer: Layer = Layer.LETTERS
+        private set
+    var inputType: Int = InputTypes.CLASS_TEXT
+        private set
+    var imeOptions: Int = 0
+        private set
+    var autoCapMode: AutoCapMode = AutoCapMode.NONE
+        private set
+    var profile: FieldProfile = FieldProfile.TEXT
+        private set
+    private var sentenceBreakPending = false
+    private var lastCharKeyId: String? = null
+    private var lastCharText: String? = null
+
+    val enterLabel: String get() = enterLabelFor(imeOptions)
+    val enterDecision: EnterDecision get() = enterDecisionFor(inputType, imeOptions)
+
+    /**
+     * Offline suggestions for the word before the cursor, in up to three entries.
+     * Reads the editor through [EditorBridge] on demand and never stores typed text.
+     */
+    fun currentSuggestions(): List<String> {
+        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return emptyList()
+        val word = wordBeforeCursor()
+        if (word.isEmpty()) return emptyList()
+        return LocalDictionary.suggestionsFor(word, SUGGESTION_LIMIT)
+    }
+
+    /**
+     * Replaces the word before the cursor with [suggestion] and adds a space.
+     * Returns false in password and non-text fields, or when there is no word.
+     */
+    fun commitSuggestion(suggestion: String): Boolean {
+        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return false
+        if (suggestion.isEmpty()) return false
+        val word = wordBeforeCursor()
+        if (word.isEmpty()) return false
+        val cased = LocalDictionary.matchCase(word, suggestion)
+        editor.deleteBackwardCodePoints(word.codePointCount(0, word.length))
+        editor.commitText(cased + " ")
+        shift.onCharacterTyped()
+        trackAutoCap(" ", isSpace = true)
+        clearLastCharacter()
+        return true
+    }
+
+    /**
+     * Call on start of input and on start of input view.
+     * [cursorCapsMode] comes from InputConnection.getCursorCapsMode (or -1 if unknown).
+     */
+    fun onStartInput(inputType: Int, imeOptions: Int, cursorCapsMode: Int = -1) {
+        this.inputType = inputType
+        this.imeOptions = imeOptions
+        shift.reset()
+        sentenceBreakPending = false
+        clearLastCharacter()
+        autoCapMode = autoCapModeFor(inputType)
+        profile = fieldProfileFor(inputType)
+        layer = initialLayerFor(inputType)
+        val cursorWantsCap = cursorCapsMode < 0 ||
+            (cursorCapsMode and (InputTypes.CAP_MODE_CHARACTERS or InputTypes.CAP_MODE_WORDS or InputTypes.CAP_MODE_SENTENCES)) != 0
+        when (autoCapMode) {
+            AutoCapMode.CHARACTERS -> shift.armAutoCap(ShiftState.CAPS_LOCK)
+            AutoCapMode.SENTENCES, AutoCapMode.WORDS -> if (cursorWantsCap) shift.armAutoCap(ShiftState.ONE_SHOT)
+            AutoCapMode.NONE -> {}
+        }
+    }
+
+    fun handleKey(key: KeySpec, nowMs: Long) {
+        when (key.action) {
+            KeyAction.SHIFT -> {
+                shift.onShiftTap(nowMs)
+                clearLastCharacter()
+            }
+            KeyAction.BACKSPACE -> backspace()
+            KeyAction.ENTER -> {
+                when (val decision = enterDecisionFor(inputType, imeOptions)) {
+                    EnterDecision.Newline -> {
+                        if (!autocorrectAndCommit("\n")) editor.commitText("\n")
+                        onLineBreak()
+                    }
+                    is EnterDecision.Action -> {
+                        autocorrectAndCommit("")
+                        editor.performEditorAction(decision.action)
+                    }
+                }
+                clearLastCharacter()
+            }
+            KeyAction.LAYER_LETTERS -> {
+                layer = Layer.LETTERS
+                clearLastCharacter()
+            }
+            KeyAction.LAYER_NUMBERS -> {
+                layer = Layer.NUMBERS
+                clearLastCharacter()
+            }
+            KeyAction.LAYER_SYMBOLS1 -> {
+                layer = Layer.SYMBOLS1
+                clearLastCharacter()
+            }
+            KeyAction.LAYER_SYMBOLS2 -> {
+                layer = Layer.SYMBOLS2
+                clearLastCharacter()
+            }
+            KeyAction.EMOJI -> {
+                layer = Layer.EMOJI
+                clearLastCharacter()
+            }
+            KeyAction.PASTE -> {
+                clearLastCharacter()
+                // Secure password fields never read the clipboard.
+                if (profile != FieldProfile.PASSWORD) editor.pasteFromClipboard()
+            }
+            KeyAction.CHARACTER, KeyAction.SPACE -> {
+                val text = resolveText(key, shift.isActive, layer)
+                if (text.isEmpty()) return
+                val boundary = key.action == KeyAction.SPACE || isWordBoundary(text)
+                if (!(boundary && autocorrectAndCommit(text))) {
+                    editor.commitText(text)
+                }
+                shift.onCharacterTyped()
+                trackAutoCap(text, key.action == KeyAction.SPACE)
+                if (key.action == KeyAction.CHARACTER) {
+                    lastCharKeyId = key.id
+                    lastCharText = text
+                } else {
+                    clearLastCharacter()
+                }
+            }
+        }
+    }
+
+    /**
+     * Long-press alternates for [key], in the case of the base character that was
+     * just typed (for example "a" gives "á", shifted "A" gives "Á").
+     * Returns an empty list when the last typed character did not come from [key].
+     */
+    fun alternatesFor(key: KeySpec): List<String> {
+        if (profile == FieldProfile.PASSWORD) return emptyList()
+        if (key.action != KeyAction.CHARACTER || key.altCodes.isEmpty()) return emptyList()
+        if (lastCharKeyId != key.id) return emptyList()
+        val base = lastCharText ?: return emptyList()
+        if (!base.any { it.isUpperCase() }) return key.altCodes
+        return key.altCodes.map { uppercaseAlternate(it) }
+    }
+
+    /**
+     * Replace the base character that was committed on key down with [alternate].
+     * Returns false when the last typed character did not come from [key].
+     */
+    fun commitAlternate(key: KeySpec, alternate: String): Boolean {
+        if (profile == FieldProfile.PASSWORD) return false
+        if (lastCharKeyId != key.id) return false
+        val base = lastCharText ?: return false
+        if (alternate.isEmpty()) return false
+        editor.deleteBackwardCodePoints(base.codePointCount(0, base.length))
+        editor.commitText(alternate)
+        clearLastCharacter()
+        trackAutoCap(alternate, false)
+        return true
+    }
+
+    private fun clearLastCharacter() {
+        lastCharKeyId = null
+        lastCharText = null
+    }
+
+    /** Reads the word before the cursor through [EditorBridge]. Nothing is kept after the call. */
+    private fun wordBeforeCursor(): String {
+        val before = editor.textBeforeCursor(WORD_CONTEXT_CHARS)?.toString() ?: return ""
+        return trailingWord(before)
+    }
+
+    /**
+     * Basic autocorrect: if the word before the cursor has a safe offline fix,
+     * replace it and add [delimiter] (for example a space, punctuation or newline).
+     * Returns true when a replacement was committed.
+     */
+    private fun autocorrectAndCommit(delimiter: String): Boolean {
+        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return false
+        val word = wordBeforeCursor()
+        if (word.isEmpty()) return false
+        val fix = LocalDictionary.bestCorrection(word) ?: return false
+        val cased = LocalDictionary.matchCase(word, fix)
+        editor.deleteBackwardCodePoints(word.codePointCount(0, word.length))
+        editor.commitText(cased + delimiter)
+        clearLastCharacter()
+        return true
+    }
+
+    /** Last run of letters and apostrophes at the end of [text]. */
+    private fun trailingWord(text: String): String {
+        var i = text.length
+        var hasLetter = false
+        while (i > 0) {
+            val ch = text[i - 1]
+            if (ch.isLetter() || ch == '\'' || ch == '\u2019') {
+                if (ch.isLetter()) hasLetter = true
+                i--
+            } else {
+                break
+            }
+        }
+        if (!hasLetter) return ""
+        return text.substring(i).trimStart('\'', '\u2019')
+    }
+
+    private fun isWordBoundary(text: String): Boolean =
+        text.length == 1 && text[0] in ".,!?;:"
+
+    private fun uppercaseAlternate(alt: String): String {
+        if (alt == "ß") return "ẞ"
+        return alt.uppercase(Locale.ROOT)
+    }
+
+    /** Delete the selection if there is one; otherwise delete the last grapheme cluster. */
+    fun backspace() {
+        clearLastCharacter()
+        if (editor.hasSelection()) {
+            editor.deleteSelection()
+            return
+        }
+        val before = editor.textBeforeCursor(BACKSPACE_CONTEXT_CHARS)
+        editor.deleteBackwardCodePoints(lastGraphemeCodePointCount(before))
+    }
+
+    /** One repeat step while backspace is held. */
+    fun repeatBackspace() = backspace()
+
+    /** Moves the cursor left (direction < 0) or right (direction > 0), used by the space bar slide. */
+    fun moveCursor(direction: Int) {
+        if (direction == 0) return
+        editor.moveCursorBy(if (direction > 0) 1 else -1)
+        clearLastCharacter()
+    }
+
+    private fun trackAutoCap(text: String, isSpace: Boolean) {
+        val last = text[text.length - 1]
+        when (autoCapMode) {
+            AutoCapMode.NONE, AutoCapMode.CHARACTERS -> {}
+            AutoCapMode.SENTENCES -> {
+                if (isSpace) {
+                    if (sentenceBreakPending) {
+                        armOneShotIfOff()
+                        sentenceBreakPending = false
+                    }
+                } else {
+                    sentenceBreakPending = last == '.' || last == '!' || last == '?'
+                }
+            }
+            AutoCapMode.WORDS -> if (isSpace) armOneShotIfOff()
+        }
+    }
+
+    private fun onLineBreak() {
+        sentenceBreakPending = false
+        if (autoCapMode == AutoCapMode.SENTENCES || autoCapMode == AutoCapMode.WORDS) armOneShotIfOff()
+    }
+
+    private fun armOneShotIfOff() {
+        if (shift.state == ShiftState.OFF) shift.armAutoCap(ShiftState.ONE_SHOT)
+    }
+
+    companion object {
+        const val DEFAULT_DOUBLE_TAP_MS = 300L
+        const val BACKSPACE_REPEAT_DELAY_MS = 350L
+        const val BACKSPACE_REPEAT_INTERVAL_MS = 55L
+        const val BACKSPACE_CONTEXT_CHARS = 64
+        const val WORD_CONTEXT_CHARS = 64
+        const val SUGGESTION_LIMIT = 3
+    }
+}
+
+/** The only bridge between input logic and the text field. */
+interface EditorBridge {
+    fun commitText(text: String)
+    fun hasSelection(): Boolean
+    fun deleteSelection()
+    fun deleteBackwardCodePoints(codePoints: Int)
+    fun textBeforeCursor(maxChars: Int): CharSequence?
+    fun performEditorAction(action: Int)
+    /** Reads the clipboard once and commits its text. Never stores it. */
+    fun pasteFromClipboard() {}
+    /** Moves the editor cursor by one step left (-1) or right (+1). */
+    fun moveCursorBy(direction: Int) {}
+}
+
