@@ -2,6 +2,7 @@ package com.mechboard.feedback
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
 import android.os.VibrationEffect
@@ -43,6 +44,8 @@ class FeedbackEngine(context: Context) {
     private val accentId: Int = soundPool.load(appContext, R.raw.enter_clack, 1)
     private val spaceId: Int = soundPool.load(appContext, R.raw.space_hollow, 1)
 
+    private val audioManager: AudioManager? = appContext.getSystemService(AudioManager::class.java)
+
     private val vibrator: Vibrator? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -79,7 +82,7 @@ class FeedbackEngine(context: Context) {
             }
         }
 
-        if (soundEnabled && globalVolume > 0f) {
+        if (soundEnabled && globalVolume > 0f && !isSilentOrVibrate()) {
             val jitter = Random.nextFloat() * 2f * pitchJitter - pitchJitter
             val rate = (basePitch * profilePitch + jitter).coerceIn(0.5f, 2.0f)
             val vol = (globalVolume * profileVolume).coerceIn(0f, 1f)
@@ -96,6 +99,12 @@ class FeedbackEngine(context: Context) {
                 // Some devices reject vibration in special modes; ignore.
             }
         }
+    }
+
+    /** Ringer mode is readable without a permission. Sound is off in silent and vibrate mode. */
+    private fun isSilentOrVibrate(): Boolean {
+        val mode = audioManager?.ringerMode ?: return false
+        return mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_VIBRATE
     }
 
     private fun systemHapticsEnabled(): Boolean = try {

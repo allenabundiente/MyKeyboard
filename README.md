@@ -25,9 +25,12 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   slightly on release.
 - Sound: SoundPool plays a short switch sample on key down. Each key type has its own
   sample and pitch (alpha, modifier, Enter, space), with small random pitch jitter.
-  Default volume is 0.85. The samples in `app/src/main/res/raw/` are placeholders made by
-  `tools/generate_sounds.py` and released as CC0 (public domain). No external audio is used.
-- Haptics: a 9 ms vibration tick on key down. It respects the system haptic feedback setting.
+  Default volume is 0.85. Sound is off when the phone is in silent or vibrate mode
+  (the ringer mode is read with no extra permission). The samples in `app/src/main/res/raw/`
+  are placeholders made by `tools/generate_sounds.py` and released as CC0 (public domain).
+  No external audio is used.
+- Haptics: a 9 ms vibration tick on key down. It respects the system haptic feedback setting,
+  even in silent or vibrate mode.
 - Long-press accents: hold a key that has alternates (a, e, i, o, u, n, c, y, s, comma,
   period and others) for 350 ms. A popup opens above the key. Slide to pick an alternate
   and lift your finger to type it. Shift gives uppercase alternates (Á, Ñ, ...).
