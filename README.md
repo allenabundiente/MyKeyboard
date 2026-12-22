@@ -122,6 +122,42 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 The APK is at `app/build/outputs/apk/debug/app-debug.apk`.
 
+## Release build and signing
+
+The release APK must be signed before a device can install it. The build reads the
+signing values from environment variables, Gradle properties or a git-ignored
+`keystore.properties` file at the repo root.
+
+Values:
+
+- `RELEASE_STORE_FILE`: path to the release keystore file (`.jks` or `.keystore`)
+- `RELEASE_STORE_BASE64`: base64 of the release keystore file, for CI or secrets.
+  Use this when a file path is not possible. It is decoded into the ignored
+  `build/signing/` folder during the build.
+- `RELEASE_STORE_PASSWORD`: keystore password
+- `RELEASE_KEY_ALIAS`: key alias inside the keystore
+- `RELEASE_KEY_PASSWORD`: key password
+
+Set all values, or none. With no values, `./gradlew assembleRelease` makes an
+unsigned APK. With all values, the release build uses the release signing config
+and makes `app/build/outputs/apk/release/app-release.apk`.
+
+Never commit the keystore, `keystore.properties` or the passwords.
+
+Create the release keystore once and keep it safe. If you lose it, you cannot
+update an installed release build.
+
+```bash
+keytool -genkeypair -v -keystore release-upload.jks -alias mechboard \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Then build the signed release APK:
+
+```bash
+./gradlew assembleRelease
+```
+
 ## Install
 
 With a connected device and USB debugging:

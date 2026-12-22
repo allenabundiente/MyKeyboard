@@ -12,3 +12,6 @@
 *.aab
 
 !dist/*.apk
+/keystore.properties
+*.jks
+*.keystore
