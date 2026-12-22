@@ -18,12 +18,16 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Floating mode uses a full-height transparent IME window inside the normal IME bounds.
   No overlay permission is needed. Only the movable panel paints; the rest of the window
   stays clear so the app behind is visible and touchable. Touches inside the panel go to
-  keys, and touches outside the panel go to the app behind it. The IME reports the panel
-  top as the covered edge, so the app resizes or scrolls above the panel instead of being
-  covered.
+  keys, and touches outside the panel go to the app behind it. The IME reports the full
+  window height as covered, so the app keeps its full size behind the floating panel
+  and does not resize. All IME window and container backgrounds are cleared, including
+  the system IME containers, so no dark block covers the screen.
   Drag the top bar: the panel follows the finger smoothly, stays inside the screen and
   saves its position per orientation. Switching to normal or split restores the full
   width and the original wrapped docked size.
+- One-handed mode narrows the keyboard panel to 76% of the width and aligns it to the
+  left or right thumb. The unused side stays clear instead of showing a black keyboard
+  background. Height, mode and one-handed side save per orientation.
 - Enter follows the field action (Go, Search, Send, Next, Done, Prev) and shows the
   action on the key. It inserts a newline only when no action applies.
 - Backspace deletes the selection first, then one whole character. It never splits an
@@ -34,7 +38,7 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Split keyboard: on per orientation. Keys move to two halves. Gap width is 0–160 dp
   and never more than 40% of the width. Landscape on a tablet (smallest width 600 dp or
   more) starts split. Phone portrait and phone landscape start whole.
-- Sizing and insets: key height is 40–80 dp. The keyboard reads navigation bar and
+- Sizing and insets: key height is 28–110 dp. The keyboard reads navigation bar and
   cutout insets, so keys stay clear of them.
 - Per-field layouts: number, date and phone fields start on the number page. Email adds
   `@` and `.`. URL adds `/`, `.` and `:`. Password adds `.`, `_` and `-`, has no
@@ -66,25 +70,42 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   `tools/generate_sounds.py` is an old placeholder generator; running it overwrites
   the current built-in sounds with synthetic samples.
 - Settings screen: enable/select buttons, test field, live preview with the top bar,
-  theme (9 built-in themes plus imported themes), legend color, sound volume, haptic
-  strength, key height, key mode (normal, split, floating), split gap, optional TAB key
-  and imported packs/themes. Height, mode, gap and floating position save separately
-  per orientation in `SharedPreferences`. No typed text is saved.
+  app look, theme (13 built-in themes plus imported themes), key font style, key glass
+  effect, legend color, sound volume, haptic strength, key height, key mode (normal,
+  split, floating), split gap, optional TAB key, space bar seek switch and imported
+  packs/themes. Height, mode, gap and floating position save separately per orientation
+  in `SharedPreferences`. No typed text is saved.
+- App look: the main app screen has a liquid glass backdrop with soft moving color
+  glows and translucent glass cards, buttons, inputs and spinners. Six app color themes:
+  Midnight Glass, Ocean Glass, Sunset Glass, Forest Glass, Amethyst Glass and Frost
+  Light. You can also pick a photo as the app background. The app shrinks, blurs and
+  stores it locally as a small frosted image, then adds a soft veil so text stays
+  readable. CLEAR APP BACKGROUND IMAGE returns to the theme gradient.
+- Keyboard glass effects: the classic theme setting plus Key surface choices (theme
+  default, solid, frosted glass, liquid glass). Frosted glass adds translucent bright
+  key faces, gloss bands and light glass edges. Liquid glass adds the same plus a soft
+  light band that flows across the keys. The Frosted Ice and Liquid Aurora themes turn
+  these on by default.
+- Key font styles: Mono bold (classic), Mono, Sans, Sans bold, Sans medium, Condensed
+  bold, Serif, Serif bold, Casual and Cursive. The chosen font applies to key labels and
+  long-press popup symbols in the real keyboard and the preview.
 - Legend color: a setting for the color of letters, symbols and words on keys,
   separate from the key color. Shift and Ctrl active colors still use the theme.
 - Built-in themes: Cassette Terminal, Amber Phosphor, Pocket LCD, Sunset Cassette,
   Blueprint Blue, Mint Terminal, Cherry Cream, Copper Patina, Midnight Neon,
-  Redline Breathe and Manifesto Paper. Border styles: `solid`, `double`, `dashed`,
-  `corner` (technical corner brackets) and `hud` (segmented frame), or `none`.
+  Redline Breathe, Manifesto Paper, Frosted Ice and Liquid Aurora. Border styles:
+  `solid`, `double`, `dashed`, `corner` (technical corner brackets) and `hud`
+  (segmented frame), or `none`. Glass styles: `solid`, `frosted` and `liquid`.
 - Key editor: turn on EDIT KEYS below the live preview. Pick a layer, then drag a key
   onto another key to swap their slots. Both keys snap into place. Tap a key to pick
   its color from the active theme (alpha, modifier, accent or space) and its size
-  (width, 50% to 160%). You can also set a photo or icon for the key label (saved as a
-  small PNG in app storage), remap the key to another action (character, space, shift,
-  backspace, enter, tab, emoji, paste, ctrl, layer 123/ABC/symbols) and set new key
-  text or symbol. Changes apply to the real keyboard and the preview, and save in
-  settings. RESET SELECTED KEY clears the key style and remap; RESET ALL KEY CHANGES
-  clears all swaps, colors, sizes, images and remaps.
+  (width, 35% to 220%). You can also set a photo or icon for the key label (saved as a
+  small PNG in app storage), adjust the image size (40% to 160%) and image color/tint
+  (original, white, ink or the active theme colors), remap the key to another action
+  (character, space, shift, backspace, enter, tab, emoji, paste, ctrl, layer
+  123/ABC/symbols) and set new key text or symbol. Changes apply to the real keyboard
+  and the preview, and save in settings. RESET SELECTED KEY clears the key style and
+  remap; RESET ALL KEY CHANGES clears all swaps, colors, sizes, images and remaps.
 - Optional TAB key: a checkbox adds a TAB key at the start of the letters bottom row.
   You can also remap any existing key to the TAB action. TAB inserts a tab character.
 - Packs: import a `.zip` in the setup screen under PACKS. Packs are data only and never
@@ -94,9 +115,12 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   device-protected storage, so MechBoard works on the lock screen before the first unlock.
 - Field test fields: the setup screen has email, URL, number, phone, password and
   search fields. Tap one to test the real keyboard and its field layout.
-- One-handed mode: shift the keys to the left or right thumb, saved per orientation.
-- Space bar cursor slide: drag left or right on a space key to move the cursor one step
-  at a time (18 dp per step).
+- One-handed mode: the keyboard panel moves to the left or right thumb, saved per
+  orientation.
+- Space bar tap and slide: a quick tap types a space on release. Press and slide left
+  or right on the space bar to seek through the text one character at a time (18 dp per
+  step, with a haptic tick per step). While seeking, the space key shows "SEEK" and no
+  space is typed. A setting can turn space seeking off.
 - Haptic detail: per-key vibration amplitude on devices that support amplitude control.
   A light tick also plays when the accent popup opens or its selection moves.
 - URL helper: long-press `.` for `.com` (also `!`, `?`, `…`, `¡`).
@@ -140,6 +164,7 @@ clamped. Limits: file max 64 KB, name max 48 characters.
   "chassisBorder": "#E63329",
   "borderWidthDp": 2.5,
   "borderStyle": "hud",
+  "glassStyle": "solid",
   "keyCornerRadiusDp": 3,
   "pressTravelDp": 3.5,
   "categories": {
@@ -163,6 +188,8 @@ clamped. Limits: file max 64 KB, name max 48 characters.
   `text`. Missing categories or keys fall back to the Cassette Terminal colors.
 - `borderStyle`: `solid`, `double`, `dashed`, `corner` or `hud`. `none` hides the
   border. Unknown values fall back to `solid`.
+- `glassStyle`: `solid`, `frosted` or `liquid`. Unknown values fall back to the
+  pack or theme default.
 - `borderWidthDp` 0–6, `keyCornerRadiusDp` 0–24, `pressTravelDp` 0–10.
 - `keyOverrides` maps a key id to its own color group (max 32 keys).
 - Keep `text` readable against `face`: dark text on light keys, light text on dark keys.
@@ -208,7 +235,7 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.1.0 (versionCode 3)
+- App version 1.2.0 (versionCode 4)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
@@ -312,7 +339,8 @@ app/src/main/java/com/mechboard/
   render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt, FloatingDragBar.kt, FloatingKeyboardPolicy.kt  Canvas view, popup, suggestion strip, top bar, floating drag handle and geometry
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
-  settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt, EditTextBridge.kt
+  settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt, EditTextBridge.kt,
+            AppUiTheme.kt, AppBackdropView.kt
   pack/     Json.kt, PackModels.kt, PackZip.kt, PackRepository.kt
 tools/generate_sounds.py                                        CC0 placeholder sound generator
 app/src/test/java/com/mechboard/

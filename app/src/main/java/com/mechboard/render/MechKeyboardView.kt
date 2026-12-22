@@ -5,9 +5,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.DashPathEffect
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +32,7 @@ import com.mechboard.layout.LayoutConfig
 import com.mechboard.layout.LayoutEngine
 import com.mechboard.layout.LayoutResult
 import com.mechboard.layout.Limits
+import com.mechboard.settings.SettingsLimits
 import java.io.File
 import kotlin.math.abs
 
@@ -61,6 +67,12 @@ class MechKeyboardView(context: Context) : View(context) {
         /** Called when the user slides on a space key: -1 left, +1 right. */
         fun onSpaceSlide(direction: Int) {}
 
+        /** Called when the space key is tapped without a slide. */
+        fun onSpaceTap(key: KeySpec) {}
+
+        /** Called when space slide text seeking starts or stops. */
+        fun onSpaceSeekState(active: Boolean) {}
+
         /** Hidden alternates shown in the key press preview. */
         fun onKeyPreviewAlternates(key: KeySpec): List<String> = key.altCodes
 
@@ -86,6 +98,12 @@ class MechKeyboardView(context: Context) : View(context) {
     private var insetRight: Int = 0
     private var insetBottom: Int = 0
     private var oneHanded: String = "off"
+    private var surfaceStyleOverride: String = "theme"
+    private var keyFontId: String = SettingsLimits.DEFAULT_KEY_FONT
+    private var spaceSeekEnabled: Boolean = true
+    private var spaceSeeking: Boolean = false
+    private var spaceTotalDx: Float = 0f
+    private var spaceKeyIndex: Int = -1
     private var theme: ThemePalette = BuiltinTheme.default
     private var shiftState: ShiftState = ShiftState.OFF
     private var ctrlActive: Boolean = false
@@ -127,7 +145,13 @@ class MechKeyboardView(context: Context) : View(context) {
     }
     private val scratch = RectF()
     private val borderRect = RectF()
+    private val glassRect = RectF()
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val glassGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glassHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val glassStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val liquidPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var liquidBandWidth = 1f
 
     // Flat per-key arrays. Index 0 until keyCount.
     private var keyCount = 0
@@ -151,6 +175,7 @@ class MechKeyboardView(context: Context) : View(context) {
     private var ctrlIndexCount = 0
     private val pointerKeys = SparseIntArray()
     private val spaceStepPx = SPACE_SLIDE_STEP_DP * density
+    private val spaceSeekStartPx = 8f * density
     private var spacePointerId = -1
     private var spaceLastX = 0f
     private var spaceAccum = 0f
@@ -213,9 +238,101 @@ class MechKeyboardView(context: Context) : View(context) {
         popupTextColor = newTheme.colorsFor("alpha", "alpha").face
         previewAltColor = newTheme.shiftOneShot.face
         updateBorderRect()
+        updateGlassPaints()
         applyColors()
         updateLabels()
         invalidate()
+    }
+
+    /** Solid keys, frosted glass or liquid glass. "theme" uses the current theme style. */
+    fun setSurfaceStyle(style: String) {
+        val clean = if (style == "solid" || style == "frosted" || style == "liquid") style else "theme"
+        if (surfaceStyleOverride == clean) return
+        surfaceStyleOverride = clean
+        updateGlassPaints()
+        applyColors()
+        invalidate()
+    }
+
+    /** Font style for key labels and popups. */
+    fun setKeyFont(fontId: String) {
+        val clean = SettingsLimits.normalizeKeyFont(fontId)
+        if (keyFontId == clean) return
+        keyFontId = clean
+        applyTypeface()
+        updateLabels()
+        invalidate()
+    }
+
+    /** Tap on the space bar types a space; slide left or right to seek in the text. */
+    fun setSpaceSeekEnabled(enabled: Boolean) {
+        if (spaceSeekEnabled == enabled) return
+        spaceSeekEnabled = enabled
+        if (!enabled && spaceSeeking) {
+            spaceSeeking = false
+            listener?.onSpaceSeekState(false)
+            invalidate()
+        }
+    }
+
+    private fun applyTypeface() {
+        var fakeBold = false
+        val tf = when (keyFontId) {
+            "mono_bold" -> { fakeBold = true; Typeface.MONOSPACE }
+            "mono" -> Typeface.MONOSPACE
+            "sans" -> Typeface.create("sans-serif", Typeface.NORMAL)
+            "sans_bold" -> Typeface.create("sans-serif", Typeface.BOLD)
+            "sans_medium" -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            "condensed_bold" -> Typeface.create("sans-serif-condensed", Typeface.BOLD)
+            "serif" -> Typeface.create("serif", Typeface.NORMAL)
+            "serif_bold" -> Typeface.create("serif", Typeface.BOLD)
+            "casual" -> Typeface.create("casual", Typeface.NORMAL)
+            "cursive" -> Typeface.create("cursive", Typeface.NORMAL)
+            else -> { fakeBold = true; Typeface.MONOSPACE }
+        }
+        textPaint.typeface = tf
+        textPaint.isFakeBoldText = fakeBold
+    }
+
+    private fun effectiveSurface(): String {
+        val style = if (surfaceStyleOverride == "theme") theme.glassStyle else surfaceStyleOverride
+        return if (style == ThemePalette.GLASS_FROSTED || style == ThemePalette.GLASS_LIQUID) style else ThemePalette.GLASS_SOLID
+    }
+
+    private fun updateGlassPaints() {
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
+        glassStrokePaint.strokeWidth = (1f * density).coerceAtLeast(1f)
+        glassGlowPaint.shader = LinearGradient(
+            0f, 0f, w.toFloat(), h.toFloat(),
+            intArrayOf(
+                (glassAlpha(theme.chassisBorder, 34)),
+                0x00000000,
+                glassAlpha(theme.shiftOneShot.face, 30)
+            ),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        liquidBandWidth = (w * 0.34f).coerceAtLeast(80f * density)
+        liquidPaint.shader = LinearGradient(
+            0f, 0f, liquidBandWidth, 0f,
+            intArrayOf(0x00FFFFFF, 0x26FFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+
+    private fun glassAlpha(color: Int, alpha: Int): Int =
+        (color and 0x00FFFFFF) or (alpha.coerceIn(0, 255) shl 24)
+
+    private fun glassFace(color: Int, style: String): Int {
+        if (style == ThemePalette.GLASS_SOLID) return color
+        val mix = if (style == ThemePalette.GLASS_LIQUID) 0.12f else 0.16f
+        val r = (Color.red(color) * (1f - mix) + 255f * mix).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * (1f - mix) + 255f * mix).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * (1f - mix) + 255f * mix).toInt().coerceIn(0, 255)
+        val alpha = if (style == ThemePalette.GLASS_LIQUID) 0xDC else 0xEC
+        return (alpha shl 24) or (r shl 16) or (g shl 8) or b
     }
 
     fun setLayoutConfig(newConfig: LayoutConfig) {
@@ -367,6 +484,7 @@ class MechKeyboardView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         updateBorderRect()
+        updateGlassPaints()
         recomputeLayout()
     }
 
@@ -459,6 +577,9 @@ class MechKeyboardView(context: Context) : View(context) {
         previewAltCount = 0
         spacePointerId = -1
         spaceAccum = 0f
+        spaceTotalDx = 0f
+        spaceSeeking = false
+        spaceKeyIndex = -1
         resetEditDrag()
         updateEditIndices()
         applyColors()
@@ -467,11 +588,12 @@ class MechKeyboardView(context: Context) : View(context) {
 
     private fun applyColors() {
         if (keyCount == 0) return
+        val glassStyle = effectiveSurface()
         for (i in 0 until keyCount) {
             val spec = specs[i]!!
             val c = spec.customColor?.let { ThemePalette.customKeyColors(it) }
                 ?: theme.colorsFor(spec.id, spec.category)
-            faceColors[i] = c.face
+            faceColors[i] = glassFace(c.face, glassStyle)
             skirtColors[i] = c.skirt
             textColors[i] = legendColor ?: c.text
         }
@@ -520,7 +642,11 @@ class MechKeyboardView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        val glassStyle = effectiveSurface()
         canvas.drawColor(theme.chassisBg)
+        if (glassStyle != ThemePalette.GLASS_SOLID && keyCount > 0) {
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), glassGlowPaint)
+        }
         if (keyCount == 0) return
 
         val now = drawingTime
@@ -580,6 +706,18 @@ class MechKeyboardView(context: Context) : View(context) {
             scratch.set(kl[i], kt[i] + offset, kr[i], kb[i] + offset)
             facePaint.color = faceColors[i]
             canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, facePaint)
+            val spec = specs[i]
+
+            // Frosted and liquid glass: glossy top band and a bright glass edge.
+            if (glassStyle != ThemePalette.GLASS_SOLID) {
+                val keyH = kb[i] - kt[i]
+                glassRect.set(kl[i] + 1.5f, kt[i] + offset + 1.5f, kr[i] - 1.5f, kt[i] + offset + keyH * 0.42f)
+                glassHighlightPaint.color = if (glassStyle == ThemePalette.GLASS_LIQUID) 0x24FFFFFF else 0x30FFFFFF
+                canvas.drawRoundRect(glassRect, cornerRadiusPx, cornerRadiusPx, glassHighlightPaint)
+                glassStrokePaint.color = if (glassStyle == ThemePalette.GLASS_LIQUID) 0x5CFFFFFF else 0x66FFFFFF
+                glassRect.set(kl[i] + 1f, kt[i] + offset + 1f, kr[i] - 1f, kb[i] + offset - 1f)
+                canvas.drawRoundRect(glassRect, cornerRadiusPx, cornerRadiusPx, glassStrokePaint)
+            }
 
             // 3. Legend, or a custom photo/icon image that replaces the label.
             val bitmap = keyBitmaps[i]
@@ -588,23 +726,32 @@ class MechKeyboardView(context: Context) : View(context) {
                 val inset = 9f * density
                 val availW = (scratch.width() - inset * 2f).coerceAtLeast(1f)
                 val availH = (scratch.height() - inset * 2f).coerceAtLeast(1f)
-                val scale = minOf(availW / bitmap.width, availH / bitmap.height)
+                val imageScale = spec?.customImageScale?.coerceIn(0.4f, 1.6f) ?: 1f
+                val scale = minOf(availW / bitmap.width, availH / bitmap.height) * imageScale
                 val drawW = bitmap.width * scale
                 val drawH = bitmap.height * scale
                 val left = scratch.centerX() - drawW * 0.5f
                 val top = scratch.centerY() - drawH * 0.5f
                 scratch.set(left, top, left + drawW, top + drawH)
+                val tint = spec?.customImageTint
+                bitmapPaint.colorFilter = if (tint != null) {
+                    PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_ATOP)
+                } else {
+                    null
+                }
                 canvas.drawBitmap(bitmap, null, scratch, bitmapPaint)
+                bitmapPaint.colorFilter = null
                 scratch.set(kl[i], kt[i] + offset, kr[i], kb[i] + offset)
             } else if (label != null && label.isNotEmpty()) {
                 textPaint.color = textColors[i]
-                textPaint.textSize = textSizes[i]
+                val seekingLabel = spaceSeeking && spec?.action == KeyAction.SPACE
+                val drawLabel = if (seekingLabel) "◀ SEEK ▶" else label
+                textPaint.textSize = if (seekingLabel) textSizes[i] * 0.72f else textSizes[i]
                 val baseline = scratch.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f
-                canvas.drawText(label, scratch.centerX(), baseline, textPaint)
+                canvas.drawText(drawLabel, scratch.centerX(), baseline, textPaint)
             }
 
             // 4. Small dot marks keys that have hidden long-press symbols.
-            val spec = specs[i]
             if (spec != null && spec.action == KeyAction.CHARACTER && spec.altCodes.isNotEmpty()) {
                 ledPaint.color = (textColors[i] and 0x00FFFFFF) or 0xB0000000.toInt()
                 val dotX = kr[i] - 5.5f * density
@@ -625,6 +772,17 @@ class MechKeyboardView(context: Context) : View(context) {
                 scratch.set(right - ledWidthPx, top, right, top + ledHeightPx)
                 canvas.drawRoundRect(scratch, radius, radius, ledPaint)
             }
+        }
+
+        // Liquid glass: a soft light band flows across the keys.
+        if (glassStyle == ThemePalette.GLASS_LIQUID && keyCount > 0 && width > 0) {
+            val period = width + liquidBandWidth
+            val phase = (SystemClock.uptimeMillis() % 4200L) / 4200f
+            canvas.save()
+            canvas.translate(-liquidBandWidth + phase * period, 0f)
+            canvas.drawRect(0f, 0f, liquidBandWidth, height.toFloat(), liquidPaint)
+            canvas.restore()
+            needsFrame = true
         }
 
         // Key press preview with the hidden alternates.
@@ -728,7 +886,7 @@ class MechKeyboardView(context: Context) : View(context) {
             }
         }
 
-        if (needsFrame) postInvalidateOnAnimation()
+        if (needsFrame || glassStyle == ThemePalette.GLASS_LIQUID) postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -751,11 +909,25 @@ class MechKeyboardView(context: Context) : View(context) {
                         pressedCount[keyIdx]++
                         invalidate()
                         val spec = specs[keyIdx]!!
-                        listener?.onKeyDown(spec)
-                        if (spec.action == KeyAction.SPACE && spacePointerId == -1) {
-                            spacePointerId = pid
-                            spaceLastX = x
-                            spaceAccum = 0f
+                        if (spec.action == KeyAction.SPACE && spaceSeekEnabled) {
+                            // Wait for release: a tap types a space, a slide seeks in the text.
+                            if (spacePointerId == -1) {
+                                spacePointerId = pid
+                                spaceLastX = x
+                                spaceAccum = 0f
+                                spaceTotalDx = 0f
+                                spaceKeyIndex = keyIdx
+                                spaceSeeking = false
+                            }
+                        } else {
+                            listener?.onKeyDown(spec)
+                            if (spec.action == KeyAction.SPACE && spacePointerId == -1) {
+                                spacePointerId = pid
+                                spaceLastX = x
+                                spaceAccum = 0f
+                                spaceTotalDx = 0f
+                                spaceKeyIndex = keyIdx
+                            }
                         }
                         if (spec.action == KeyAction.CHARACTER && spec.altCodes.isNotEmpty() && !popupActive) {
                             scheduleLongPress(pid, x, y)
@@ -768,15 +940,41 @@ class MechKeyboardView(context: Context) : View(context) {
                     val sidx = event.findPointerIndex(spacePointerId)
                     if (sidx >= 0) {
                         val sx = event.getX(sidx)
-                        spaceAccum += sx - spaceLastX
-                        spaceLastX = sx
-                        while (spaceAccum >= spaceStepPx) {
-                            spaceAccum -= spaceStepPx
-                            listener?.onSpaceSlide(1)
-                        }
-                        while (spaceAccum <= -spaceStepPx) {
-                            spaceAccum += spaceStepPx
-                            listener?.onSpaceSlide(-1)
+                        if (spaceSeekEnabled) {
+                            val dx = sx - spaceLastX
+                            spaceLastX = sx
+                            if (!spaceSeeking) {
+                                spaceTotalDx += dx
+                                if (abs(spaceTotalDx) >= spaceSeekStartPx) {
+                                    spaceSeeking = true
+                                    spaceAccum = 0f
+                                    listener?.onSpaceSeekState(true)
+                                    invalidate()
+                                }
+                            } else {
+                                spaceAccum += dx
+                                while (spaceAccum >= spaceStepPx) {
+                                    spaceAccum -= spaceStepPx
+                                    listener?.onSpaceSlide(1)
+                                    listener?.onPopupTick()
+                                }
+                                while (spaceAccum <= -spaceStepPx) {
+                                    spaceAccum += spaceStepPx
+                                    listener?.onSpaceSlide(-1)
+                                    listener?.onPopupTick()
+                                }
+                            }
+                        } else {
+                            spaceAccum += sx - spaceLastX
+                            spaceLastX = sx
+                            while (spaceAccum >= spaceStepPx) {
+                                spaceAccum -= spaceStepPx
+                                listener?.onSpaceSlide(1)
+                            }
+                            while (spaceAccum <= -spaceStepPx) {
+                                spaceAccum += spaceStepPx
+                                listener?.onSpaceSlide(-1)
+                            }
                         }
                     }
                 }
@@ -806,8 +1004,20 @@ class MechKeyboardView(context: Context) : View(context) {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
                 val pid = event.getPointerId(event.actionIndex)
                 if (pid == spacePointerId) {
+                    val keyIdx = spaceKeyIndex
+                    val wasSeeking = spaceSeeking
+                    val seekWasEnabled = spaceSeekEnabled
                     spacePointerId = -1
                     spaceAccum = 0f
+                    spaceTotalDx = 0f
+                    spaceSeeking = false
+                    spaceKeyIndex = -1
+                    if (seekWasEnabled && !wasSeeking && keyIdx in 0 until keyCount) {
+                        val key = specs.getOrNull(keyIdx)
+                        if (key != null && key.action == KeyAction.SPACE) listener?.onSpaceTap(key)
+                    }
+                    if (wasSeeking) listener?.onSpaceSeekState(false)
+                    invalidate()
                 }
                 if (popupActive && pid == popupPointerId) {
                     finishPopup(commit = true)
@@ -830,8 +1040,13 @@ class MechKeyboardView(context: Context) : View(context) {
                 previewPointerId = -1
                 previewKeyIndex = -1
                 previewAltCount = 0
+                val seekWasActive = spaceSeeking
                 spacePointerId = -1
                 spaceAccum = 0f
+                spaceTotalDx = 0f
+                spaceSeeking = false
+                spaceKeyIndex = -1
+                if (seekWasActive) listener?.onSpaceSeekState(false)
                 for (i in 0 until pointerKeys.size()) {
                     val keyIdx = pointerKeys.valueAt(i)
                     if (keyIdx in 0 until keyCount && pressedCount[keyIdx] > 0) {
@@ -1045,6 +1260,9 @@ class MechKeyboardView(context: Context) : View(context) {
         previewAltCount = 0
         spacePointerId = -1
         spaceAccum = 0f
+        spaceTotalDx = 0f
+        spaceSeeking = false
+        spaceKeyIndex = -1
         pointerKeys.clear()
         if (pressedCount.isNotEmpty()) pressedCount.fill(0)
     }

@@ -82,6 +82,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var dockedInputAreaHeight: Int = Int.MIN_VALUE
     private var dockedInputAreaGravity: Int = Int.MIN_VALUE
     private var numberRowEnabled: Boolean = false
+    private var activeOneHanded: String = SettingsLimits.ONE_HANDED_OFF
     private var keyCustomizations: KeyCustomizations = KeyCustomizations()
     private var feedback: FeedbackEngine? = null
     private lateinit var settingsStore: SettingsStore
@@ -239,6 +240,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             if (keyboardMode == LayoutConfig.MODE_FLOATING) {
                 updateFloatingPanelWidth()
                 positionFloatingPanel()
+            } else if (activeOneHanded != SettingsLimits.ONE_HANDED_OFF) {
+                updateOneHandedPanel()
             }
         }
         panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -276,6 +279,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val win = window?.window ?: return
         val decorHeight = win.decorView.height
         outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
+        // A floating keyboard floats over the app. Report the full window height so
+        // the app does not resize or pan, and make only the panel touchable.
+        outInsets.contentTopInsets = decorHeight
+        outInsets.visibleTopInsets = decorHeight
         val panel = panelView
         if (panel == null || panel.visibility != View.VISIBLE || panel.width <= 0 || panel.height <= 0) {
             outInsets.touchableRegion.setEmpty()
@@ -283,11 +290,6 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         }
         val location = IntArray(2)
         panel.getLocationInWindow(location)
-        // The app behind only needs to stay clear of the panel. Report the panel
-        // top as the covered edge so the app resizes or scrolls above it.
-        val panelTop = location[1].coerceIn(0, decorHeight.coerceAtLeast(0))
-        outInsets.contentTopInsets = panelTop
-        outInsets.visibleTopInsets = panelTop
         outInsets.touchableRegion.set(
             location[0],
             location[1],
@@ -299,9 +301,21 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     /** Never use the fullscreen extract view: the retro keyboard stays visible in landscape. */
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    override fun onWindowShown() {
+        super.onWindowShown()
+        val win = window?.window
+        if (win != null) {
+            makeWindowTransparent(win, win.findViewById(android.R.id.inputArea), rootView)
+        }
+    }
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         stopBackspaceRepeat()
+        val win = window?.window
+        if (win != null) {
+            makeWindowTransparent(win, win.findViewById(android.R.id.inputArea), rootView)
+        }
         if (keyboardMode != LayoutConfig.MODE_FLOATING) resetDockedSnapshot()
         val cursorCaps = try {
             currentInputConnection?.getCursorCapsMode(info.inputType)
@@ -358,6 +372,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onKeyUp(key: KeySpec) {
         if (key.action == KeyAction.BACKSPACE) stopBackspaceRepeat()
+    }
+
+    override fun onSpaceTap(key: KeySpec) {
+        // Space fires on release so a slide can seek in the text instead of typing.
+        onKeyDown(key)
     }
 
     override fun onKeyLongPress(key: KeySpec): List<String> = controller.alternatesFor(key)
@@ -429,7 +448,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         view.setSplitGapDp(orientation.splitGapDp)
         view.setKeyboardMode(keyboardMode)
         val appliedOneHanded = if (floating) SettingsLimits.ONE_HANDED_OFF else orientation.oneHanded
-        view.setOneHanded(appliedOneHanded)
+        activeOneHanded = appliedOneHanded
+        // One-handed mode narrows the panel and moves it to a side, so the unused
+        // side stays clear instead of showing a black keyboard background.
+        view.setOneHanded(SettingsLimits.ONE_HANDED_OFF)
+        view.setSurfaceStyle(shared.surfaceStyle)
+        view.setKeyFont(shared.keyFontId)
+        view.setSpaceSeekEnabled(shared.spaceSeekEnabled)
         view.setChassisBorderVisible(!floating)
         toolbar?.setMode(keyboardMode)
         toolbar?.setOneHanded(appliedOneHanded)
@@ -521,15 +546,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                     root.layoutParams = params
                 }
             }
-            // Docked modes always fill the width at the bottom. Clear floating translation.
+            // Docked width is set again by applyPanelLayout (full width or one-handed).
             val lp = panel?.layoutParams as? FrameLayout.LayoutParams
-            if (lp != null && (lp.width != ViewGroup.LayoutParams.MATCH_PARENT || lp.gravity != (Gravity.TOP or Gravity.START))) {
-                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            if (lp != null && lp.gravity != (Gravity.TOP or Gravity.START)) {
                 lp.gravity = Gravity.TOP or Gravity.START
                 panel.layoutParams = lp
             }
-            panel?.translationX = 0f
-            panel?.translationY = 0f
         }
         root?.requestLayout()
         panel?.requestLayout()
@@ -554,10 +576,33 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             attrs.flags = attrs.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND.inv()
             changed = true
         }
+        if (attrs.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL == 0) {
+            attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            changed = true
+        }
         if (changed) win.setAttributes(attrs)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            win.isNavigationBarContrastEnforced = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            win.setBackgroundBlurRadius(0)
+        }
         win.decorView.setBackgroundColor(Color.TRANSPARENT)
         inputArea?.setBackgroundColor(Color.TRANSPARENT)
         root?.setBackgroundColor(Color.TRANSPARENT)
+        // Some system IME layouts put an opaque background on an internal container.
+        // Clear those too, then stop at our own root so the keyboard keeps its colors.
+        clearFrameworkBackgrounds(win.decorView, root)
+    }
+
+    private fun clearFrameworkBackgrounds(view: View, keep: View?) {
+        if (view === keep) return
+        if (view is ViewGroup) {
+            view.setBackgroundColor(Color.TRANSPARENT)
+            for (i in 0 until view.childCount) {
+                clearFrameworkBackgrounds(view.getChildAt(i), keep)
+            }
+        }
     }
 
     /** Asks the system to recompute the IME insets after the floating panel moves. */
@@ -578,14 +623,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val lp = panel.layoutParams as? FrameLayout.LayoutParams
         if (lp != null) {
             var changed = false
-            val desiredWidth = if (floating) {
-                val available = availablePanelWidth(root)
-                FloatingKeyboardPolicy.panelWidthPx(available, resources.displayMetrics.density)
-            } else {
-                ViewGroup.LayoutParams.MATCH_PARENT
-            }
-            // MATCH_PARENT is -1, so only floating widths need the > 0 guard.
-            if ((floating && desiredWidth > 0 || !floating) && lp.width != desiredWidth) {
+            val desiredWidth = panelWidthFor(root)
+            // MATCH_PARENT is -1, so only real pixel widths need the > 0 guard.
+            if ((desiredWidth == ViewGroup.LayoutParams.MATCH_PARENT || desiredWidth > 0) && lp.width != desiredWidth) {
                 lp.width = desiredWidth
                 changed = true
             }
@@ -602,14 +642,53 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             if (handle.visibility != visibility) handle.visibility = visibility
         }
         panel.clipToOutline = floating
-        if (floating) {
-            positionFloatingPanel()
-        } else {
-            panel.translationX = 0f
-            panel.translationY = 0f
-        }
         applyFloatingWindowLayout(force)
+        positionPanelForMode()
         root.requestLayout()
+    }
+
+    /** Full docked width, narrower one-handed width, or the floating panel width. */
+    private fun panelWidthFor(root: View): Int {
+        val available = availablePanelWidth(root)
+        return when {
+            keyboardMode == LayoutConfig.MODE_FLOATING ->
+                FloatingKeyboardPolicy.panelWidthPx(available, resources.displayMetrics.density)
+            activeOneHanded == SettingsLimits.ONE_HANDED_LEFT || activeOneHanded == SettingsLimits.ONE_HANDED_RIGHT ->
+                (available - oneHandedShiftPx(available)).coerceAtLeast(1)
+            else -> ViewGroup.LayoutParams.MATCH_PARENT
+        }
+    }
+
+    private fun oneHandedShiftPx(available: Int): Int =
+        (available * MechKeyboardView.ONE_HANDED_FRACTION).toInt().coerceAtLeast(0)
+
+    /** Places the panel: floating anywhere, one-handed on a side, normal full width. */
+    private fun positionPanelForMode() {
+        val root = rootView ?: return
+        val panel = panelView ?: return
+        if (keyboardMode == LayoutConfig.MODE_FLOATING) {
+            positionFloatingPanel()
+            return
+        }
+        val shift = oneHandedShiftPx(availablePanelWidth(root))
+        panel.translationX = barInsets.left.toFloat() + when (activeOneHanded) {
+            SettingsLimits.ONE_HANDED_RIGHT -> shift.toFloat()
+            else -> 0f
+        }
+        panel.translationY = 0f
+    }
+
+    private fun updateOneHandedPanel() {
+        val root = rootView ?: return
+        val panel = panelView ?: return
+        if (keyboardMode == LayoutConfig.MODE_FLOATING) return
+        val lp = panel.layoutParams as? FrameLayout.LayoutParams ?: return
+        val desired = panelWidthFor(root)
+        if (desired > 0 && lp.width != desired) {
+            lp.width = desired
+            panel.layoutParams = lp
+        }
+        positionPanelForMode()
     }
 
     private fun applyPanelAppearance(palette: ThemePalette, floating: Boolean) {
@@ -651,7 +730,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         if (keyboardMode == LayoutConfig.MODE_FLOATING) {
             view.setSystemInsets(0, 0, 0)
         } else {
-            view.setSystemInsets(barInsets.left, barInsets.right, barInsets.bottom)
+            // The panel itself stays clear of left and right insets, so keys only
+            // need the bottom inset above the navigation bar.
+            view.setSystemInsets(0, 0, barInsets.bottom)
         }
     }
 

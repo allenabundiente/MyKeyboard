@@ -40,7 +40,11 @@ data class KeySpec(
     /** User color override, or null to use the theme color. */
     val customColor: Int? = null,
     /** File name of a user image in files/key_images, or null for a text label. */
-    val customImage: String? = null
+    val customImage: String? = null,
+    /** Drawn image size scale, 0.4 until 1.6. */
+    val customImageScale: Float = 1f,
+    /** Optional custom image tint color, or null for the original image colors. */
+    val customImageTint: Int? = null
 )
 
 /**

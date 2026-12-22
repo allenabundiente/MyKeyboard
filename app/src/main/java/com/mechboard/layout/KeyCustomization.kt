@@ -7,7 +7,11 @@ data class KeyStyle(
     val colorArgb: Int? = null,
     val sizeScale: Float = KeyCustomizationLimits.DEFAULT_SIZE,
     /** File name under files/key_images, or null for the normal text label. */
-    val imageName: String? = null
+    val imageName: String? = null,
+    /** Drawn image size relative to the key face, from 0.4 to 1.6. */
+    val imageScale: Float = KeyCustomizationLimits.DEFAULT_IMAGE_SCALE,
+    /** Tint color for the custom image, or null for the original colors. */
+    val imageTint: Int? = null
 )
 
 /** Reassigns what a key types or does. Null fields keep the original value. */
@@ -48,9 +52,12 @@ data class KeyCustomizations(
 }
 
 object KeyCustomizationLimits {
-    const val MIN_SIZE = 0.5f
-    const val MAX_SIZE = 1.6f
+    const val MIN_SIZE = 0.35f
+    const val MAX_SIZE = 2.2f
     const val DEFAULT_SIZE = 1f
+    const val MIN_IMAGE_SCALE = 0.4f
+    const val MAX_IMAGE_SCALE = 1.6f
+    const val DEFAULT_IMAGE_SCALE = 1f
     const val MAX_ORDER = 256
     const val MAX_STYLES = 256
     const val MAX_REMAPS = 256
@@ -66,6 +73,11 @@ object KeyCustomizationLimits {
 
     fun color(raw: Int?): Int? = raw?.let { it or 0xFF000000.toInt() }
 
+    fun imageScale(raw: Float): Float {
+        if (raw.isNaN()) return DEFAULT_IMAGE_SCALE
+        return raw.coerceIn(MIN_IMAGE_SCALE, MAX_IMAGE_SCALE)
+    }
+
     fun imageName(raw: String?): String? {
         val name = raw ?: return null
         return if (IMAGE_PATTERN.matches(name)) name else null
@@ -74,8 +86,16 @@ object KeyCustomizationLimits {
     fun normalize(style: KeyStyle): KeyStyle {
         val size = sizeScale(style.sizeScale)
         val cleanSize = if (abs(size - DEFAULT_SIZE) < 0.001f) DEFAULT_SIZE else size
-        return KeyStyle(color(style.colorArgb), cleanSize, imageName(style.imageName))
+        val image = imageScale(style.imageScale)
+        val cleanImage = if (abs(image - DEFAULT_IMAGE_SCALE) < 0.001f) DEFAULT_IMAGE_SCALE else image
+        return KeyStyle(color(style.colorArgb), cleanSize, imageName(style.imageName), cleanImage, color(style.imageTint))
     }
+
+    fun hasStyle(style: KeyStyle): Boolean = style.colorArgb != null ||
+        style.sizeScale != DEFAULT_SIZE ||
+        style.imageName != null ||
+        style.imageScale != DEFAULT_IMAGE_SCALE ||
+        style.imageTint != null
 
     fun normalize(remap: KeyRemap): KeyRemap? {
         val label = remap.label?.takeIf { it.isNotEmpty() && it.length <= MAX_LABEL }
@@ -97,7 +117,7 @@ object KeyCustomizationLimits {
             if (styles.size >= MAX_STYLES) break
             if (id.isBlank() || id.length > MAX_KEY_ID_LENGTH) continue
             val clean = normalize(style)
-            if (clean.colorArgb == null && clean.sizeScale == DEFAULT_SIZE && clean.imageName == null) continue
+            if (!hasStyle(clean)) continue
             styles[id] = clean
         }
         val remaps = LinkedHashMap<String, KeyRemap>()
@@ -140,7 +160,9 @@ object KeyCustomizationEngine {
                     out = out.copy(
                         weight = Limits.weight(Limits.weight(out.weight) * style.sizeScale),
                         customColor = style.colorArgb,
-                        customImage = style.imageName
+                        customImage = style.imageName,
+                        customImageScale = style.imageScale,
+                        customImageTint = style.imageTint
                     )
                 }
                 if (remap != null) {

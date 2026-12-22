@@ -43,7 +43,10 @@ class KeyCustomizationTest {
         val bksp = effective.rows.flatMap { it.keys }.first { it.id == "bksp" }
         assertEquals(KeyCustomizationLimits.MAX_SIZE, (enter.weight / BuiltinLayouts.key(Layer.LETTERS, "enter")!!.weight), 0.001f)
         assertEquals(KeyCustomizationLimits.MIN_SIZE, (bksp.weight / BuiltinLayouts.key(Layer.LETTERS, "bksp")!!.weight), 0.001f)
-        assertEquals(0.5f, KeyCustomizationLimits.MIN_SIZE, 0.0001f)
+        assertEquals(0.35f, KeyCustomizationLimits.MIN_SIZE, 0.0001f)
+        assertEquals(2.2f, KeyCustomizationLimits.MAX_SIZE, 0.0001f)
+        assertEquals(0.4f, KeyCustomizationLimits.MIN_IMAGE_SCALE, 0.0001f)
+        assertEquals(1.6f, KeyCustomizationLimits.MAX_IMAGE_SCALE, 0.0001f)
         assertEquals(0xFFE8541A.toInt(), enter.customColor)
         assertEquals(null, bksp.customColor)
     }
@@ -127,6 +130,30 @@ class KeyCustomizationTest {
         assertFalse(kept.isEmpty())
         assertEquals("letters_enter.png", kept.layer(Layer.LETTERS).styles.getValue("enter").imageName)
         assertEquals(null, kept.layer(Layer.LETTERS).styles["bksp"])
+    }
+
+    @Test
+    fun keyImageSizeAndTintAreAppliedAndClamped() {
+        val custom = LayerCustomization(
+            styles = mapOf(
+                "enter" to KeyStyle(imageName = "letters_enter.png", imageScale = 9f, imageTint = 0x112233),
+                "bksp" to KeyStyle(imageName = "letters_bksp.png", imageScale = 0.01f, imageTint = 0xFF1CA8A3.toInt())
+            )
+        )
+        val effective = KeyCustomizationEngine.apply(letters, custom)
+        val enter = effective.rows.flatMap { it.keys }.first { it.id == "enter" }
+        assertEquals(1.6f, enter.customImageScale, 0.0001f)
+        assertEquals(0xFF112233.toInt(), enter.customImageTint)
+        val bksp = effective.rows.flatMap { it.keys }.first { it.id == "bksp" }
+        assertEquals(0.4f, bksp.customImageScale, 0.0001f)
+        assertEquals(0xFF1CA8A3.toInt(), bksp.customImageTint)
+        // A style with only image size or tint is not treated as empty.
+        val kept = KeyCustomizations().withLayer(
+            Layer.LETTERS,
+            LayerCustomization(styles = mapOf("a" to KeyStyle(imageName = "letters_a.png", imageScale = 1.3f)))
+        )
+        assertFalse(kept.isEmpty())
+        assertEquals(1.3f, kept.layer(Layer.LETTERS).styles.getValue("a").imageScale, 0.0001f)
     }
 
     @Test

@@ -41,7 +41,10 @@ class SettingsStore(context: Context) {
             suggestionsEnabled = readBool(KEY_SUGGESTIONS_ENABLED, false),
             numberRowEnabled = readBool(KEY_NUMBER_ROW_ENABLED, false),
             legendColor = if (legend == 0) null else (legend or 0xFF000000.toInt()),
-            tabKeyEnabled = readBool(KEY_TAB_KEY_ENABLED, false)
+            tabKeyEnabled = readBool(KEY_TAB_KEY_ENABLED, false),
+            surfaceStyle = SettingsLimits.normalizeSurfaceStyle(readString(KEY_SURFACE_STYLE)),
+            keyFontId = SettingsLimits.normalizeKeyFont(readString(KEY_KEY_FONT)),
+            spaceSeekEnabled = readBool(KEY_SPACE_SEEK, true)
         )
     }
 
@@ -98,6 +101,9 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_NUMBER_ROW_ENABLED, shared.numberRowEnabled)
             .putInt(KEY_LEGEND_COLOR, shared.legendColor ?: 0)
             .putBoolean(KEY_TAB_KEY_ENABLED, shared.tabKeyEnabled)
+            .putString(KEY_SURFACE_STYLE, shared.surfaceStyle)
+            .putString(KEY_KEY_FONT, shared.keyFontId)
+            .putBoolean(KEY_SPACE_SEEK, shared.spaceSeekEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -123,6 +129,42 @@ class SettingsStore(context: Context) {
     /** Optional TAB key on the letters page. */
     fun saveTabKeyEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_TAB_KEY_ENABLED, enabled).apply()
+    }
+
+    /** Glass effect override for the keys: theme, solid, frosted or liquid. */
+    fun saveSurfaceStyle(style: String) {
+        prefs.edit().putString(KEY_SURFACE_STYLE, SettingsLimits.normalizeSurfaceStyle(style)).apply()
+    }
+
+    /** Key label font style id. */
+    fun saveKeyFont(fontId: String) {
+        prefs.edit().putString(KEY_KEY_FONT, SettingsLimits.normalizeKeyFont(fontId)).apply()
+    }
+
+    /** Space bar tap types a space and a slide moves the cursor. */
+    fun saveSpaceSeekEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SPACE_SEEK, enabled).apply()
+    }
+
+    /** App look: builtin color and glass theme id for the settings screen. */
+    fun appThemeId(): String = AppUiThemes.byId(readString(KEY_UI_THEME)).id
+
+    fun saveAppTheme(id: String) {
+        prefs.edit().putString(KEY_UI_THEME, AppUiThemes.byId(id).id).apply()
+    }
+
+    /** File name of the app background image under files/app_backgrounds, or null. */
+    fun appBackgroundImage(): String? {
+        val name = readString(KEY_UI_BACKGROUND) ?: return null
+        return if (APP_IMAGE_PATTERN.matches(name)) name else null
+    }
+
+    fun saveAppBackgroundImage(name: String?) {
+        if (name == null || !APP_IMAGE_PATTERN.matches(name)) {
+            prefs.edit().remove(KEY_UI_BACKGROUND).apply()
+        } else {
+            prefs.edit().putString(KEY_UI_BACKGROUND, name).apply()
+        }
     }
 
     fun saveSoundVolume(volume: Float) {
@@ -288,6 +330,12 @@ class SettingsStore(context: Context) {
         const val KEY_KEY_CUSTOMIZATIONS = "key_customizations"
         const val KEY_LEGEND_COLOR = "legend_color"
         const val KEY_TAB_KEY_ENABLED = "tab_key_enabled"
+        const val KEY_SURFACE_STYLE = "surface_style"
+        const val KEY_KEY_FONT = "key_font"
+        const val KEY_SPACE_SEEK = "space_seek"
+        const val KEY_UI_THEME = "ui_theme"
+        const val KEY_UI_BACKGROUND = "ui_background"
+        val APP_IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")
         const val KEY_CUSTOM_THEMES = "custom_themes"
         const val MAX_THEME_BYTES = 64 * 1024
         val CUSTOM_THEME_ID = Regex("^custom_[a-z0-9_]{1,24}$")

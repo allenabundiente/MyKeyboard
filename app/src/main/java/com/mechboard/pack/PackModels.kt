@@ -258,7 +258,11 @@ object PackParser {
             borderStyle = (obj["borderStyle"] as? String)
                 ?.lowercase()
                 ?.takeIf { it in ThemePalette.BORDER_STYLES }
-                ?: base.borderStyle
+                ?: base.borderStyle,
+            glassStyle = (obj["glassStyle"] as? String)
+                ?.lowercase()
+                ?.takeIf { it in ThemePalette.GLASS_STYLES }
+                ?: base.glassStyle
         )
     }
 

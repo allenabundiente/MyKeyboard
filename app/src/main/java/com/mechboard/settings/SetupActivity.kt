@@ -2,6 +2,7 @@ package com.mechboard.settings
 
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -97,6 +98,27 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var keyTextEdit: EditText
     private lateinit var btnKeyImage: Button
     private lateinit var btnClearKeyImage: Button
+    private lateinit var keyImageSizeLabel: TextView
+    private lateinit var keyImageSizeSeek: SeekBar
+    private lateinit var keyImageTintSpinner: Spinner
+    private val keyFontChoices = listOf(
+        "Font: Mono bold (classic)" to "mono_bold",
+        "Font: Mono" to "mono",
+        "Font: Sans" to "sans",
+        "Font: Sans bold" to "sans_bold",
+        "Font: Sans medium" to "sans_medium",
+        "Font: Condensed bold" to "condensed_bold",
+        "Font: Serif" to "serif",
+        "Font: Serif bold" to "serif_bold",
+        "Font: Casual" to "casual",
+        "Font: Cursive" to "cursive"
+    )
+    private val surfaceChoices = listOf(
+        "Key surface: theme default" to SettingsLimits.SURFACE_THEME,
+        "Key surface: solid" to SettingsLimits.SURFACE_SOLID,
+        "Key surface: frosted glass" to SettingsLimits.SURFACE_FROSTED,
+        "Key surface: liquid glass" to SettingsLimits.SURFACE_LIQUID
+    )
     private val keyActionChoices = listOf(
         "Action: keep original" to null,
         "Action: character" to "character",
@@ -128,6 +150,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         "Legend: pink" to 0xFFE06C9F.toInt()
     )
     private var keyColorChoices: List<Pair<String, Int?>> = listOf("Color: theme default" to null)
+    private var keyImageTintChoices: List<Pair<String, Int?>> = listOf("Image color: original" to null)
+
+    private lateinit var appBackdrop: AppBackdropView
+    private lateinit var setupContent: LinearLayout
+    private var appTheme: AppUiTheme = AppUiThemes.byId(null)
+    private val originalTextColors = java.util.IdentityHashMap<TextView, Int>()
+    private lateinit var appThemeSpinner: Spinner
+    private lateinit var appBackgroundStatus: TextView
+    private lateinit var keyFontSpinner: Spinner
+    private lateinit var surfaceSpinner: Spinner
+    private lateinit var spaceSeekSwitch: CheckBox
 
     private lateinit var orientationLabel: TextView
     private lateinit var themeSpinner: Spinner
@@ -164,6 +197,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_setup)
+        appBackdrop = findViewById(R.id.appBackdrop)
+        setupContent = findViewById(R.id.setupContent)
         statusText = findViewById(R.id.statusText)
         findViewById<TextView>(R.id.versionText).text = appVersionLabel()
         testField = findViewById(R.id.testField)
@@ -271,7 +306,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
         previewContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            if (store.orientationSettings().mode == LayoutConfig.MODE_FLOATING) updatePreviewPanelWidth()
+            updatePreviewPanelWidth()
         }
 
         bindSettingsControls()
@@ -288,6 +323,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         applyActivePackToPreview()
         loadSettingsIntoControls()
         refreshPackStatus()
+        applyAppUiTheme()
 
         findViewById<Button>(R.id.btnEnable).setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
@@ -313,14 +349,63 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         gapLabel = findViewById(R.id.gapLabel)
         gapSeek = findViewById(R.id.gapSeek)
         oneHandedSpinner = findViewById(R.id.oneHandedSpinner)
+        keyFontSpinner = findViewById(R.id.keyFontSpinner)
+        surfaceSpinner = findViewById(R.id.surfaceSpinner)
+        spaceSeekSwitch = findViewById(R.id.spaceSeekSwitch)
+        appThemeSpinner = findViewById(R.id.appThemeSpinner)
+        appBackgroundStatus = findViewById(R.id.appBackgroundStatus)
 
-        val oneHandedAdapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
+        appThemeSpinner.adapter = themedAdapter(AppUiThemes.choices().map { it.second })
+        appThemeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingControls) return
+                val theme = AppUiThemes.all.getOrNull(position) ?: return
+                if (theme.id == store.appThemeId()) return
+                store.saveAppTheme(theme.id)
+                applyAppUiTheme()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        findViewById<Button>(R.id.btnAppBackground).setOnClickListener { launchAppBackgroundPicker() }
+        findViewById<Button>(R.id.btnClearAppBackground).setOnClickListener {
+            store.saveAppBackgroundImage(null)
+            applyAppUiTheme()
+        }
+
+        keyFontSpinner.adapter = themedAdapter(keyFontChoices.map { it.first })
+        keyFontSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingControls) return
+                val fontId = keyFontChoices.getOrNull(position)?.second ?: return
+                store.saveKeyFont(fontId)
+                applySharedToPreview()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        surfaceSpinner.adapter = themedAdapter(surfaceChoices.map { it.first })
+        surfaceSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingControls) return
+                val style = surfaceChoices.getOrNull(position)?.second ?: return
+                store.saveSurfaceStyle(style)
+                applySharedToPreview()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        spaceSeekSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveSpaceSeekEnabled(checked)
+            previewView.setSpaceSeekEnabled(checked)
+        }
+
+        oneHandedSpinner.adapter = themedAdapter(
             listOf("One-handed: off", "One-handed: left thumb", "One-handed: right thumb")
         )
-        oneHandedAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        oneHandedSpinner.adapter = oneHandedAdapter
         oneHandedSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (loadingControls) return
@@ -348,13 +433,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
-        val legendAdapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
-            legendColorChoices.map { it.first }
-        )
-        legendAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        legendColorSpinner.adapter = legendAdapter
+        legendColorSpinner.adapter = themedAdapter(legendColorChoices.map { it.first })
         legendColorSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (loadingControls) return
@@ -409,13 +488,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             }
         ))
 
-        val modeAdapter = ArrayAdapter(
-            this,
-            android.R.layout.simple_spinner_item,
+        modeSpinner.adapter = themedAdapter(
             listOf("Keyboard mode: normal", "Keyboard mode: split", "Keyboard mode: floating")
         )
-        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        modeSpinner.adapter = modeAdapter
         modeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (loadingControls) return
@@ -480,9 +555,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val btnResetAll = findViewById<Button>(R.id.btnResetAllKeys)
 
         val layerLabels = listOf("Layer: ABC", "Layer: 123", "Layer: SYMBOLS 1", "Layer: SYMBOLS 2", "Layer: EMOJI")
-        val layerAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, layerLabels)
-        layerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        keyLayerSpinner.adapter = layerAdapter
+        keyLayerSpinner.adapter = themedAdapter(layerLabels)
         keyLayerSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (loadingEditor || !editMode) return
@@ -500,9 +573,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
         val initialPalette = activePack?.pack?.theme ?: store.themePalette(store.keyboardSettings().themeId)
         keyColorChoices = buildKeyColorChoices(initialPalette)
-        val colorAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, keyColorChoices.map { it.first })
-        colorAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        keyColorSpinner.adapter = colorAdapter
+        keyImageTintChoices = buildKeyImageTintChoices(initialPalette)
+        keyColorSpinner.adapter = themedAdapter(keyColorChoices.map { it.first })
+        keyImageSizeLabel = findViewById(R.id.keyImageSizeLabel)
+        keyImageSizeSeek = findViewById(R.id.keyImageSizeSeek)
+        keyImageTintSpinner = findViewById(R.id.keyImageTintSpinner)
         keyColorSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (loadingEditor || !editMode || selectedKeyId == null) return
@@ -527,9 +602,32 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             }
         })
 
-        val actionAdapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, keyActionChoices.map { it.first })
-        actionAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        keyActionSpinner.adapter = actionAdapter
+        keyImageTintSpinner.adapter = themedAdapter(keyImageTintChoices.map { it.first })
+        keyImageTintSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingEditor || !editMode || selectedKeyId == null) return
+                val tint = keyImageTintChoices.getOrNull(position)?.second
+                updateSelectedKeyStyle({ it.copy(imageTint = tint) }, updateControls = true)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        keyImageSizeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (loadingEditor || !fromUser || !editMode || selectedKeyId == null) return
+                val scale = KeyCustomizationLimits.MIN_IMAGE_SCALE + progress / 100f
+                updateSelectedKeyStyle({ it.copy(imageScale = scale) }, updateControls = false)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (!loadingEditor) refreshEditorControls()
+            }
+        })
+
+        keyActionSpinner.adapter = themedAdapter(keyActionChoices.map { it.first })
         keyActionSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (loadingEditor || !editMode || selectedKeyId == null) return
@@ -581,7 +679,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             loadingEditor = true
             keyLayerSpinner.setSelection(editLayers.indexOf(editLayer).coerceAtLeast(0))
             loadingEditor = false
-            keyEditHelp.text = "Drag a key onto another key to swap them. Tap a key to pick color and size."
+            keyEditHelp.text = "Drag a key onto another key to swap them. Tap a key to pick color, size, image, font or action."
         } else {
             selectedKeyId = null
             previewView.setEditSelectedKey(null)
@@ -607,6 +705,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             val minPercent = (KeyCustomizationLimits.MIN_SIZE * 100f).roundToInt()
             keySizeSeek.progress = (100 - minPercent).coerceIn(0, keySizeSeek.max)
             keySizeLabel.text = "Key size: 100%"
+            keyImageSizeSeek.progress = 0
+            keyImageSizeLabel.text = "Image size: 100%"
+            keyImageTintSpinner.setSelection(0)
+            keyImageSizeSeek.isEnabled = false
+            keyImageTintSpinner.isEnabled = false
             keyActionSpinner.setSelection(0)
             keyTextEdit.setText("")
             btnResetKey.isEnabled = false
@@ -625,6 +728,15 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             val percent = (style.sizeScale * 100f).roundToInt().coerceIn(minPercent, maxPercent)
             keySizeSeek.progress = (percent - minPercent).coerceIn(0, keySizeSeek.max)
             keySizeLabel.text = "Key size: $percent%"
+            val minImagePercent = (KeyCustomizationLimits.MIN_IMAGE_SCALE * 100f).roundToInt()
+            val maxImagePercent = (KeyCustomizationLimits.MAX_IMAGE_SCALE * 100f).roundToInt()
+            val imagePercent = (style.imageScale * 100f).roundToInt().coerceIn(minImagePercent, maxImagePercent)
+            keyImageSizeSeek.progress = (imagePercent - minImagePercent).coerceIn(0, keyImageSizeSeek.max)
+            keyImageSizeLabel.text = "Image size: $imagePercent%"
+            val tintIndex = keyImageTintChoices.indexOfFirst { it.second == style.imageTint }.let { if (it < 0) 0 else it }
+            keyImageTintSpinner.setSelection(tintIndex)
+            keyImageSizeSeek.isEnabled = style.imageName != null
+            keyImageTintSpinner.isEnabled = style.imageName != null
             val actionIndex = keyActionChoices.indexOfFirst { it.second == remap?.action }.let { if (it < 0) 0 else it }
             keyActionSpinner.setSelection(actionIndex)
             keyTextEdit.setText(remap?.code ?: "")
@@ -676,9 +788,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val styles = current.styles.toMutableMap()
         val existing = styles[keyId]
         val clean = KeyCustomizationLimits.normalize(change(existing ?: KeyStyle()))
-        val hasStyle = clean.colorArgb != null ||
-            clean.sizeScale != KeyCustomizationLimits.DEFAULT_SIZE ||
-            clean.imageName != null
+        val hasStyle = KeyCustomizationLimits.hasStyle(clean)
         val unchanged = existing == clean || (existing == null && !hasStyle)
         if (unchanged) {
             if (updateControls) refreshEditorControls()
@@ -697,6 +807,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             refreshEditorControls()
         } else {
             keySizeLabel.text = "Key size: ${(clean.sizeScale * 100f).roundToInt()}%"
+            keyImageSizeLabel.text = "Image size: ${(clean.imageScale * 100f).roundToInt()}%"
         }
     }
 
@@ -752,7 +863,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         bitmap.recycle()
         updateSelectedKeyStyle({ it.copy(imageName = name) }, updateControls = true)
-        keyEditStatus.text = "Key image set."
+        keyEditStatus.text = "Key image set. Use image size and image color below to adjust it."
     }
 
     private fun decodeScaledBitmap(uri: Uri, maxSize: Int): Bitmap? {
@@ -785,9 +896,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         loadingPacks = true
         packIds = listOf<String?>(null) + packRepository.installedIds()
         val labels = packIds.map { it ?: "Built-in default" }
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        packSpinner.adapter = adapter
+        packSpinner.adapter = themedAdapter(labels)
         val activeIndex = packIds.indexOf(store.activePackId()).coerceAtLeast(0)
         packSpinner.setSelection(activeIndex)
         loadingPacks = false
@@ -820,6 +929,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             REQUEST_IMPORT_SETTINGS -> importSettingsFromUri(uri)
             REQUEST_IMPORT_THEME -> importThemeFromUri(uri)
             REQUEST_KEY_IMAGE -> importKeyImage(uri)
+            REQUEST_APP_BACKGROUND -> importAppBackground(uri)
         }
     }
 
@@ -860,11 +970,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private fun refreshThemeSpinner() {
         val choices = store.themeChoices()
         themeIds = choices.map { it.first }
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices.map { it.second })
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         val wasLoading = loadingControls
         loadingControls = true
-        themeSpinner.adapter = adapter
+        themeSpinner.adapter = themedAdapter(choices.map { it.second })
         val currentId = store.keyboardSettings().themeId
         themeSpinner.setSelection(themeIds.indexOf(currentId).coerceAtLeast(0))
         loadingControls = wasLoading
@@ -1010,6 +1118,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         themeSpinner.setSelection(themeIndex)
         val legendIndex = legendColorChoices.indexOfFirst { it.second == shared.legendColor }.let { if (it < 0) 0 else it }
         legendColorSpinner.setSelection(legendIndex)
+        val uiThemeIndex = AppUiThemes.all.indexOfFirst { it.id == store.appThemeId() }.coerceAtLeast(0)
+        appThemeSpinner.setSelection(uiThemeIndex)
+        val fontIndex = keyFontChoices.indexOfFirst { it.second == shared.keyFontId }.let { if (it < 0) 0 else it }
+        keyFontSpinner.setSelection(fontIndex)
+        val surfaceIndex = surfaceChoices.indexOfFirst { it.second == shared.surfaceStyle }.let { if (it < 0) 0 else it }
+        surfaceSpinner.setSelection(surfaceIndex)
+        spaceSeekSwitch.isChecked = shared.spaceSeekEnabled
         tabKeySwitch.isChecked = shared.tabKeyEnabled
         soundSeek.progress = (shared.soundVolume * 100f).roundToInt().coerceIn(0, 100)
         hapticSeek.progress = SettingsLimits.hapticPercentFromMs(shared.hapticMs)
@@ -1066,6 +1181,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val palette = activePack?.pack?.theme ?: store.themePalette(shared.themeId)
         previewView.setThemePalette(palette)
         previewView.setLegendColor(shared.legendColor)
+        previewView.setSurfaceStyle(shared.surfaceStyle)
+        previewView.setKeyFont(shared.keyFontId)
+        previewView.setSpaceSeekEnabled(shared.spaceSeekEnabled)
         suggestionBar.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
         previewToolbar.setColors(
             palette.chassisBg,
@@ -1100,16 +1218,40 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         return choices
     }
 
+    /** Image tint choices come from the theme colors plus white and ink. */
+    private fun buildKeyImageTintChoices(palette: ThemePalette): List<Pair<String, Int?>> {
+        val choices = ArrayList<Pair<String, Int?>>()
+        choices.add("Image color: original" to null)
+        choices.add("Image color: white" to 0xFFFFFFFF.toInt())
+        choices.add("Image color: ink" to 0xFF151515.toInt())
+        val seen = HashSet<Int>()
+        for ((category, label) in listOf(
+            "alpha" to "theme alpha",
+            "modifier" to "theme modifier",
+            "accent" to "theme accent",
+            "space" to "theme space"
+        )) {
+            val face = (palette.colorsFor("", category).face or 0xFF000000.toInt())
+            if (seen.add(face)) choices.add("Image color: $label" to face)
+        }
+        return choices
+    }
+
     private fun refreshKeyColorChoices(palette: ThemePalette) {
         val choices = buildKeyColorChoices(palette)
-        if (choices == keyColorChoices) return
+        val tintChoices = buildKeyImageTintChoices(palette)
+        val colorsChanged = choices != keyColorChoices
+        val tintsChanged = tintChoices != keyImageTintChoices
+        if (!colorsChanged && !tintsChanged) return
         keyColorChoices = choices
+        keyImageTintChoices = tintChoices
         if (!::keyColorSpinner.isInitialized) return
         val wasLoading = loadingEditor
         loadingEditor = true
-        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, choices.map { it.first })
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        keyColorSpinner.adapter = adapter
+        if (colorsChanged) keyColorSpinner.adapter = themedAdapter(choices.map { it.first })
+        if (tintsChanged && ::keyImageTintSpinner.isInitialized) {
+            keyImageTintSpinner.adapter = themedAdapter(tintChoices.map { it.first })
+        }
         loadingEditor = wasLoading
         if (::keyEditStatus.isInitialized) refreshEditorControls()
     }
@@ -1122,23 +1264,32 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         previewView.setSplitGapDp(layout.splitGapDp)
         previewView.setKeyboardMode(layout.mode)
         val appliedOneHanded = if (floating) SettingsLimits.ONE_HANDED_OFF else layout.oneHanded
-        previewView.setOneHanded(appliedOneHanded)
+        previewView.setOneHanded(SettingsLimits.ONE_HANDED_OFF)
         previewToolbar.setMode(layout.mode)
         previewToolbar.setOneHanded(appliedOneHanded)
         updatePreviewPanelWidth()
     }
 
-    /** The live preview shows the floating panel width, centered. The real keyboard moves by drag. */
+    /** The live preview shows the floating panel width or the one-handed side panel. */
     private fun updatePreviewPanelWidth() {
-        val floating = store.orientationSettings().mode == LayoutConfig.MODE_FLOATING
+        if (!::previewStack.isInitialized || !::previewContainer.isInitialized) return
+        val layout = store.orientationSettings()
+        val floating = layout.mode == LayoutConfig.MODE_FLOATING
+        val oneHanded = if (floating) SettingsLimits.ONE_HANDED_OFF else layout.oneHanded
         val params = previewStack.layoutParams as? FrameLayout.LayoutParams ?: return
         val available = (previewContainer.width - previewContainer.paddingLeft - previewContainer.paddingRight).coerceAtLeast(0)
-        val width = if (floating && available > 0) {
-            FloatingKeyboardPolicy.panelWidthPx(available, resources.displayMetrics.density)
-        } else {
-            ViewGroup.LayoutParams.MATCH_PARENT
+        val width = when {
+            floating && available > 0 -> FloatingKeyboardPolicy.panelWidthPx(available, resources.displayMetrics.density)
+            oneHanded != SettingsLimits.ONE_HANDED_OFF && available > 0 ->
+                (available - (available * MechKeyboardView.ONE_HANDED_FRACTION).toInt()).coerceAtLeast(1)
+            else -> ViewGroup.LayoutParams.MATCH_PARENT
         }
-        val gravity = if (floating) Gravity.CENTER_HORIZONTAL else Gravity.TOP or Gravity.START
+        val gravity = when {
+            floating -> Gravity.CENTER_HORIZONTAL
+            oneHanded == SettingsLimits.ONE_HANDED_RIGHT -> Gravity.END or Gravity.TOP
+            oneHanded == SettingsLimits.ONE_HANDED_LEFT -> Gravity.START or Gravity.TOP
+            else -> Gravity.TOP or Gravity.START
+        }
         if (width > 0 && (params.width != width || params.gravity != gravity)) {
             params.width = width
             params.gravity = gravity
@@ -1197,6 +1348,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     override fun onSpaceSlide(direction: Int) {
         controller.moveCursor(direction)
+    }
+
+    override fun onSpaceTap(key: KeySpec) {
+        onKeyDown(key)
     }
 
     override fun onKeyPreviewAlternates(key: KeySpec): List<String> =
@@ -1266,6 +1421,187 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         suggestionBar.setSuggestions(if (editMode) emptyList() else controller.currentSuggestions())
     }
 
+    private inner class AppSpinnerAdapter(items: List<String>) :
+        ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, items) {
+        init {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val view = super.getView(position, convertView, parent) as TextView
+            view.setTextColor(appTheme.text)
+            return view
+        }
+
+        override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val view = super.getDropDownView(position, convertView, parent) as TextView
+            view.setTextColor(appTheme.text)
+            return view
+        }
+    }
+
+    private fun themedAdapter(items: List<String>): ArrayAdapter<String> = AppSpinnerAdapter(items)
+
+    /** Applies the chosen app color theme, liquid glass backdrop and photo background. */
+    private fun applyAppUiTheme() {
+        appTheme = AppUiThemes.byId(store.appThemeId())
+        val bitmap = loadAppBackgroundBitmap(store.appBackgroundImage())
+        appBackdrop.setTheme(appTheme, bitmap)
+        window.statusBarColor = appTheme.bgTop
+        window.navigationBarColor = appTheme.bgBottom
+        styleView(setupContent)
+        previewContainer.background = AppGlass.panel(this, appTheme)
+        keyEditorPanel.background = AppGlass.panel(this, appTheme)
+        appBackgroundStatus.text = if (store.appBackgroundImage() == null) {
+            "App background: theme gradient. Pick an image for a frosted photo look."
+        } else {
+            "App background: custom frosted image. It stays on this device."
+        }
+        refreshStatus()
+    }
+
+    /** Styles controls with translucent glass shapes. Keyboard preview widgets are skipped. */
+    private fun styleView(view: View) {
+        if (view === previewContainer) return
+        when (view) {
+            is CheckBox -> {
+                view.setTextColor(appTheme.text)
+                view.buttonTintList = ColorStateList.valueOf(appTheme.accent)
+            }
+            is Button -> {
+                view.background = AppGlass.button(this, appTheme)
+                view.setTextColor(appTheme.text)
+            }
+            is EditText -> {
+                view.background = AppGlass.input(this, appTheme)
+                view.setTextColor(appTheme.text)
+                view.setHintTextColor(appTheme.muted)
+            }
+            is Spinner -> {
+                view.background = AppGlass.spinner(this, appTheme)
+                view.setPopupBackgroundDrawable(AppGlass.popup(this, appTheme))
+                for (i in 0 until view.childCount) {
+                    (view.getChildAt(i) as? TextView)?.setTextColor(appTheme.text)
+                }
+            }
+            is SeekBar -> {
+                view.progressTintList = ColorStateList.valueOf(appTheme.accent)
+                view.thumbTintList = ColorStateList.valueOf(appTheme.accent2)
+                view.progressBackgroundTintList = ColorStateList.valueOf(AppGlass.withAlpha(appTheme.text, 45))
+            }
+            is TextView -> {
+                val original = originalTextColors.getOrPut(view) { view.currentTextColor }
+                val mapped = when (original) {
+                    0xFFE3DEC1.toInt() -> appTheme.text
+                    0xFF9C967B.toInt() -> appTheme.muted
+                    0xFF1CA8A3.toInt() -> appTheme.accent
+                    0xFFE8541A.toInt() -> appTheme.accent2
+                    else -> original
+                }
+                view.setTextColor(mapped)
+            }
+            is ViewGroup -> {
+                for (i in 0 until view.childCount) styleView(view.getChildAt(i))
+            }
+        }
+    }
+
+    private fun loadAppBackgroundBitmap(name: String?): Bitmap? {
+        if (name == null) return null
+        return try {
+            val file = File(File(filesDir, "app_backgrounds"), name)
+            if (!file.isFile) null else BitmapFactory.decodeFile(file.absolutePath)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun launchAppBackgroundPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            startActivityForResult(intent, REQUEST_APP_BACKGROUND)
+        } catch (_: Exception) {
+            appBackgroundStatus.text = "No image picker found."
+        }
+    }
+
+    private fun importAppBackground(uri: Uri) {
+        val source = decodeScaledBitmap(uri, 480)
+        if (source == null) {
+            appBackgroundStatus.text = "Could not read that image."
+            return
+        }
+        val blurred = boxBlur(source, 7)
+        var ok = true
+        try {
+            val dir = File(filesDir, "app_backgrounds")
+            dir.mkdirs()
+            File(dir, APP_BACKGROUND_NAME).outputStream().use { out ->
+                blurred.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } catch (_: Exception) {
+            ok = false
+        } finally {
+            if (blurred !== source) blurred.recycle()
+            source.recycle()
+        }
+        if (!ok) {
+            appBackgroundStatus.text = "Could not save that image."
+            return
+        }
+        store.saveAppBackgroundImage(APP_BACKGROUND_NAME)
+        applyAppUiTheme()
+    }
+
+    /** Box blur for the app background photo. Keeps memory small on phones. */
+    private fun boxBlur(source: Bitmap, radius: Int): Bitmap {
+        val w = source.width
+        val h = source.height
+        if (w <= 0 || h <= 0 || radius <= 0) return source.copy(Bitmap.Config.ARGB_8888, false)
+        val input = IntArray(w * h)
+        source.getPixels(input, 0, w, 0, 0, w, h)
+        val temp = IntArray(w * h)
+        val output = IntArray(w * h)
+        blurAxis(input, temp, w, h, radius, horizontal = true)
+        blurAxis(temp, output, w, h, radius, horizontal = false)
+        return Bitmap.createBitmap(output, w, h, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun blurAxis(input: IntArray, output: IntArray, w: Int, h: Int, radius: Int, horizontal: Boolean) {
+        val len = if (horizontal) w else h
+        val lines = if (horizontal) h else w
+        val window = radius * 2 + 1
+        for (line in 0 until lines) {
+            var aR = 0
+            var aG = 0
+            var aB = 0
+            for (i in -radius..radius) {
+                val pos = i.coerceIn(0, len - 1)
+                val idx = if (horizontal) line * w + pos else pos * w + line
+                val p = input[idx]
+                aR += (p shr 16) and 0xFF
+                aG += (p shr 8) and 0xFF
+                aB += p and 0xFF
+            }
+            for (i in 0 until len) {
+                val outIdx = if (horizontal) line * w + i else i * w + line
+                output[outIdx] = (0xFF shl 24) or ((aR / window) shl 16) or ((aG / window) shl 8) or (aB / window)
+                val oldPos = (i - radius).coerceIn(0, len - 1)
+                val newPos = (i + radius + 1).coerceIn(0, len - 1)
+                val oldIdx = if (horizontal) line * w + oldPos else oldPos * w + line
+                val newIdx = if (horizontal) line * w + newPos else newPos * w + line
+                val old = input[oldIdx]
+                val new = input[newIdx]
+                aR += ((new shr 16) and 0xFF) - ((old shr 16) and 0xFF)
+                aG += ((new shr 8) and 0xFF) - ((old shr 8) and 0xFF)
+                aB += (new and 0xFF) - (old and 0xFF)
+            }
+        }
+    }
+
     private fun refreshStatus() {
         val enabled = isImeEnabled()
         val selected = isImeSelected()
@@ -1274,7 +1610,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             append('\n')
             append(if (selected) "Active: MechBoard" else "Active: another keyboard")
         }
-        statusText.setTextColor(if (enabled && selected) 0xFF1CA8A3.toInt() else 0xFFE8541A.toInt())
+        statusText.setTextColor(if (enabled && selected) appTheme.accent else appTheme.accent2)
     }
 
     private fun isImeEnabled(): Boolean {
@@ -1293,6 +1629,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         const val REQUEST_IMPORT_SETTINGS = 4003
         const val REQUEST_IMPORT_THEME = 4004
         const val REQUEST_KEY_IMAGE = 4005
+        const val REQUEST_APP_BACKGROUND = 4006
+        const val APP_BACKGROUND_NAME = "app_background.png"
         const val MAX_SETTINGS_BACKUP_BYTES = 64 * 1024
         const val MAX_THEME_FILE_BYTES = 64 * 1024
         const val MAX_KEY_IMAGE_BYTES = 2 * 1024 * 1024

@@ -86,15 +86,16 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
             contentDescription = description
             gravity = Gravity.CENTER
             typeface = Typeface.MONOSPACE
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
             maxLines = 1
             includeFontPadding = false
-            // Keep targets at least 48 x 36 dp: easy to hit with a thumb, small bar.
-            minimumWidth = (48 * density).toInt()
+            // Keep targets at least 40 x 36 dp so all buttons fit in the narrower
+            // one-handed panel on phones.
+            minimumWidth = (40 * density).toInt()
             minimumHeight = (36 * density).toInt()
             isClickable = true
             isFocusable = true
-            setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+            setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
             setOnClickListener { onClick() }
         }
 

@@ -40,13 +40,36 @@ data class KeyboardSettings(
     /** Legend color override for letters, symbols and words, or null for the theme color. */
     val legendColor: Int? = null,
     /** Adds an optional TAB key on the letters page. Off by default. */
-    val tabKeyEnabled: Boolean = false
+    val tabKeyEnabled: Boolean = false,
+    /** Key surface effect: "theme", "solid", "frosted" or "liquid". */
+    val surfaceStyle: String = SettingsLimits.SURFACE_THEME,
+    /** Key font style id, for example "mono_bold" or "serif_bold". */
+    val keyFontId: String = SettingsLimits.DEFAULT_KEY_FONT,
+    /** Tap on the space bar types a space. Slide left or right to seek. */
+    val spaceSeekEnabled: Boolean = true
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
 object SettingsLimits {
-    const val MIN_ROW_HEIGHT_DP = 40f
-    const val MAX_ROW_HEIGHT_DP = 80f
+    const val MIN_ROW_HEIGHT_DP = 28f
+    const val MAX_ROW_HEIGHT_DP = 110f
+    const val SURFACE_THEME = "theme"
+    const val SURFACE_SOLID = "solid"
+    const val SURFACE_FROSTED = "frosted"
+    const val SURFACE_LIQUID = "liquid"
+    val SURFACE_STYLES = setOf(SURFACE_THEME, SURFACE_SOLID, SURFACE_FROSTED, SURFACE_LIQUID)
+    const val DEFAULT_KEY_FONT = "mono_bold"
+    val KEY_FONTS = listOf(
+        "mono_bold", "mono", "sans", "sans_bold", "sans_medium",
+        "condensed_bold", "serif", "serif_bold", "casual", "cursive"
+    )
+    /** Glass setting override. Anything unknown means "use the theme style". */
+    fun normalizeSurfaceStyle(raw: String?): String =
+        if (raw != null && raw in SURFACE_STYLES) raw else SURFACE_THEME
+
+    /** Key font id. Unknown ids fall back to the classic mono bold font. */
+    fun normalizeKeyFont(raw: String?): String =
+        if (raw != null && raw in KEY_FONTS) raw else DEFAULT_KEY_FONT
     const val DEFAULT_PORTRAIT_ROW_HEIGHT_DP = 52f
     const val DEFAULT_LANDSCAPE_ROW_HEIGHT_DP = 48f
     const val MIN_SPLIT_GAP_DP = 0f
@@ -167,6 +190,8 @@ object KeyCustomizationCodec {
                     style.colorArgb?.let { item["color"] = colorHex(it) }
                     if (style.sizeScale != KeyCustomizationLimits.DEFAULT_SIZE) item["size"] = style.sizeScale
                     style.imageName?.let { item["image"] = it }
+                    if (style.imageScale != KeyCustomizationLimits.DEFAULT_IMAGE_SCALE) item["imageScale"] = style.imageScale
+                    style.imageTint?.let { item["imageTint"] = colorHex(it) }
                     styles[id] = item
                 }
                 obj["styles"] = styles
@@ -204,7 +229,10 @@ object KeyCustomizationCodec {
                     val color = parseColor(styleObj["color"] as? String)
                     val size = (styleObj["size"] as? Double)?.toFloat() ?: KeyCustomizationLimits.DEFAULT_SIZE
                     val image = KeyCustomizationLimits.imageName(styleObj["image"] as? String)
-                    styles[id] = KeyStyle(color, size, image)
+                    val imageScale = (styleObj["imageScale"] as? Double)?.toFloat()
+                        ?: KeyCustomizationLimits.DEFAULT_IMAGE_SCALE
+                    val imageTint = parseColor(styleObj["imageTint"] as? String)
+                    styles[id] = KeyStyle(color, size, image, imageScale, imageTint)
                 }
             }
             val remaps = LinkedHashMap<String, KeyRemap>()
@@ -274,6 +302,9 @@ object SettingsBackup {
         root["suggestionsEnabled"] = shared.suggestionsEnabled
         root["numberRowEnabled"] = shared.numberRowEnabled
         root["tabKeyEnabled"] = shared.tabKeyEnabled
+        root["surfaceStyle"] = shared.surfaceStyle
+        root["keyFontId"] = shared.keyFontId
+        root["spaceSeekEnabled"] = shared.spaceSeekEnabled
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -318,6 +349,9 @@ object SettingsBackup {
         val suggestionsEnabled = obj["suggestionsEnabled"] as? Boolean ?: false
         val numberRowEnabled = obj["numberRowEnabled"] as? Boolean ?: false
         val tabKeyEnabled = obj["tabKeyEnabled"] as? Boolean ?: false
+        val surfaceStyle = SettingsLimits.normalizeSurfaceStyle(obj["surfaceStyle"] as? String)
+        val keyFontId = SettingsLimits.normalizeKeyFont(obj["keyFontId"] as? String)
+        val spaceSeekEnabled = obj["spaceSeekEnabled"] as? Boolean ?: true
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -330,7 +364,10 @@ object SettingsBackup {
             suggestionsEnabled,
             numberRowEnabled,
             legendColor,
-            tabKeyEnabled
+            tabKeyEnabled,
+            surfaceStyle,
+            keyFontId,
+            spaceSeekEnabled
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

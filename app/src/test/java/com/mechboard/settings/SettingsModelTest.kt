@@ -1,5 +1,6 @@
 package com.mechboard.settings
 
+import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyStyle
 import com.mechboard.layout.Layer
@@ -56,8 +57,8 @@ class SettingsModelTest {
         assertEquals(48f, SettingsLimits.defaultRowHeightDp(ScreenOrientation.LANDSCAPE))
         assertEquals(52f, SettingsLimits.rowHeightDp(Float.NaN, ScreenOrientation.PORTRAIT))
         assertEquals(48f, SettingsLimits.rowHeightDp(Float.NaN, ScreenOrientation.LANDSCAPE))
-        assertEquals(40f, SettingsLimits.rowHeightDp(-5f, ScreenOrientation.PORTRAIT))
-        assertEquals(80f, SettingsLimits.rowHeightDp(500f, ScreenOrientation.PORTRAIT))
+        assertEquals(28f, SettingsLimits.rowHeightDp(-5f, ScreenOrientation.PORTRAIT))
+        assertEquals(110f, SettingsLimits.rowHeightDp(500f, ScreenOrientation.PORTRAIT))
         assertEquals(64f, SettingsLimits.rowHeightDp(64f, ScreenOrientation.LANDSCAPE))
     }
 
@@ -90,7 +91,7 @@ class SettingsModelTest {
     fun orientationSettingsAreNormalizedTogether() {
         val raw = OrientationSettings(mode = "nope", rowHeightDp = 999f, splitGapDp = -10f)
         val clean = SettingsLimits.normalizeOrientationSettings(raw, ScreenOrientation.LANDSCAPE, 800)
-        assertEquals(OrientationSettings(LayoutConfig.MODE_SPLIT, 80f, 0f), clean)
+        assertEquals(OrientationSettings(LayoutConfig.MODE_SPLIT, 110f, 0f), clean)
     }
 
     @Test
@@ -167,7 +168,7 @@ class SettingsModelTest {
         )!!
         assertEquals(LayoutConfig.MODE_WHOLE, badOrient.portrait.mode)
         assertEquals("off", badOrient.portrait.oneHanded)
-        assertEquals(80f, badOrient.portrait.rowHeightDp)
+        assertEquals(110f, badOrient.portrait.rowHeightDp)
         assertEquals(0f, badOrient.portrait.splitGapDp)
         assertEquals(1f, badOrient.portrait.floatingX)
         assertEquals(0f, badOrient.portrait.floatingY)
@@ -208,9 +209,9 @@ class SettingsModelTest {
         assertEquals(setOf(Layer.LETTERS), bad.keyCustomizations.layers.keys)
         val letter = bad.keyCustomizations.layer(Layer.LETTERS)
         assertEquals(listOf("q"), letter.order)
-        assertEquals(1.6f, letter.styles.getValue("a").sizeScale, 0.0001f)
+        assertEquals(2.2f, letter.styles.getValue("a").sizeScale, 0.0001f)
         assertEquals(0xFF112233.toInt(), letter.styles.getValue("b").colorArgb)
-        assertEquals(0.5f, letter.styles.getValue("b").sizeScale, 0.0001f)
+        assertEquals(0.35f, letter.styles.getValue("b").sizeScale, 0.0001f)
     }
 
     @Test
@@ -222,7 +223,7 @@ class SettingsModelTest {
         assertEquals(BuiltinThemes.DEFAULT_ID, BuiltinThemes.byId("missing").id)
         assertEquals("amber", BuiltinThemes.byId("amber").id)
         assertEquals("lcd", BuiltinThemes.byId("lcd").id)
-        assertEquals(11, BuiltinThemes.all.size)
+        assertEquals(13, BuiltinThemes.all.size)
         assertEquals("Redline Breathe", BuiltinThemes.byId("redline").name)
         assertEquals("Manifesto Paper", BuiltinThemes.byId("manifesto").name)
         // Every theme gives the four key categories, a valid border style and distinct shift colors.
@@ -232,6 +233,7 @@ class SettingsModelTest {
                 org.junit.Assert.assertTrue("same face and legend in ${theme.id}/$category", colors.face != colors.text)
             }
             org.junit.Assert.assertTrue(theme.borderStyle in com.mechboard.render.ThemePalette.BORDER_STYLES)
+            org.junit.Assert.assertTrue(theme.glassStyle in com.mechboard.render.ThemePalette.GLASS_STYLES)
             assertEquals(true, theme.shiftOneShot.face != theme.shiftCapsLock.face)
         }
         org.junit.Assert.assertNull(BuiltinThemes.builtinOrNull("custom_unknown"))
@@ -274,5 +276,63 @@ class SettingsModelTest {
         org.junit.Assert.assertTrue(bad.shared.tabKeyEnabled)
         assertEquals(setOf("b"), bad.keyCustomizations.layer(Layer.LETTERS).remaps.keys)
         assertEquals("tab", bad.keyCustomizations.layer(Layer.LETTERS).remaps.getValue("b").action)
+    }
+
+    @Test
+    fun backupRoundTripsGlassFontAndSpaceSeek() {
+        val shared = KeyboardSettings(
+            themeId = "frost",
+            surfaceStyle = SettingsLimits.SURFACE_LIQUID,
+            keyFontId = "serif_bold",
+            spaceSeekEnabled = false
+        )
+        val text = SettingsBackup.encode(
+            shared,
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        assertEquals(SettingsLimits.SURFACE_LIQUID, decoded.shared.surfaceStyle)
+        assertEquals("serif_bold", decoded.shared.keyFontId)
+        org.junit.Assert.assertFalse(decoded.shared.spaceSeekEnabled)
+        // Old backups use the theme glass style, classic mono bold and space seek on.
+        val old = SettingsBackup.decode("""{"version":1}""", 400)!!
+        assertEquals(SettingsLimits.SURFACE_THEME, old.shared.surfaceStyle)
+        assertEquals(SettingsLimits.DEFAULT_KEY_FONT, old.shared.keyFontId)
+        org.junit.Assert.assertTrue(old.shared.spaceSeekEnabled)
+        // Unknown values fall back safely.
+        assertEquals(SettingsLimits.SURFACE_THEME, SettingsLimits.normalizeSurfaceStyle("glitter"))
+        assertEquals(SettingsLimits.DEFAULT_KEY_FONT, SettingsLimits.normalizeKeyFont("comic"))
+        assertEquals("liquid", SettingsLimits.normalizeSurfaceStyle("liquid"))
+        assertEquals("serif", SettingsLimits.normalizeKeyFont("serif"))
+    }
+
+    @Test
+    fun backupRoundTripsKeyImageSizeAndTint() {
+        val keyCustomizations = KeyCustomizations().withLayer(
+            Layer.LETTERS,
+            LayerCustomization(
+                styles = mapOf(
+                    "enter" to KeyStyle(
+                        imageName = "letters_enter.png",
+                        imageScale = 9f,
+                        imageTint = 0xFF1CA8A3.toInt()
+                    )
+                )
+            )
+        )
+        val text = SettingsBackup.encode(
+            KeyboardSettings(),
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null,
+            keyCustomizations
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        val style = decoded.keyCustomizations.layer(Layer.LETTERS).styles.getValue("enter")
+        assertEquals(KeyCustomizationLimits.MAX_IMAGE_SCALE, style.imageScale, 0.0001f)
+        assertEquals(0xFF1CA8A3.toInt(), style.imageTint)
+        assertEquals("letters_enter.png", style.imageName)
     }
 }

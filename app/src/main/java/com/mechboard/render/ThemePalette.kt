@@ -24,7 +24,9 @@ data class ThemePalette(
     val ledOneShot: Int = 0xFFB8FBF5.toInt(),
     val ledCapsLock: Int = 0xFFFFE9A8.toInt(),
     /** Outer chassis border style: "solid", "double", "dashed" or "none". */
-    val borderStyle: String = BORDER_SOLID
+    val borderStyle: String = BORDER_SOLID,
+    /** Key surface effect: "solid", "frosted" or "liquid". */
+    val glassStyle: String = GLASS_SOLID
 ) {
     fun colorsFor(keyId: String, category: String): KeyColors =
         keyOverrides[keyId] ?: categories[category] ?: DEFAULT_CATEGORIES.getValue("alpha")
@@ -39,6 +41,11 @@ data class ThemePalette(
         /** Segmented HUD frame with corner cuts. */
         const val BORDER_HUD = "hud"
         val BORDER_STYLES = listOf(BORDER_SOLID, BORDER_DOUBLE, BORDER_DASHED, BORDER_CORNER, BORDER_HUD, BORDER_NONE)
+        /** Opaque keys, frosted glass keys or animated liquid glass keys. */
+        const val GLASS_SOLID = "solid"
+        const val GLASS_FROSTED = "frosted"
+        const val GLASS_LIQUID = "liquid"
+        val GLASS_STYLES = listOf(GLASS_SOLID, GLASS_FROSTED, GLASS_LIQUID)
 
         val DEFAULT_CATEGORIES: Map<String, KeyColors> = mapOf(
             "alpha" to KeyColors(0xFFE3DEC1.toInt(), 0xFF9C967B.toInt(), 0xFF121210.toInt()),
@@ -274,7 +281,58 @@ object BuiltinThemes {
         borderStyle = ThemePalette.BORDER_CORNER
     )
 
-    val all: List<ThemePalette> = listOf(cassette, amber, lcd, sunset, blueprint, mint, cherry, copper, neon, redline, manifesto)
+    /** Translucent ice-blue keys with soft glass highlights. */
+    val frost: ThemePalette = ThemePalette(
+        id = "frost",
+        name = "Frosted Ice",
+        chassisBg = 0xE60B1A2B.toInt(),
+        chassisBorder = 0xFFC9ECFF.toInt(),
+        chassisBorderWidthDp = 1.5f,
+        keyCornerRadiusDp = 12f,
+        categories = mapOf(
+            "alpha" to KeyColors(0xFFE6F4FF.toInt(), 0xFF9DB7CF.toInt(), 0xFF0C1B2A.toInt()),
+            "modifier" to KeyColors(0xFF6FC8F0.toInt(), 0xFF2F6C91.toInt(), 0xFF061420.toInt()),
+            "accent" to KeyColors(0xFF9B7BFF.toInt(), 0xFF4E3AA6.toInt(), 0xFFF4F0FF.toInt()),
+            "space" to KeyColors(0xCC294A63.toInt(), 0xCC142A3B.toInt(), 0xFFEAF6FF.toInt())
+        ),
+        keyOverrides = mapOf(
+            "f" to KeyColors(0xFFD5EBFA.toInt(), 0xFF8CA8C2.toInt(), 0xFF0C1B2A.toInt())
+        ),
+        shiftOneShot = KeyColors(0xFF7FE7FF.toInt(), 0xFF2F8296.toInt(), 0xFF05141B.toInt()),
+        shiftCapsLock = KeyColors(0xFFFFD479.toInt(), 0xFF9A6E1D.toInt(), 0xFF1A1204.toInt()),
+        ledOneShot = 0xFFC9F7FF.toInt(),
+        ledCapsLock = 0xFFFFE9A8.toInt(),
+        borderStyle = ThemePalette.BORDER_DOUBLE,
+        glassStyle = ThemePalette.GLASS_FROSTED
+    )
+
+    /** Flowing aurora colors with animated liquid glass keys. */
+    val liquid: ThemePalette = ThemePalette(
+        id = "liquid",
+        name = "Liquid Aurora",
+        chassisBg = 0xE6101226.toInt(),
+        chassisBorder = 0xFF9BE7FF.toInt(),
+        chassisBorderWidthDp = 1.5f,
+        keyCornerRadiusDp = 14f,
+        pressTravelDp = 3f,
+        categories = mapOf(
+            "alpha" to KeyColors(0xFFD8F7FF.toInt(), 0xFF6F9BB3.toInt(), 0xFF0A1B26.toInt()),
+            "modifier" to KeyColors(0xFFB18BFF.toInt(), 0xFF5A3FA8.toInt(), 0xFF120A26.toInt()),
+            "accent" to KeyColors(0xFF5CF2C8.toInt(), 0xFF1D8B78.toInt(), 0xFF03201A.toInt()),
+            "space" to KeyColors(0xCC1B2E4D.toInt(), 0xCC0C1A2E.toInt(), 0xFFE0F7FF.toInt())
+        ),
+        keyOverrides = mapOf(
+            "f" to KeyColors(0xFFC7E9F7.toInt(), 0xFF6592AA.toInt(), 0xFF0A1B26.toInt())
+        ),
+        shiftOneShot = KeyColors(0xFF5CF2C8.toInt(), 0xFF1D8B78.toInt(), 0xFF03201A.toInt()),
+        shiftCapsLock = KeyColors(0xFFFF9AD5.toInt(), 0xFF9A3A73.toInt(), 0xFF2A0618.toInt()),
+        ledOneShot = 0xFF9BFFE6.toInt(),
+        ledCapsLock = 0xFFFFC7EA.toInt(),
+        borderStyle = ThemePalette.BORDER_HUD,
+        glassStyle = ThemePalette.GLASS_LIQUID
+    )
+
+    val all: List<ThemePalette> = listOf(cassette, amber, lcd, sunset, blueprint, mint, cherry, copper, neon, redline, manifesto, frost, liquid)
     private val byIdMap: Map<String, ThemePalette> = all.associateBy { it.id }
 
     /** Builtin theme lookup. Unknown or missing ids fall back to Cassette Terminal. */
