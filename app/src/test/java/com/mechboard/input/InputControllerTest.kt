@@ -380,6 +380,62 @@ class InputControllerTest {
     }
 
     @Test
+    fun longPressAlternatesFollowBaseCase() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val a = lettersKey("a")
+        c.handleKey(a, 1)
+        val lower = c.alternatesFor(a)
+        assertTrue(lower.contains("á"))
+        assertTrue(lower.contains("ä"))
+        assertFalse(lower.contains("Á"))
+        assertTrue(c.commitAlternate(a, "á"))
+        assertEquals("á", editor.text.toString())
+        // A second commit for the same key does nothing.
+        assertFalse(c.commitAlternate(a, "à"))
+        assertEquals("á", editor.text.toString())
+
+        // Shifted base letter gives uppercase alternates and replaces the base.
+        c.handleKey(lettersKey("shift"), 10)
+        c.handleKey(a, 11)
+        assertEquals("áA", editor.text.toString())
+        val upper = c.alternatesFor(a)
+        assertTrue(upper.contains("Á"))
+        assertFalse(upper.contains("á"))
+        assertTrue(c.commitAlternate(a, "Á"))
+        assertEquals("áÁ", editor.text.toString())
+        assertEquals(ShiftState.OFF, c.shift.state)
+
+        // n has ñ, uppercase N gives Ñ.
+        c.handleKey(lettersKey("n"), 20)
+        assertEquals(listOf("ñ"), c.alternatesFor(lettersKey("n")))
+        c.handleKey(lettersKey("shift"), 21)
+        c.handleKey(lettersKey("shift"), 22) // double tap -> caps lock
+        c.handleKey(lettersKey("n"), 23)
+        assertEquals(listOf("Ñ"), c.alternatesFor(lettersKey("n")))
+        assertTrue(c.commitAlternate(lettersKey("n"), "Ñ"))
+        assertEquals("áÁnÑ", editor.text.toString())
+    }
+
+    @Test
+    fun alternatesOnlyApplyToLastTypedKey() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(lettersKey("a"), 1)
+        c.handleKey(lettersKey("b"), 2)
+        assertTrue(c.alternatesFor(lettersKey("a")).isEmpty())
+        assertFalse(c.commitAlternate(lettersKey("a"), "á"))
+        assertEquals("ab", editor.text.toString())
+        // Comma has punctuation alternates such as inverted question mark.
+        c.handleKey(lettersKey("sym_2c"), 3)
+        assertTrue(c.alternatesFor(lettersKey("sym_2c")).contains("¿"))
+        assertTrue(c.commitAlternate(lettersKey("sym_2c"), "¿"))
+        assertEquals("ab¿", editor.text.toString())
+    }
+
+    @Test
     fun shiftLabelTextOnlyUppercasesLetters() {
         val a = lettersKey("a")
         assertEquals("a", resolveText(a, shiftActive = false, layer = Layer.LETTERS))

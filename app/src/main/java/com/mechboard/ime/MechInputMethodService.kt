@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.input.EditorBridge
 import com.mechboard.input.InputController
 import com.mechboard.layout.BuiltinLayouts
@@ -24,6 +25,7 @@ import com.mechboard.render.MechKeyboardView
 class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     private var keyboardView: MechKeyboardView? = null
+    private var feedback: FeedbackEngine? = null
     private lateinit var controller: InputController
     private var currentLayer: Layer = Layer.LETTERS
     private val repeatHandler = Handler(Looper.getMainLooper())
@@ -40,6 +42,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onCreate() {
         super.onCreate()
         controller = InputController(AndroidEditorBridge())
+        feedback = FeedbackEngine(this)
     }
 
     override fun onCreateInputView(): View {
@@ -80,12 +83,23 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onKeyDown(key: KeySpec) {
         if (!::controller.isInitialized) return
         controller.handleKey(key, SystemClock.uptimeMillis())
+        feedback?.triggerPress(key.category)
         if (key.action == KeyAction.BACKSPACE) startBackspaceRepeat()
         syncView(forceLayer = false)
     }
 
     override fun onKeyUp(key: KeySpec) {
         if (key.action == KeyAction.BACKSPACE) stopBackspaceRepeat()
+    }
+
+    override fun onKeyLongPress(key: KeySpec): List<String> = controller.alternatesFor(key)
+
+    override fun onAlternateSelected(key: KeySpec, text: String) {
+        if (!::controller.isInitialized) return
+        if (controller.commitAlternate(key, text)) {
+            feedback?.triggerPress(key.category)
+            syncView(forceLayer = false)
+        }
     }
 
     private fun startBackspaceRepeat() {
@@ -112,6 +126,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onDestroy() {
         stopBackspaceRepeat()
         keyboardView = null
+        feedback?.release()
+        feedback = null
         super.onDestroy()
     }
 

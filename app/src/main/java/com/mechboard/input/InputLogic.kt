@@ -3,6 +3,7 @@ package com.mechboard.input
 import com.mechboard.layout.KeyAction
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.Layer
+import java.util.Locale
 
 /**
  * Pure input constants. The values match android.text.InputType, so the service can
@@ -233,6 +234,8 @@ class InputController(
     var autoCapMode: AutoCapMode = AutoCapMode.NONE
         private set
     private var sentenceBreakPending = false
+    private var lastCharKeyId: String? = null
+    private var lastCharText: String? = null
 
     val enterLabel: String get() = enterLabelFor(imeOptions)
     val enterDecision: EnterDecision get() = enterDecisionFor(inputType, imeOptions)
@@ -246,6 +249,7 @@ class InputController(
         this.imeOptions = imeOptions
         shift.reset()
         sentenceBreakPending = false
+        clearLastCharacter()
         autoCapMode = autoCapModeFor(inputType)
         layer = initialLayerFor(inputType)
         val cursorWantsCap = cursorCapsMode < 0 ||
@@ -259,31 +263,94 @@ class InputController(
 
     fun handleKey(key: KeySpec, nowMs: Long) {
         when (key.action) {
-            KeyAction.SHIFT -> shift.onShiftTap(nowMs)
-            KeyAction.BACKSPACE -> backspace()
-            KeyAction.ENTER -> when (val decision = enterDecisionFor(inputType, imeOptions)) {
-                EnterDecision.Newline -> {
-                    editor.commitText("\n")
-                    onLineBreak()
-                }
-                is EnterDecision.Action -> editor.performEditorAction(decision.action)
+            KeyAction.SHIFT -> {
+                shift.onShiftTap(nowMs)
+                clearLastCharacter()
             }
-            KeyAction.LAYER_LETTERS -> layer = Layer.LETTERS
-            KeyAction.LAYER_NUMBERS -> layer = Layer.NUMBERS
-            KeyAction.LAYER_SYMBOLS1 -> layer = Layer.SYMBOLS1
-            KeyAction.LAYER_SYMBOLS2 -> layer = Layer.SYMBOLS2
+            KeyAction.BACKSPACE -> backspace()
+            KeyAction.ENTER -> {
+                when (val decision = enterDecisionFor(inputType, imeOptions)) {
+                    EnterDecision.Newline -> {
+                        editor.commitText("\n")
+                        onLineBreak()
+                    }
+                    is EnterDecision.Action -> editor.performEditorAction(decision.action)
+                }
+                clearLastCharacter()
+            }
+            KeyAction.LAYER_LETTERS -> {
+                layer = Layer.LETTERS
+                clearLastCharacter()
+            }
+            KeyAction.LAYER_NUMBERS -> {
+                layer = Layer.NUMBERS
+                clearLastCharacter()
+            }
+            KeyAction.LAYER_SYMBOLS1 -> {
+                layer = Layer.SYMBOLS1
+                clearLastCharacter()
+            }
+            KeyAction.LAYER_SYMBOLS2 -> {
+                layer = Layer.SYMBOLS2
+                clearLastCharacter()
+            }
             KeyAction.CHARACTER, KeyAction.SPACE -> {
                 val text = resolveText(key, shift.isActive, layer)
                 if (text.isEmpty()) return
                 editor.commitText(text)
                 shift.onCharacterTyped()
                 trackAutoCap(text, key.action == KeyAction.SPACE)
+                if (key.action == KeyAction.CHARACTER) {
+                    lastCharKeyId = key.id
+                    lastCharText = text
+                } else {
+                    clearLastCharacter()
+                }
             }
         }
     }
 
+    /**
+     * Long-press alternates for [key], in the case of the base character that was
+     * just typed (for example "a" gives "á", shifted "A" gives "Á").
+     * Returns an empty list when the last typed character did not come from [key].
+     */
+    fun alternatesFor(key: KeySpec): List<String> {
+        if (key.action != KeyAction.CHARACTER || key.altCodes.isEmpty()) return emptyList()
+        if (lastCharKeyId != key.id) return emptyList()
+        val base = lastCharText ?: return emptyList()
+        if (!base.any { it.isUpperCase() }) return key.altCodes
+        return key.altCodes.map { uppercaseAlternate(it) }
+    }
+
+    /**
+     * Replace the base character that was committed on key down with [alternate].
+     * Returns false when the last typed character did not come from [key].
+     */
+    fun commitAlternate(key: KeySpec, alternate: String): Boolean {
+        if (lastCharKeyId != key.id) return false
+        val base = lastCharText ?: return false
+        if (alternate.isEmpty()) return false
+        editor.deleteBackwardCodePoints(base.codePointCount(0, base.length))
+        editor.commitText(alternate)
+        clearLastCharacter()
+        trackAutoCap(alternate, false)
+        return true
+    }
+
+    private fun clearLastCharacter() {
+        lastCharKeyId = null
+        lastCharText = null
+    }
+
+    private fun uppercaseAlternate(alt: String): String {
+        if (alt == "ß") return "ẞ"
+        return alt.uppercase(Locale.ROOT)
+    }
+
     /** Delete the selection if there is one; otherwise delete the last grapheme cluster. */
     fun backspace() {
+        clearLastCharacter()
         if (editor.hasSelection()) {
             editor.deleteSelection()
             return

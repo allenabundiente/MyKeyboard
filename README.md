@@ -1,9 +1,9 @@
 # MechBoard
 
 Retro cassette-futurism mechanical keyboard for Android. It is a custom input method
-(IME), built in phases. **Current status: Phase 1 (typing) is done.** Phases 2–5 follow.
+(IME), built in phases. **Current status: Phase 2 (feel) is done.** Phases 3–5 follow.
 
-## What works in Phase 1
+## What works in Phases 1–2
 
 - Whole layout with four layers: letters, numbers (`?123`), symbols 1 (`=\<`) and symbols 2 (`MORE`).
 - Shift: off, one-shot, and caps lock (double tap). Each state looks different.
@@ -21,10 +21,21 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Setup screen: buttons to enable and select MechBoard, a test text field,
   and a live preview keyboard that types into the test field.
 - Phone, number and date fields start on the number layer. Password fields have no auto-cap.
+- Key feel: each key has a spring key-cap animation. It presses down fast and bounces
+  slightly on release.
+- Sound: SoundPool plays a short switch sample on key down. Each key type has its own
+  sample and pitch (alpha, modifier, Enter, space), with small random pitch jitter.
+  Default volume is 0.85. The samples in `app/src/main/res/raw/` are placeholders made by
+  `tools/generate_sounds.py` and released as CC0 (public domain). No external audio is used.
+- Haptics: a 9 ms vibration tick on key down. It respects the system haptic feedback setting.
+- Long-press accents: hold a key that has alternates (a, e, i, o, u, n, c, y, s, comma,
+  period and others) for 350 ms. A popup opens above the key. Slide to pick an alternate
+  and lift your finger to type it. Shift gives uppercase alternates (Á, Ñ, ...).
+  The popup cancels if you move your finger before it opens, or if the system cancels the touch.
 
-Not in Phase 1: sound and haptics, long-press accent popup, tablet split, insets and cutouts,
-height/theme/sound controls, per-field layouts for email/URL/password, JSON packs and zip import,
-emoji panel, clipboard key. These come in Phases 2–5 as requested.
+Not yet: tablet split, insets and cutouts, height/theme/sound controls, per-field layouts
+for email/URL/password, JSON packs and zip import, emoji panel, clipboard key, Direct Boot.
+These come in Phases 3–5.
 
 ## Requirements and versions
 
@@ -73,7 +84,7 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 
 ## Permissions and privacy
 
-- Only `VIBRATE` is requested (guide spec; used for haptics in Phase 2). There is no `INTERNET` permission.
+- Only `VIBRATE` is requested (guide spec; used for haptics). There is no `INTERNET` permission.
 - No typed text is logged, sent, or stored. `android:allowBackup="false"`.
 - Backspace reads up to 64 characters before the cursor from the text field to find the emoji
   boundary, and cursor caps mode is read on field start. Nothing is saved.
@@ -84,13 +95,15 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 app/src/main/java/com/mechboard/
   layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt   pure Kotlin, JVM-testable
   input/    InputLogic.kt, InputController in InputLogic.kt    shift, enter, backspace, auto-cap, layers
-  render/   ThemePalette.kt, MechKeyboardView.kt                Canvas view, allocation-free onDraw
+  render/   ThemePalette.kt, MechKeyboardView.kt                Canvas view, spring travel, accent popup
+  feedback/ FeedbackEngine.kt                                   SoundPool samples and haptic tick
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
   settings/ SetupActivity.kt, EditTextBridge.kt                 setup screen and live preview
+tools/generate_sounds.py                                      CC0 placeholder sound generator
 app/src/test/java/com/mechboard/
   layout/LayoutEngineTest.kt    geometry, weights, split gap, nearest-key hit test
   layout/BuiltinLayoutsTest.kt  layers, duplicates, weights, accents
-  input/InputControllerTest.kt  shift, auto-cap, enter, layers, emoji-safe backspace
+  input/InputControllerTest.kt  shift, auto-cap, enter, layers, emoji-safe backspace, accents
 ```
 
 Input logic sits behind `EditorBridge`. Autocorrect, suggestions, glide typing and voice input
@@ -99,7 +112,7 @@ are out of scope for now and can be added later without changing the view.
 ## Phase plan
 
 1. Typing: whole layout, Shift, Backspace, Enter, symbols. **Done.**
-2. Feel: key travel animation, SoundPool switch sound, haptic tick. Long-press accent popup.
+2. Feel: key travel animation, SoundPool switch sound, haptic tick. Long-press accent popup. **Done.**
 3. Tablet split, sizing (navigation bar insets and cutouts), settings controls
    (theme, sound volume, haptic strength, height, split mode and gap per orientation),
    per-field layouts for number, phone, email, URL and password fields.

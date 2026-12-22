@@ -1,0 +1,114 @@
+package com.mechboard.feedback
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.SoundPool
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.provider.Settings
+import com.mechboard.R
+import kotlin.random.Random
+
+/**
+ * Sound and haptic feedback for key presses.
+ *
+ * SoundPool plays short WAV samples with low latency and a small random pitch jitter.
+ * A short VibrationEffect one-shot gives the haptic tick. No typed text is processed.
+ */
+class FeedbackEngine(context: Context) {
+    private val appContext = context.applicationContext
+
+    // Defaults follow the design guide (sound.json).
+    var globalVolume: Float = 0.85f
+    var basePitch: Float = 1.0f
+    var pitchJitter: Float = 0.04f
+    var hapticMs: Long = 9L
+    var soundEnabled: Boolean = true
+    var hapticsEnabled: Boolean = true
+
+    private val soundPool: SoundPool = SoundPool.Builder()
+        .setMaxStreams(8)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
+        .build()
+
+    private val alphaId: Int = soundPool.load(appContext, R.raw.thock_mid, 1)
+    private val modifierId: Int = soundPool.load(appContext, R.raw.thock_deep, 1)
+    private val accentId: Int = soundPool.load(appContext, R.raw.enter_clack, 1)
+    private val spaceId: Int = soundPool.load(appContext, R.raw.space_hollow, 1)
+
+    private val vibrator: Vibrator? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+
+    /** Plays the switch sound and haptic tick for a key press of [category]. */
+    fun triggerPress(category: String) {
+        val id: Int
+        val profileVolume: Float
+        val profilePitch: Float
+        when (category) {
+            "modifier" -> {
+                id = modifierId
+                profileVolume = 0.9f
+                profilePitch = 0.88f
+            }
+            "accent" -> {
+                id = accentId
+                profileVolume = 1.0f
+                profilePitch = 0.94f
+            }
+            "space" -> {
+                id = spaceId
+                profileVolume = 1.0f
+                profilePitch = 0.80f
+            }
+            else -> {
+                id = alphaId
+                profileVolume = 1.0f
+                profilePitch = 1.0f
+            }
+        }
+
+        if (soundEnabled && globalVolume > 0f) {
+            val jitter = Random.nextFloat() * 2f * pitchJitter - pitchJitter
+            val rate = (basePitch * profilePitch + jitter).coerceIn(0.5f, 2.0f)
+            val vol = (globalVolume * profileVolume).coerceIn(0f, 1f)
+            if (vol > 0f) soundPool.play(id, vol, vol, 1, 0, rate)
+        }
+
+        if (hapticsEnabled && hapticMs > 0L) {
+            val v = vibrator ?: return
+            if (!v.hasVibrator()) return
+            if (!systemHapticsEnabled()) return
+            try {
+                v.vibrate(VibrationEffect.createOneShot(hapticMs, VibrationEffect.DEFAULT_AMPLITUDE))
+            } catch (_: Exception) {
+                // Some devices reject vibration in special modes; ignore.
+            }
+        }
+    }
+
+    private fun systemHapticsEnabled(): Boolean = try {
+        Settings.System.getInt(appContext.contentResolver, HAPTIC_FEEDBACK_SETTING, 1) != 0
+    } catch (_: Exception) {
+        true
+    }
+
+    fun release() {
+        soundPool.release()
+    }
+
+    private companion object {
+        const val HAPTIC_FEEDBACK_SETTING = "haptic_feedback_enabled"
+    }
+}

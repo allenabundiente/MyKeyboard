@@ -12,6 +12,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
 import com.mechboard.R
+import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.ime.MechInputMethodService
 import com.mechboard.input.ImeActions
 import com.mechboard.input.InputController
@@ -29,6 +30,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var testField: EditText
     private lateinit var previewView: MechKeyboardView
     private lateinit var controller: InputController
+    private var feedback: FeedbackEngine? = null
     private var previewLayer: Layer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,6 +42,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val previewContainer = findViewById<FrameLayout>(R.id.previewContainer)
 
         controller = InputController(EditTextBridge(testField))
+        feedback = FeedbackEngine(this)
         previewView = MechKeyboardView(this)
         previewView.listener = this
         previewView.setThemePalette(BuiltinTheme.default)
@@ -71,11 +74,27 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     override fun onKeyDown(key: KeySpec) {
         controller.handleKey(key, SystemClock.uptimeMillis())
+        feedback?.triggerPress(key.category)
         syncPreview(force = false)
     }
 
     override fun onKeyUp(key: KeySpec) {
-        // No hold-to-repeat and no sound in the setup preview.
+        // No hold-to-repeat in the setup preview.
+    }
+
+    override fun onKeyLongPress(key: KeySpec): List<String> = controller.alternatesFor(key)
+
+    override fun onAlternateSelected(key: KeySpec, text: String) {
+        if (controller.commitAlternate(key, text)) {
+            feedback?.triggerPress(key.category)
+            syncPreview(force = false)
+        }
+    }
+
+    override fun onDestroy() {
+        feedback?.release()
+        feedback = null
+        super.onDestroy()
     }
 
     private fun syncPreview(force: Boolean) {

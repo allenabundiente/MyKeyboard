@@ -6,14 +6,19 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.SparseArray
 import android.util.SparseIntArray
+import android.util.SparseLongArray
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import com.mechboard.input.ShiftState
 import com.mechboard.layout.BuiltinLayouts
 import com.mechboard.layout.KeyAction
 import com.mechboard.layout.KeySpec
-import com.mechboard.layout.Layer
 import com.mechboard.layout.LayerSpec
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.layout.LayoutEngine
@@ -24,11 +29,14 @@ import kotlin.math.abs
 /**
  * Flat Canvas keyboard view.
  *
- * Performance rule: onDraw() allocates nothing. All rectangles, colors, labels and
- * text sizes are prepared outside onDraw, in flat arrays.
+ * Performance rule: onDraw() allocates nothing. All rectangles, colors, labels,
+ * text sizes and popup cells are prepared outside onDraw, in flat arrays.
  *
  * Touch rule: a key fires on ACTION_DOWN (not on release), so fast two-thumb typing
  * keeps the exact event order and never drops letters.
+ *
+ * Long press: holding a key with alternates opens an accent popup. Slide to pick
+ * an alternate and lift to type it. The base character is replaced on commit.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class MechKeyboardView(context: Context) : View(context) {
@@ -36,13 +44,19 @@ class MechKeyboardView(context: Context) : View(context) {
     interface Listener {
         fun onKeyDown(key: KeySpec)
         fun onKeyUp(key: KeySpec)
+
+        /** Returns the alternates to show for a long press, or an empty list for none. */
+        fun onKeyLongPress(key: KeySpec): List<String> = emptyList()
+
+        /** Called when the user lifts the finger on an alternate in the popup. */
+        fun onAlternateSelected(key: KeySpec, text: String) {}
     }
 
     var listener: Listener? = null
 
     private val engine = LayoutEngine()
     private var config: LayoutConfig = BuiltinLayouts.defaultConfig
-    private var layerSpec: LayerSpec = BuiltinLayouts.layer(Layer.LETTERS)
+    private var layerSpec: LayerSpec = BuiltinLayouts.layer(com.mechboard.layout.Layer.LETTERS)
     private var result: LayoutResult? = null
     private var splitMode: Boolean = false
     private var theme: ThemePalette = BuiltinTheme.default
@@ -62,6 +76,9 @@ class MechKeyboardView(context: Context) : View(context) {
     private val skirtPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val ledPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val popupBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val popupSelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val popupBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.MONOSPACE
         textAlign = Paint.Align.CENTER
@@ -84,12 +101,38 @@ class MechKeyboardView(context: Context) : View(context) {
     private var textColors = IntArray(0)
     private var pressedCount = IntArray(0)
     private var anim = FloatArray(0)
+    private var animVel = FloatArray(0)
     private var shiftIndices = IntArray(0)
     private var shiftIndexCount = 0
     private val pointerKeys = SparseIntArray()
 
+    // Long-press tracking. Only one popup can be open at a time.
+    private val handler = Handler(Looper.getMainLooper())
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val pendingSince = SparseLongArray()
+    private val pendingDown = SparseArray<FloatArray>()
+    private var popupActive = false
+    private var popupPointerId = -1
+    private var popupKeyIndex = -1
+    private var popupCount = 0
+    private var popupSelected = 0
+    private var popupLeft = 0f
+    private var popupRight = 0f
+    private var popupTop = 0f
+    private var popupBottom = 0f
+    private val popupLabels: Array<String?> = arrayOfNulls(MAX_ALTERNATES)
+    private val popupCellLeft = FloatArray(MAX_ALTERNATES)
+    private val popupCellRight = FloatArray(MAX_ALTERNATES)
+    private val popupTextSize = FloatArray(MAX_ALTERNATES)
+    private var popupBgColor = theme.colorsFor("space_l", "space").face
+    private var popupTextColor = theme.colorsFor("alpha", "alpha").face
+    private var lastFrameMs = 0L
+
+    private val longPressRunnable = Runnable { checkLongPress() }
+
     init {
         borderPaint.strokeWidth = borderWidthPx
+        popupBorderPaint.strokeWidth = 1.25f * density
     }
 
     fun setThemePalette(newTheme: ThemePalette) {
@@ -98,6 +141,8 @@ class MechKeyboardView(context: Context) : View(context) {
         cornerRadiusPx = newTheme.keyCornerRadiusDp * density
         borderWidthPx = newTheme.chassisBorderWidthDp * density
         borderPaint.strokeWidth = borderWidthPx
+        popupBgColor = newTheme.colorsFor("space_l", "space").face
+        popupTextColor = newTheme.colorsFor("alpha", "alpha").face
         updateBorderRect()
         applyColors()
         updateLabels()
@@ -153,6 +198,13 @@ class MechKeyboardView(context: Context) : View(context) {
         recomputeLayout()
     }
 
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacks(longPressRunnable)
+        pendingSince.clear()
+        pendingDown.clear()
+        super.onDetachedFromWindow()
+    }
+
     private fun updateBorderRect() {
         val half = borderWidthPx / 2f
         borderRect.set(half, half, width - half, height - half)
@@ -196,6 +248,7 @@ class MechKeyboardView(context: Context) : View(context) {
         textSizes = FloatArray(n)
         pressedCount = IntArray(n)
         anim = FloatArray(n)
+        animVel = FloatArray(n)
         shiftIndices = IntArray(n)
         var sCount = 0
         for (i in 0 until n) {
@@ -203,6 +256,13 @@ class MechKeyboardView(context: Context) : View(context) {
         }
         shiftIndexCount = sCount
         pointerKeys.clear()
+        handler.removeCallbacks(longPressRunnable)
+        pendingSince.clear()
+        pendingDown.clear()
+        popupActive = false
+        popupPointerId = -1
+        popupKeyIndex = -1
+        popupCount = 0
         applyColors()
         updateLabels()
     }
@@ -256,6 +316,10 @@ class MechKeyboardView(context: Context) : View(context) {
         canvas.drawColor(theme.chassisBg)
         if (keyCount == 0) return
 
+        val now = drawingTime
+        val dt = if (lastFrameMs == 0L) 16f else (now - lastFrameMs).coerceIn(4L, 32L).toFloat()
+        lastFrameMs = now
+
         if (borderWidthPx > 0f) {
             borderPaint.color = theme.chassisBorder
             canvas.drawRoundRect(borderRect, cornerRadiusPx, cornerRadiusPx, borderPaint)
@@ -265,16 +329,42 @@ class MechKeyboardView(context: Context) : View(context) {
         val faceRise = -maxTravelPx
         for (i in 0 until keyCount) {
             val target = if (pressedCount[i] > 0) 1f else 0f
-            val cur = anim[i]
-            var next = cur + (target - cur) * 0.45f
-            if (abs(next - target) > 0.01f) {
-                anim[i] = next
-                needsFrame = true
-            } else {
-                next = target
-                anim[i] = target
+            var pos = anim[i]
+            var vel = animVel[i]
+            val pressing = target > 0.5f
+            // Press is fast and almost critical. Release is springier with a small bounce.
+            val omega = if (pressing) 0.22f else 0.14f
+            val zeta = if (pressing) 0.88f else 0.55f
+            val stiffness = omega * omega
+            val damping = 2f * zeta * omega
+            var remaining = dt
+            while (remaining > 0f) {
+                val step = if (remaining > 4f) 4f else remaining
+                remaining -= step
+                val accel = stiffness * (target - pos) - damping * vel
+                vel += accel * step
+                pos += vel * step
             }
-            val travel = maxTravelPx * next
+            if (pressing) {
+                if (pos > 1f) {
+                    pos = 1f
+                    if (vel > 0f) vel = 0f
+                } else if (1f - pos < 0.004f && abs(vel) < 0.02f) {
+                    pos = 1f
+                    vel = 0f
+                }
+                if (pos < 1f) needsFrame = true
+            } else {
+                if (abs(pos) < 0.004f && abs(vel) < 0.01f) {
+                    pos = 0f
+                    vel = 0f
+                } else {
+                    needsFrame = true
+                }
+            }
+            anim[i] = pos
+            animVel[i] = vel
+            val travel = maxTravelPx * pos
 
             // 1. Skirt (dark bottom bevel), fixed in place.
             skirtPaint.color = skirtColors[i]
@@ -311,29 +401,104 @@ class MechKeyboardView(context: Context) : View(context) {
             }
         }
 
+        // Accent popup above the held key.
+        if (popupActive && popupCount > 0) {
+            scratch.set(popupLeft, popupTop, popupRight, popupBottom)
+            popupBgPaint.color = popupBgColor
+            canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, popupBgPaint)
+            popupBorderPaint.color = theme.chassisBorder
+            canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, popupBorderPaint)
+
+            val cellTop = popupTop + POPUP_PAD_DP * density
+            val cellBottom = popupBottom - POPUP_PAD_DP * density
+            val cellRadius = cornerRadiusPx * 0.75f
+            for (i in 0 until popupCount) {
+                scratch.set(popupCellLeft[i], cellTop, popupCellRight[i], cellBottom)
+                val selected = i == popupSelected
+                if (selected) {
+                    popupSelPaint.color = theme.shiftOneShot.face
+                    canvas.drawRoundRect(scratch, cellRadius, cellRadius, popupSelPaint)
+                    textPaint.color = theme.shiftOneShot.text
+                } else {
+                    textPaint.color = popupTextColor
+                }
+                val label = popupLabels[i]
+                if (label != null && label.isNotEmpty()) {
+                    textPaint.textSize = popupTextSize[i]
+                    val baseline = scratch.centerY() - (textPaint.descent() + textPaint.ascent()) * 0.5f
+                    canvas.drawText(label, scratch.centerX(), baseline, textPaint)
+                }
+            }
+        }
+
         if (needsFrame) postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (popupActive) finishPopup(commit = false)
                 val idx = event.actionIndex
                 val pid = event.getPointerId(idx)
+                val x = event.getX(idx)
+                val y = event.getY(idx)
                 val res = result
                 if (res != null) {
-                    val keyIdx = engine.hitTest(res, event.getX(idx), event.getY(idx))
+                    val keyIdx = engine.hitTest(res, x, y)
                     if (keyIdx in 0 until keyCount) {
                         pointerKeys.put(pid, keyIdx)
                         pressedCount[keyIdx]++
                         invalidate()
-                        listener?.onKeyDown(specs[keyIdx]!!)
+                        val spec = specs[keyIdx]!!
+                        listener?.onKeyDown(spec)
+                        if (spec.action == KeyAction.CHARACTER && spec.altCodes.isNotEmpty() && !popupActive) {
+                            scheduleLongPress(pid, x, y)
+                        }
+                    }
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (popupActive) {
+                    val idx = event.findPointerIndex(popupPointerId)
+                    if (idx >= 0) updatePopupSelection(event.getX(idx))
+                } else if (pendingSince.size() > 0) {
+                    var i = pendingSince.size() - 1
+                    while (i >= 0) {
+                        val pid = pendingSince.keyAt(i)
+                        val idx = event.findPointerIndex(pid)
+                        if (idx >= 0) {
+                            val down = pendingDown.get(pid)
+                            if (down != null) {
+                                val dx = event.getX(idx) - down[0]
+                                val dy = event.getY(idx) - down[1]
+                                if (dx * dx + dy * dy > touchSlop * touchSlop) {
+                                    pendingSince.removeAt(i)
+                                    pendingDown.remove(pid)
+                                }
+                            }
+                        }
+                        i--
                     }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                releasePointer(event.getPointerId(event.actionIndex))
+                val pid = event.getPointerId(event.actionIndex)
+                if (popupActive && pid == popupPointerId) {
+                    finishPopup(commit = true)
+                } else {
+                    cancelPending(pid)
+                    releasePointer(pid)
+                }
+                if (pendingSince.size() == 0) handler.removeCallbacks(longPressRunnable)
             }
             MotionEvent.ACTION_CANCEL -> {
+                handler.removeCallbacks(longPressRunnable)
+                pendingSince.clear()
+                pendingDown.clear()
+                popupActive = false
+                popupPointerId = -1
+                popupKeyIndex = -1
+                popupCount = 0
                 for (i in 0 until pointerKeys.size()) {
                     val keyIdx = pointerKeys.valueAt(i)
                     if (keyIdx in 0 until keyCount && pressedCount[keyIdx] > 0) {
@@ -346,6 +511,139 @@ class MechKeyboardView(context: Context) : View(context) {
             }
         }
         return true
+    }
+
+    private fun scheduleLongPress(pid: Int, x: Float, y: Float) {
+        pendingSince.put(pid, SystemClock.uptimeMillis())
+        pendingDown.put(pid, floatArrayOf(x, y))
+        handler.removeCallbacks(longPressRunnable)
+        handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
+    }
+
+    private fun cancelPending(pid: Int) {
+        pendingSince.delete(pid)
+        pendingDown.remove(pid)
+    }
+
+    private fun checkLongPress() {
+        if (popupActive) return
+        val now = SystemClock.uptimeMillis()
+        var nextDelay = Long.MAX_VALUE
+        var i = pendingSince.size() - 1
+        while (i >= 0) {
+            val pid = pendingSince.keyAt(i)
+            val elapsed = now - pendingSince.valueAt(i)
+            if (elapsed >= LONG_PRESS_MS - 2L) {
+                val keyIdx = pointerKeys.get(pid, -1)
+                val key = if (keyIdx in 0 until keyCount) specs[keyIdx] else null
+                val alts = if (key != null) listener?.onKeyLongPress(key) ?: emptyList() else emptyList()
+                pendingSince.removeAt(i)
+                pendingDown.remove(pid)
+                if (key != null && keyIdx in 0 until keyCount && alts.isNotEmpty() && !popupActive) {
+                    openPopup(pid, keyIdx, alts)
+                    return
+                }
+            } else {
+                val d = (LONG_PRESS_MS - elapsed).coerceAtLeast(1L)
+                if (d < nextDelay) nextDelay = d
+            }
+            i--
+        }
+        if (nextDelay != Long.MAX_VALUE && !popupActive) {
+            handler.postDelayed(longPressRunnable, nextDelay)
+        }
+    }
+
+    private fun openPopup(pid: Int, keyIdx: Int, alts: List<String>) {
+        preparePopup(keyIdx, alts)
+        popupActive = true
+        popupPointerId = pid
+        popupKeyIndex = keyIdx
+        popupSelected = 0
+        handler.removeCallbacks(longPressRunnable)
+        pendingSince.clear()
+        pendingDown.clear()
+        invalidate()
+    }
+
+    private fun preparePopup(keyIdx: Int, alts: List<String>) {
+        val count = minOf(alts.size, MAX_ALTERNATES)
+        popupCount = count
+        if (count == 0) return
+        val cellH = POPUP_CELL_H_DP * density
+        val pad = POPUP_PAD_DP * density
+        val cellGap = POPUP_CELL_GAP_DP * density
+        val gaps = cellGap * (count - 1)
+        val available = (width - paddingPx * 2f).coerceAtLeast(1f)
+        var cellW = POPUP_CELL_W_DP * density
+        val panelNeeded = cellW * count + gaps + pad * 2f
+        if (panelNeeded > available) {
+            cellW = ((available - gaps - pad * 2f) / count).coerceAtLeast(8f * density)
+        }
+        val panelW = cellW * count + gaps + pad * 2f
+        val panelH = cellH + pad * 2f
+
+        val keyCenter = (kl[keyIdx] + kr[keyIdx]) * 0.5f
+        var left = keyCenter - panelW * 0.5f
+        val maxLeft = (width - paddingPx - panelW).coerceAtLeast(paddingPx)
+        left = left.coerceIn(paddingPx, maxLeft)
+        popupLeft = left
+        popupRight = left + panelW
+
+        val gapAbove = POPUP_KEY_GAP_DP * density
+        var top = kt[keyIdx] - gapAbove - panelH
+        if (top < paddingPx) {
+            top = kb[keyIdx] + gapAbove
+            val maxTop = (height - paddingPx - panelH).coerceAtLeast(paddingPx)
+            if (top > maxTop) top = maxTop
+        }
+        popupTop = top
+        popupBottom = top + panelH
+
+        val maxText = POPUP_TEXT_MAX_DP * density
+        val minText = POPUP_TEXT_MIN_DP * density
+        val textInset = 6f * density
+        for (i in 0 until count) {
+            val label = alts[i]
+            popupLabels[i] = label
+            val cl = popupLeft + pad + i * (cellW + cellGap)
+            popupCellLeft[i] = cl
+            popupCellRight[i] = cl + cellW
+            val inner = (cellW - textInset).coerceAtLeast(4f * density)
+            val byWidth = inner / (label.length.coerceAtLeast(1) * 0.62f)
+            popupTextSize[i] = maxText.coerceAtMost(byWidth).coerceAtLeast(minText)
+        }
+        for (i in count until MAX_ALTERNATES) popupLabels[i] = null
+    }
+
+    private fun updatePopupSelection(x: Float) {
+        if (!popupActive || popupCount == 0) return
+        var sel = popupCount - 1
+        for (i in 0 until popupCount) {
+            if (x <= popupCellRight[i]) {
+                sel = i
+                break
+            }
+        }
+        if (sel != popupSelected) {
+            popupSelected = sel
+            invalidate()
+        }
+    }
+
+    private fun finishPopup(commit: Boolean) {
+        if (!popupActive) return
+        val pid = popupPointerId
+        val keyIdx = popupKeyIndex
+        val text = if (commit && popupSelected in 0 until popupCount) popupLabels[popupSelected] else null
+        popupActive = false
+        popupPointerId = -1
+        popupKeyIndex = -1
+        popupCount = 0
+        val key = if (keyIdx in 0 until keyCount) specs[keyIdx] else null
+        releasePointer(pid)
+        if (key != null && text != null) listener?.onAlternateSelected(key, text)
+        invalidate()
     }
 
     private fun releasePointer(pid: Int) {
@@ -362,5 +660,14 @@ class MechKeyboardView(context: Context) : View(context) {
     companion object {
         const val KEY_ROW_DP = 52f
         const val PADDING_DP = 7f
+        const val LONG_PRESS_MS = 350L
+        const val MAX_ALTERNATES = 12
+        private const val POPUP_CELL_W_DP = 32f
+        private const val POPUP_CELL_H_DP = 38f
+        private const val POPUP_PAD_DP = 4f
+        private const val POPUP_CELL_GAP_DP = 3f
+        private const val POPUP_KEY_GAP_DP = 6f
+        private const val POPUP_TEXT_MAX_DP = 20f
+        private const val POPUP_TEXT_MIN_DP = 9f
     }
 }
