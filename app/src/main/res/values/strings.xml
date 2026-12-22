@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MechBoard</string>
+    <string name="ime_label">MechBoard</string>
+    <string name="subtype_label">English (US)</string>
+</resources>

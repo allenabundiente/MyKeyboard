@@ -1,0 +1,131 @@
+package com.mechboard.layout
+
+/**
+ * Built-in layouts for the four layers: letters, numbers, symbols 1, symbols 2.
+ * In phase 4 these move into assets/packs/default/layout.json.
+ */
+object BuiltinLayouts {
+
+    private const val ALPHA = "alpha"
+    private const val MODIFIER = "modifier"
+    private const val ACCENT = "accent"
+    private const val SPACE_CATEGORY = "space"
+
+    private val ACCENTS: Map<Char, List<String>> = mapOf(
+        'a' to listOf("á", "à", "â", "ä", "ã", "å", "æ"),
+        'e' to listOf("é", "è", "ê", "ë", "ẽ"),
+        'i' to listOf("í", "ì", "î", "ï", "ĩ"),
+        'o' to listOf("ó", "ò", "ô", "ö", "õ", "ø", "œ"),
+        'u' to listOf("ú", "ù", "û", "ü", "ũ"),
+        'n' to listOf("ñ"),
+        'c' to listOf("ç"),
+        'y' to listOf("ý", "ÿ"),
+        's' to listOf("ß")
+    )
+
+    private fun keyId(code: String): String {
+        if (code.length == 1 && code[0] in 'a'..'z') return code
+        return "sym_" + Integer.toHexString(code.codePointAt(0))
+    }
+
+    private fun letter(ch: Char): KeySpec {
+        val s = ch.toString()
+        return KeySpec(
+            id = s,
+            label = s.uppercase(),
+            code = s,
+            action = KeyAction.CHARACTER,
+            weight = 1f,
+            category = ALPHA,
+            altCodes = ACCENTS[ch] ?: emptyList()
+        )
+    }
+
+    private fun letters(chars: String): List<KeySpec> = chars.map { letter(it) }
+
+    private fun sym(code: String, alt: List<String> = emptyList()): KeySpec =
+        KeySpec(
+            id = keyId(code),
+            label = code,
+            code = code,
+            action = KeyAction.CHARACTER,
+            weight = 1f,
+            category = ALPHA,
+            altCodes = alt
+        )
+
+    private fun symbols(vararg codes: String): List<KeySpec> = codes.map { sym(it) }
+
+    private fun layerKey(id: String, label: String, action: KeyAction, weight: Float = 1.35f): KeySpec =
+        KeySpec(id = id, label = label, action = action, weight = weight, category = MODIFIER)
+
+    private val SHIFT = KeySpec(id = "shift", label = "SHIFT", action = KeyAction.SHIFT, weight = 1.35f, category = MODIFIER)
+    private val BKSP = KeySpec(id = "bksp", label = "DEL", action = KeyAction.BACKSPACE, weight = 1.35f, category = MODIFIER)
+    private val ENTER = KeySpec(id = "enter", label = "Enter", action = KeyAction.ENTER, weight = 1.5f, category = ACCENT)
+    private val SPACE_L = KeySpec(id = "space_l", label = "SPACE", code = " ", action = KeyAction.SPACE, weight = 2.6f, category = SPACE_CATEGORY)
+    private val SPACE_R = KeySpec(id = "space_r", label = "SPACE", code = " ", action = KeyAction.SPACE, weight = 2.6f, category = SPACE_CATEGORY)
+    private val COMMA = sym(",", alt = listOf(";", "(", ")", "¿"))
+    private val PERIOD = sym(".", alt = listOf("!", "?", "…", "¡"))
+    private val QUESTION = sym("?", alt = listOf("¿"))
+    private val EXCLAMATION = sym("!", alt = listOf("¡"))
+
+    private val LAYER_123 = layerKey("layer_123", "?123", KeyAction.LAYER_NUMBERS)
+    private val LAYER_ABC = layerKey("layer_abc", "ABC", KeyAction.LAYER_LETTERS)
+    private val LAYER_SYM1 = layerKey("layer_sym1", "=\\<", KeyAction.LAYER_SYMBOLS1)
+    private val LAYER_SYM2 = layerKey("layer_sym2", "MORE", KeyAction.LAYER_SYMBOLS2)
+    private val LAYER_123_FROM_SYM2 = layerKey("layer_sym2_to_123", "123", KeyAction.LAYER_NUMBERS)
+
+    private val lettersRows: List<RowSpec> = listOf(
+        RowSpec(5, letters("qwertyuiop")),
+        RowSpec(5, letters("asdfghjkl")),
+        RowSpec(4, listOf(SHIFT) + letters("zxcvbnm") + listOf(BKSP)),
+        RowSpec(3, listOf(LAYER_123, COMMA, SPACE_L, SPACE_R, PERIOD, ENTER))
+    )
+
+    private val numbersRows: List<RowSpec> = listOf(
+        RowSpec(5, symbols("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")),
+        RowSpec(5, symbols("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")),
+        RowSpec(4, listOf(sym("*"), COMMA, EXCLAMATION, QUESTION, sym(":"), sym(";"), sym("'"), sym("\""), BKSP)),
+        RowSpec(3, listOf(LAYER_ABC, LAYER_SYM1, SPACE_L, SPACE_R, PERIOD, ENTER))
+    )
+
+    private val symbols1Rows: List<RowSpec> = listOf(
+        RowSpec(5, symbols("[", "]", "{", "}", "<", ">", "=", "+", "-", "_")),
+        RowSpec(5, symbols("*", "/", "\\", "|", "~", "^", "`", "'", "\"", ";")),
+        RowSpec(4, symbols(":", "?", "!", "@", "#", "$", "%", "&") + BKSP),
+        RowSpec(3, listOf(LAYER_ABC, LAYER_SYM2, SPACE_L, SPACE_R, PERIOD, ENTER))
+    )
+
+    private val symbols2Rows: List<RowSpec> = listOf(
+        RowSpec(5, symbols("€", "£", "¥", "¢", "©", "®", "™", "°", "±", "×")),
+        RowSpec(5, symbols("÷", "µ", "§", "¶", "•", "·", "¿", "¡", "ª", "º")),
+        RowSpec(4, symbols("–", "—", "…", "‹", "›", "«", "»", "¤") + BKSP),
+        RowSpec(3, listOf(LAYER_ABC, LAYER_123_FROM_SYM2, SPACE_L, SPACE_R, PERIOD, ENTER))
+    )
+
+    val defaultConfig: LayoutConfig = LayoutConfig(
+        id = "builtin_default",
+        mode = LayoutConfig.MODE_WHOLE,
+        splitGapDp = 64f,
+        rowGapDp = 6f,
+        keyGapDp = 5f,
+        layers = mapOf(
+            Layer.LETTERS to LayerSpec(lettersRows),
+            Layer.NUMBERS to LayerSpec(numbersRows),
+            Layer.SYMBOLS1 to LayerSpec(symbols1Rows),
+            Layer.SYMBOLS2 to LayerSpec(symbols2Rows)
+        )
+    )
+
+    fun layer(layer: Layer): LayerSpec = defaultConfig.layer(layer)
+
+    /** Test/debug helper: finds a key by id in one layer. */
+    fun key(layer: Layer, id: String): KeySpec? {
+        for (row in this.layer(layer).rows) {
+            for (key in row.keys) {
+                if (key.id == id) return key
+            }
+        }
+        return null
+    }
+}

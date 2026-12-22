@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="deck_bg">#0A0A09</color>
+    <color name="deck_panel">#141412</color>
+    <color name="key_cream">#E3DEC1</color>
+    <color name="accent_orange">#E8541A</color>
+    <color name="accent_teal">#1CA8A3</color>
+    <color name="ink_dim">#9C967B</color>
+</resources>

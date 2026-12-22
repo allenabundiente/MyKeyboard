@@ -1,0 +1,395 @@
+package com.mechboard.input
+
+import com.mechboard.layout.BuiltinLayouts
+import com.mechboard.layout.KeySpec
+import com.mechboard.layout.Layer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class FakeEditor(initial: String = "") : EditorBridge {
+    val text = StringBuilder(initial)
+    var selection = false
+    var deletedSelections = 0
+    var lastDeleteCodePoints = 0
+    val actions = mutableListOf<Int>()
+
+    override fun commitText(text: String) {
+        this.text.append(text)
+    }
+
+    override fun hasSelection(): Boolean = selection
+
+    override fun deleteSelection() {
+        selection = false
+        deletedSelections++
+        text.setLength(0)
+    }
+
+    override fun deleteBackwardCodePoints(codePoints: Int) {
+        lastDeleteCodePoints = codePoints
+        val s = text.toString()
+        var end = s.length
+        repeat(codePoints.coerceAtMost(s.codePointCount(0, s.length))) {
+            end = s.offsetByCodePoints(end, -1)
+        }
+        text.setLength(end)
+    }
+
+    override fun textBeforeCursor(maxChars: Int): CharSequence? {
+        if (text.isEmpty()) return null
+        val s = text.toString()
+        return s.substring((s.length - maxChars).coerceAtLeast(0))
+    }
+
+    override fun performEditorAction(action: Int) {
+        actions.add(action)
+    }
+}
+
+class InputControllerTest {
+
+    private fun key(layer: Layer, id: String): KeySpec =
+        BuiltinLayouts.key(layer, id) ?: error("Missing built-in key $id in $layer")
+
+    private fun lettersKey(id: String) = key(Layer.LETTERS, id)
+
+    @Test
+    fun typesLowercaseWhenShiftIsOff() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        assertEquals(Layer.LETTERS, c.layer)
+        assertEquals(ShiftState.OFF, c.shift.state)
+        c.handleKey(lettersKey("q"), 1000)
+        assertEquals("q", editor.text.toString())
+    }
+
+    @Test
+    fun shiftOffOneshotCapsLockCycle() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        val shiftKey = lettersKey("shift")
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+
+        // OFF -> ONE_SHOT -> type one letter -> OFF
+        c.handleKey(shiftKey, 1000)
+        assertEquals(ShiftState.ONE_SHOT, c.shift.state)
+        c.handleKey(lettersKey("q"), 1100)
+        assertEquals("Q", editor.text.toString())
+        assertEquals(ShiftState.OFF, c.shift.state)
+        c.handleKey(lettersKey("q"), 1200)
+        assertEquals("Qq", editor.text.toString())
+
+        // Double tap -> CAPS_LOCK, stays on after letters
+        c.handleKey(shiftKey, 2000)
+        c.handleKey(shiftKey, 2200)
+        assertEquals(ShiftState.CAPS_LOCK, c.shift.state)
+        c.handleKey(lettersKey("a"), 2300)
+        c.handleKey(lettersKey("b"), 2400)
+        assertEquals("QqAB", editor.text.toString())
+        assertEquals(ShiftState.CAPS_LOCK, c.shift.state)
+
+        // Tap caps lock -> OFF
+        c.handleKey(shiftKey, 2500)
+        assertEquals(ShiftState.OFF, c.shift.state)
+        c.handleKey(lettersKey("c"), 2600)
+        assertEquals("QqABc", editor.text.toString())
+    }
+
+    @Test
+    fun twoSlowShiftTapsTurnShiftOff() {
+        val c = InputController(FakeEditor())
+        val shiftKey = lettersKey("shift")
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(shiftKey, 1000)
+        c.handleKey(shiftKey, 1000 + InputController.DEFAULT_DOUBLE_TAP_MS + 1)
+        assertEquals(ShiftState.OFF, c.shift.state)
+    }
+
+    @Test
+    fun autoCapSentencesUsesOneShotAfterSentenceBreak() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES, 0)
+        assertEquals(ShiftState.ONE_SHOT, c.shift.state)
+
+        c.handleKey(lettersKey("h"), 1)
+        c.handleKey(lettersKey("i"), 2)
+        c.handleKey(lettersKey("sym_2e"), 3)       // "."
+        c.handleKey(lettersKey("space_l"), 4)      // space arms shift again
+        assertEquals(ShiftState.ONE_SHOT, c.shift.state)
+        c.handleKey(lettersKey("a"), 5)
+        assertEquals("Hi. A", editor.text.toString())
+        assertEquals(ShiftState.OFF, c.shift.state)
+    }
+
+    @Test
+    fun autoCapWordsArmsShiftAfterSpace() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_WORDS, 0)
+        c.handleKey(lettersKey("h"), 1)
+        c.handleKey(lettersKey("i"), 2)
+        c.handleKey(lettersKey("space_l"), 3)
+        assertEquals(ShiftState.ONE_SHOT, c.shift.state)
+        c.handleKey(lettersKey("a"), 4)
+        assertEquals("Hi A", editor.text.toString())
+    }
+
+    @Test
+    fun autoCapCharactersIsCapsLock() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_CHARACTERS, 0)
+        assertEquals(ShiftState.CAPS_LOCK, c.shift.state)
+        c.handleKey(lettersKey("a"), 1)
+        c.handleKey(lettersKey("b"), 2)
+        assertEquals("AB", editor.text.toString())
+        assertEquals(ShiftState.CAPS_LOCK, c.shift.state)
+    }
+
+    @Test
+    fun autoCapRespectsCursorCapsMode() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES, 0, cursorCapsMode = 0)
+        assertEquals(ShiftState.OFF, c.shift.state)
+        c.handleKey(lettersKey("a"), 1)
+        assertEquals("a", editor.text.toString())
+
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES, 0, cursorCapsMode = InputTypes.CAP_MODE_SENTENCES)
+        assertEquals(ShiftState.ONE_SHOT, c.shift.state)
+    }
+
+    @Test
+    fun passwordFieldHasNoAutoCapAndLettersLayer() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.VARIATION_PASSWORD, 0)
+        assertEquals(AutoCapMode.NONE, c.autoCapMode)
+        assertEquals(ShiftState.OFF, c.shift.state)
+        assertEquals(Layer.LETTERS, c.layer)
+        c.handleKey(lettersKey("a"), 1)
+        assertEquals("a", editor.text.toString())
+    }
+
+    @Test
+    fun phoneAndNumberFieldsStartOnNumbersLayer() {
+        val c1 = InputController(FakeEditor())
+        c1.onStartInput(InputTypes.CLASS_PHONE, 0)
+        assertEquals(Layer.NUMBERS, c1.layer)
+        assertEquals(AutoCapMode.NONE, c1.autoCapMode)
+        val editor = FakeEditor()
+        val c2 = InputController(editor)
+        c2.onStartInput(InputTypes.CLASS_NUMBER, 0)
+        assertEquals(Layer.NUMBERS, c2.layer)
+        c2.handleKey(key(Layer.NUMBERS, "sym_31"), 1) // "1"
+        assertEquals("1", editor.text.toString())
+    }
+
+    @Test
+    fun enterPerformsExplicitEditorActions() {
+        val cases = listOf(
+            ImeActions.GO to "Go",
+            ImeActions.SEARCH to "Search",
+            ImeActions.SEND to "Send",
+            ImeActions.NEXT to "Next",
+            ImeActions.DONE to "Done",
+            ImeActions.PREVIOUS to "Prev"
+        )
+        for ((action, label) in cases) {
+            val editor = FakeEditor()
+            val c = InputController(editor)
+            c.onStartInput(InputTypes.CLASS_TEXT, action)
+            assertEquals(label, c.enterLabel)
+            c.handleKey(lettersKey("enter"), 1)
+            assertEquals(listOf(action), editor.actions)
+            assertEquals("", editor.text.toString())
+        }
+    }
+
+    @Test
+    fun enterInsertsNewlineWhenNoActionApplies() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_MULTI_LINE, ImeActions.UNSPECIFIED)
+        assertEquals("Enter", c.enterLabel)
+        c.handleKey(lettersKey("enter"), 1)
+        assertEquals("\n", editor.text.toString())
+        assertTrue(editor.actions.isEmpty())
+
+        // IME_ACTION_NONE means no action -> newline.
+        c.onStartInput(InputTypes.CLASS_TEXT, ImeActions.NONE)
+        c.handleKey(lettersKey("enter"), 2)
+        assertEquals("\n\n", editor.text.toString())
+        assertTrue(editor.actions.isEmpty())
+    }
+
+    @Test
+    fun enterRespectsExplicitActionEvenInMultilineField() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_MULTI_LINE, ImeActions.SEND)
+        assertEquals("Send", c.enterLabel)
+        c.handleKey(lettersKey("enter"), 1)
+        assertEquals(listOf(ImeActions.SEND), editor.actions)
+        assertEquals("", editor.text.toString())
+    }
+
+    @Test
+    fun enterNoEnterActionFlagForcesNewline() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, ImeActions.DONE or ImeActions.FLAG_NO_ENTER_ACTION)
+        assertEquals("Enter", c.enterLabel)
+        assertEquals(EnterDecision.Newline, enterDecisionFor(c.inputType, c.imeOptions))
+        c.handleKey(lettersKey("enter"), 1)
+        assertEquals("\n", editor.text.toString())
+        assertTrue(editor.actions.isEmpty())
+    }
+
+    @Test
+    fun enterNewlineInSentenceFieldRearmsShift() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(
+            InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_MULTI_LINE or InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES,
+            ImeActions.UNSPECIFIED
+        )
+        c.handleKey(lettersKey("a"), 1)
+        assertEquals("A", editor.text.toString())
+        assertEquals(ShiftState.OFF, c.shift.state)
+        c.handleKey(lettersKey("enter"), 2)
+        assertEquals(ShiftState.ONE_SHOT, c.shift.state)
+    }
+
+    @Test
+    fun layerKeysSwitchBetweenLettersNumbersAndSymbolPages() {
+        val c = InputController(FakeEditor())
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(lettersKey("layer_123"), 1)
+        assertEquals(Layer.NUMBERS, c.layer)
+        c.handleKey(key(Layer.NUMBERS, "layer_sym1"), 2)
+        assertEquals(Layer.SYMBOLS1, c.layer)
+        c.handleKey(key(Layer.SYMBOLS1, "layer_sym2"), 3)
+        assertEquals(Layer.SYMBOLS2, c.layer)
+        c.handleKey(key(Layer.SYMBOLS2, "layer_sym2_to_123"), 4)
+        assertEquals(Layer.NUMBERS, c.layer)
+        c.handleKey(key(Layer.NUMBERS, "layer_abc"), 5)
+        assertEquals(Layer.LETTERS, c.layer)
+
+        c.handleKey(lettersKey("layer_123"), 6)
+        c.handleKey(key(Layer.NUMBERS, "layer_sym1"), 7)
+        c.handleKey(key(Layer.SYMBOLS1, "layer_abc"), 8)
+        assertEquals(Layer.LETTERS, c.layer)
+    }
+
+    @Test
+    fun symbolsAndDigitsCommitTheirCode() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(lettersKey("layer_123"), 1)
+        c.handleKey(key(Layer.NUMBERS, "sym_31"), 2) // 1
+        c.handleKey(key(Layer.NUMBERS, "sym_30"), 3) // 0
+        c.handleKey(key(Layer.NUMBERS, "layer_sym1"), 4)
+        c.handleKey(key(Layer.SYMBOLS1, "sym_5b"), 5) // [
+        c.handleKey(key(Layer.SYMBOLS1, "sym_40"), 6) // @
+        assertEquals("10[@", editor.text.toString())
+        // Caps lock does not change digits or symbols.
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_CHARACTERS, 0)
+        c.handleKey(lettersKey("layer_123"), 7)
+        c.handleKey(key(Layer.NUMBERS, "sym_31"), 8)
+        assertEquals("10[@1", editor.text.toString())
+    }
+
+    @Test
+    fun backspaceDeletesSelectionFirst() {
+        val editor = FakeEditor("keep")
+        editor.selection = true
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(lettersKey("bksp"), 1)
+        assertEquals(1, editor.deletedSelections)
+        assertEquals("", editor.text.toString())
+        assertEquals(0, editor.lastDeleteCodePoints)
+        // Next backspace has no selection -> deletes nothing from an empty field.
+        c.handleKey(lettersKey("bksp"), 2)
+        assertEquals(1, editor.lastDeleteCodePoints)
+    }
+
+    @Test
+    fun backspaceDeletesWholeGraphemeClusters() {
+        val cases = listOf(
+            "hi\uD83D\uDC4D" to "hi",                              // thumbs up (surrogate pair)
+            "a\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66" to "a", // family ZWJ sequence
+            "x\uD83C\uDDFA\uD83C\uDDF8" to "x",                    // flag (two regional indicators)
+            "cafe\u0301" to "caf",                                 // e + combining acute
+            "ok\uD83D\uDC4D\uD83C\uDFFD" to "ok",                  // thumbs up + skin tone
+            "no1\uFE0F\u20E3" to "no"                              // keycap sequence
+        )
+        for ((input, expected) in cases) {
+            val editor = FakeEditor(input)
+            val c = InputController(editor)
+            c.onStartInput(InputTypes.CLASS_TEXT, 0)
+            c.handleKey(lettersKey("bksp"), 1)
+            assertEquals("input=$input", expected, editor.text.toString())
+        }
+    }
+
+    @Test
+    fun backspaceHoldRepeatDeletesOneClusterPerStep() {
+        val editor = FakeEditor("abcd")
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val bksp = lettersKey("bksp")
+        c.handleKey(bksp, 1)
+        assertEquals("abc", editor.text.toString())
+        c.repeatBackspace()
+        c.repeatBackspace()
+        assertEquals("a", editor.text.toString())
+        c.repeatBackspace()
+        assertEquals("", editor.text.toString())
+        assertEquals(350L, InputController.BACKSPACE_REPEAT_DELAY_MS)
+        assertTrue(InputController.BACKSPACE_REPEAT_INTERVAL_MS in 20L..100L)
+    }
+
+    @Test
+    fun lastGraphemeCodePointCountHandlesBasicText() {
+        assertEquals(1, lastGraphemeCodePointCount(null))
+        assertEquals(1, lastGraphemeCodePointCount(""))
+        assertEquals(1, lastGraphemeCodePointCount("hello"))
+        assertEquals(1, lastGraphemeCodePointCount("a\uD83D\uDE00"))
+        assertEquals(7, lastGraphemeCodePointCount("\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67\u200D\uD83D\uDC66"))
+        assertEquals(2, lastGraphemeCodePointCount("a\uD83C\uDDFA\uD83C\uDDF8"))
+        assertEquals(2, lastGraphemeCodePointCount("e\u0301"))
+        assertEquals(3, lastGraphemeCodePointCount("1\uFE0F\u20E3"))
+        assertEquals(3, lastGraphemeCodePointCount("\uD83D\uDC68\u200D\uD83D\uDC69"))
+    }
+
+    @Test
+    fun autoCapModeMapping() {
+        assertEquals(AutoCapMode.NONE, autoCapModeFor(InputTypes.CLASS_TEXT))
+        assertEquals(AutoCapMode.SENTENCES, autoCapModeFor(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        assertEquals(AutoCapMode.WORDS, autoCapModeFor(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_WORDS))
+        assertEquals(AutoCapMode.CHARACTERS, autoCapModeFor(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_CAP_CHARACTERS))
+        assertEquals(AutoCapMode.NONE, autoCapModeFor(InputTypes.CLASS_PHONE or InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES))
+        assertEquals(AutoCapMode.NONE, autoCapModeFor(InputTypes.CLASS_TEXT or InputTypes.VARIATION_PASSWORD or InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES))
+    }
+
+    @Test
+    fun shiftLabelTextOnlyUppercasesLetters() {
+        val a = lettersKey("a")
+        assertEquals("a", resolveText(a, shiftActive = false, layer = Layer.LETTERS))
+        assertEquals("A", resolveText(a, shiftActive = true, layer = Layer.LETTERS))
+        val digit = key(Layer.NUMBERS, "sym_31")
+        assertEquals("1", resolveText(digit, shiftActive = true, layer = Layer.NUMBERS))
+        val bracket = key(Layer.SYMBOLS1, "sym_5b")
+        assertEquals("[", resolveText(bracket, shiftActive = true, layer = Layer.SYMBOLS1))
+        val space = key(Layer.LETTERS, "space_l")
+        assertEquals(" ", resolveText(space, shiftActive = true, layer = Layer.LETTERS))
+        assertFalse(resolveText(a, shiftActive = true, layer = Layer.LETTERS).isEmpty())
+    }
+}
