@@ -63,10 +63,20 @@ object BuiltinLayouts {
         '7' to listOf("⅐", "⅞", "⅙", "⅛"),
         '8' to listOf("⅛", "⅜", "⅝", "⅞"),
         '9' to listOf("⅑", "⅔", "⅗", "⅘"),
-        '0' to listOf("⅒", "⁰", "°", "′")
+        '0' to listOf("⅒", "°", "′")
     )
 
-    private fun digit(code: String): KeySpec = sym(code, alt = FRACTIONS[code[0]] ?: emptyList())
+    /** Superscript digits on the number keys' long-press menu, after the fractions. */
+    private val EXPONENTS: Map<Char, String> = mapOf(
+        '1' to "¹", '2' to "²", '3' to "³", '4' to "⁴",
+        '5' to "⁵", '6' to "⁶", '7' to "⁷", '8' to "⁸",
+        '9' to "⁹", '0' to "⁰"
+    )
+
+    private fun digit(code: String): KeySpec = sym(
+        code,
+        alt = (FRACTIONS[code[0]] ?: emptyList()) + listOfNotNull(EXPONENTS[code[0]])
+    )
 
     private val NUMBER_ROW = RowSpec(5, listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0").map { digit(it) })
 

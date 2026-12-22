@@ -76,9 +76,8 @@ android {
 
     buildTypes {
         debug {
-            // Separate debug app: own application id so it installs next to the main app.
-            applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "MechBoard Debug v1.1.0"
+            // Same application id as earlier debug builds, so the APK installs as an update.
+            manifestPlaceholders["appLabel"] = "MechBoard Debug"
         }
         release {
             isMinifyEnabled = false

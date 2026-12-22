@@ -74,6 +74,13 @@ object SettingsLimits {
     fun normalizeOneHanded(raw: String?): String =
         if (raw != null && raw in ONE_HANDED_MODES) raw else ONE_HANDED_OFF
 
+    /** Top bar cycle: off, left thumb, right thumb, then off again. */
+    fun nextOneHanded(raw: String?): String = when (normalizeOneHanded(raw)) {
+        ONE_HANDED_OFF -> ONE_HANDED_LEFT
+        ONE_HANDED_LEFT -> ONE_HANDED_RIGHT
+        else -> ONE_HANDED_OFF
+    }
+
     fun orientationFor(isLandscape: Boolean): ScreenOrientation =
         if (isLandscape) ScreenOrientation.LANDSCAPE else ScreenOrientation.PORTRAIT
 

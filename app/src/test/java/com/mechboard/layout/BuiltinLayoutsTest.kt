@@ -174,20 +174,31 @@ class BuiltinLayoutsTest {
     }
 
     @Test
-    fun numberKeysHoldFractionsOnLongPress() {
+    fun numberKeysHoldFractionsAndExponentsOnLongPress() {
         val one = BuiltinLayouts.key(Layer.NUMBERS, "sym_31")!!
-        assertEquals(listOf("½", "⅓", "¼", "⅛"), one.altCodes)
-        for (layer in listOf(Layer.NUMBERS)) {
-            for (row in config.layer(layer).rows.take(1)) {
-                for (key in row.keys) {
-                    assertTrue("number key ${key.id} needs fraction alternates", key.altCodes.isNotEmpty())
-                }
+        assertEquals(listOf("½", "⅓", "¼", "⅛", "¹"), one.altCodes)
+        val exponents = mapOf(
+            '0' to "⁰", '1' to "¹", '2' to "²", '3' to "³", '4' to "⁴",
+            '5' to "⁵", '6' to "⁶", '7' to "⁷", '8' to "⁸", '9' to "⁹"
+        )
+        for (row in config.layer(Layer.NUMBERS).rows.take(1)) {
+            for (key in row.keys) {
+                assertTrue("number key ${key.id} needs fraction alternates", key.altCodes.isNotEmpty())
+                val digit = key.code!![0]
+                assertTrue(
+                    "number key $digit needs exponent ${exponents[digit]}",
+                    key.altCodes.contains(exponents.getValue(digit))
+                )
+                assertEquals("each alternate appears once on $digit", key.altCodes.size, key.altCodes.toSet().size)
             }
         }
         val row = BuiltinLayouts.numberRowLayer(Layer.LETTERS, config.layer(Layer.LETTERS), show = true).rows.first()
-        assertEquals(listOf("½", "⅓", "¼", "⅛"), row.keys.first().altCodes)
+        assertEquals(listOf("½", "⅓", "¼", "⅛", "¹"), row.keys.first().altCodes)
         val eight = row.keys.first { it.code == "8" }
         assertTrue(eight.altCodes.contains("⅞"))
+        assertTrue(eight.altCodes.contains("⁸"))
+        val zero = row.keys.first { it.code == "0" }
+        assertTrue(zero.altCodes.contains("⁰"))
     }
 
     @Test

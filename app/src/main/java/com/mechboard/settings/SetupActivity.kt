@@ -200,6 +200,21 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 refreshOrientationLabels()
             }
 
+            override fun onOneHandedSelected(mode: String) {
+                updateOrientationSettings { current ->
+                    val clean = SettingsLimits.normalizeOneHanded(mode)
+                    val nextMode = if (clean != SettingsLimits.ONE_HANDED_OFF && current.mode == LayoutConfig.MODE_FLOATING) {
+                        LayoutConfig.MODE_WHOLE
+                    } else {
+                        current.mode
+                    }
+                    current.copy(mode = nextMode, oneHanded = clean)
+                }
+                loadSettingsIntoControls()
+                applyOrientationToPreview()
+                refreshOrientationLabels()
+            }
+
             override fun onNumberRowToggled(enabled: Boolean) {
                 store.saveNumberRowEnabled(enabled)
                 previewToolbar.setNumberRow(enabled)
@@ -1076,8 +1091,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         previewView.setRowHeightDp(layout.rowHeightDp)
         previewView.setSplitGapDp(layout.splitGapDp)
         previewView.setKeyboardMode(layout.mode)
-        previewView.setOneHanded(if (floating) SettingsLimits.ONE_HANDED_OFF else layout.oneHanded)
+        val appliedOneHanded = if (floating) SettingsLimits.ONE_HANDED_OFF else layout.oneHanded
+        previewView.setOneHanded(appliedOneHanded)
         previewToolbar.setMode(layout.mode)
+        previewToolbar.setOneHanded(appliedOneHanded)
         updatePreviewPanelWidth()
     }
 

@@ -10,10 +10,11 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.mechboard.layout.LayoutConfig
+import com.mechboard.settings.SettingsLimits
 
 /**
- * Small strip above the keyboard with settings, key mode (normal, split, floating)
- * and the number row toggle. Text only, no typed text is stored.
+ * Small strip above the keyboard with settings, key mode (normal, split, floating),
+ * one-handed side and the number row toggle. Text only, no typed text is stored.
  */
 @SuppressLint("ViewConstructor")
 class KeyboardToolbar(context: Context) : LinearLayout(context) {
@@ -21,6 +22,7 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
     interface Listener {
         fun onSettingsClicked()
         fun onModeSelected(mode: String)
+        fun onOneHandedSelected(mode: String)
         fun onNumberRowToggled(enabled: Boolean)
     }
 
@@ -29,8 +31,10 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val settingsButton: TextView
     private val modeButtons = LinkedHashMap<String, TextView>()
+    private val oneHandButton: TextView
     private val numberButton: TextView
     private var currentMode: String = LayoutConfig.MODE_WHOLE
+    private var oneHanded: String = SettingsLimits.ONE_HANDED_OFF
     private var numberRowOn: Boolean = false
     private var bgColor: Int = BuiltinTheme.default.chassisBg
     private var textColor: Int = BuiltinTheme.default.colorsFor("alpha", "alpha").face
@@ -49,6 +53,11 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         addModeButton(LayoutConfig.MODE_WHOLE, "NORMAL")
         addModeButton(LayoutConfig.MODE_SPLIT, "SPLIT")
         addModeButton(LayoutConfig.MODE_FLOATING, "FLOAT")
+        oneHandButton = makeButton("1H", "One-handed typing: off") {
+            setOneHanded(SettingsLimits.nextOneHanded(oneHanded))
+            listener?.onOneHandedSelected(oneHanded)
+        }
+        addView(oneHandButton)
         addView(spacer())
         numberButton = makeButton("123", "Show number row") {
             setNumberRow(!numberRowOn)
@@ -99,6 +108,13 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         refresh()
     }
 
+    fun setOneHanded(mode: String) {
+        val clean = SettingsLimits.normalizeOneHanded(mode)
+        if (oneHanded == clean) return
+        oneHanded = clean
+        refresh()
+    }
+
     fun setNumberRow(enabled: Boolean) {
         if (numberRowOn == enabled) return
         numberRowOn = enabled
@@ -119,6 +135,18 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         for ((mode, button) in modeButtons) {
             style(button, active = mode == currentMode)
         }
+        val oneLabel = when (oneHanded) {
+            SettingsLimits.ONE_HANDED_LEFT -> "1H L"
+            SettingsLimits.ONE_HANDED_RIGHT -> "1H R"
+            else -> "1H"
+        }
+        oneHandButton.text = oneLabel
+        oneHandButton.contentDescription = when (oneHanded) {
+            SettingsLimits.ONE_HANDED_LEFT -> "One-handed typing: left thumb"
+            SettingsLimits.ONE_HANDED_RIGHT -> "One-handed typing: right thumb"
+            else -> "One-handed typing: off"
+        }
+        style(oneHandButton, active = oneHanded != SettingsLimits.ONE_HANDED_OFF)
         style(numberButton, active = numberRowOn)
     }
 

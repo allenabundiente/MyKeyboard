@@ -149,6 +149,23 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 keyboardView?.let { applyViewSettings(it, forceLayer = true) }
             }
 
+            override fun onOneHandedSelected(mode: String) {
+                val orientation = settingsStore.currentOrientation()
+                val current = settingsStore.orientationSettings(orientation)
+                val clean = SettingsLimits.normalizeOneHanded(mode)
+                // One-handed keys need a docked keyboard. Leave floating mode when a side is picked.
+                val nextMode = if (clean != SettingsLimits.ONE_HANDED_OFF && current.mode == LayoutConfig.MODE_FLOATING) {
+                    LayoutConfig.MODE_WHOLE
+                } else {
+                    current.mode
+                }
+                settingsStore.saveOrientationSettings(
+                    orientation,
+                    current.copy(mode = nextMode, oneHanded = clean)
+                )
+                keyboardView?.let { applyViewSettings(it, forceLayer = true) }
+            }
+
             override fun onNumberRowToggled(enabled: Boolean) {
                 settingsStore.saveNumberRowEnabled(enabled)
                 keyboardView?.let { applyViewSettings(it, forceLayer = true) }
@@ -408,9 +425,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         view.setRowHeightDp(orientation.rowHeightDp)
         view.setSplitGapDp(orientation.splitGapDp)
         view.setKeyboardMode(keyboardMode)
-        view.setOneHanded(if (floating) SettingsLimits.ONE_HANDED_OFF else orientation.oneHanded)
+        val appliedOneHanded = if (floating) SettingsLimits.ONE_HANDED_OFF else orientation.oneHanded
+        view.setOneHanded(appliedOneHanded)
         view.setChassisBorderVisible(!floating)
         toolbar?.setMode(keyboardMode)
+        toolbar?.setOneHanded(appliedOneHanded)
         toolbar?.setNumberRow(shared.numberRowEnabled)
         dragBar?.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
         applyPanelAppearance(palette, floating)

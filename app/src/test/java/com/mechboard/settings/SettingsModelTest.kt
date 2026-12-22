@@ -106,6 +106,14 @@ class SettingsModelTest {
     }
 
     @Test
+    fun oneHandedCyclesOffLeftRight() {
+        assertEquals(SettingsLimits.ONE_HANDED_LEFT, SettingsLimits.nextOneHanded(SettingsLimits.ONE_HANDED_OFF))
+        assertEquals(SettingsLimits.ONE_HANDED_RIGHT, SettingsLimits.nextOneHanded(SettingsLimits.ONE_HANDED_LEFT))
+        assertEquals(SettingsLimits.ONE_HANDED_OFF, SettingsLimits.nextOneHanded(SettingsLimits.ONE_HANDED_RIGHT))
+        assertEquals(SettingsLimits.ONE_HANDED_LEFT, SettingsLimits.nextOneHanded("bogus"))
+    }
+
+    @Test
     fun floatingPositionFractionsAreClamped() {
         assertEquals(0.5f, SettingsLimits.floatingFraction(Float.NaN, SettingsLimits.DEFAULT_FLOATING_X))
         assertEquals(1f, SettingsLimits.floatingFraction(Float.NaN, SettingsLimits.DEFAULT_FLOATING_Y))

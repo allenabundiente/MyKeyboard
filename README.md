@@ -10,8 +10,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   states: off, one-shot and caps lock (double tap). Each looks different.
   Auto-cap follows field flags and the cursor caps mode.
 - Top bar above the keyboard: SET opens the settings screen, NORMAL / SPLIT / FLOAT
-  switch the key mode for the current orientation, and 123 turns the number row on or
-  off. Floating mode shows a movable keyboard panel. Drag its top "DRAG TO MOVE" bar
+  switch the key mode for the current orientation, 1H cycles one-handed typing (off,
+  left thumb, 1H L, right thumb, 1H R) and 123 turns the number row on or off. Floating mode shows a movable keyboard panel. Drag its top "DRAG TO MOVE" bar
   anywhere on the screen. The panel width is 80% of the screen, kept between 240 and
   480 dp. The position is saved per orientation. Switching back to normal restores
   the wrapped docked window and keyboard height.
@@ -43,7 +43,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   (for example hold Q for ~ and `, hold L for ? and !). Keys with accents list accents
   first, then symbols. Shift gives uppercase accents (Á, Ñ, ...). The period key holds
   comma and other common symbols: `, ; : ! ? - ( ) / @ # .com`. Number keys hold
-  fractions: hold 1 for ½ ⅓ ¼ ⅛, 2 for ⅔ ⅖ ¾ ⅜, 8 for ⅛ ⅜ ⅝ ⅞ and so on.
+  fractions and exponents: hold 1 for ½ ⅓ ¼ ⅛ ¹, 2 for ⅔ ⅖ ¾ ⅜ ², 8 for ⅛ ⅜ ⅝ ⅞ ⁸
+  and so on (0 holds ⅒ ° ′ ⁰).
 - Ctrl key: the letters row has CTRL in place of comma. Tap CTRL, then a key to run a
   keyboard combination. Ctrl+A selects all, Ctrl+C copies, Ctrl+X cuts, Ctrl+V pastes,
   Ctrl+Z undoes, Ctrl+Y redoes and Ctrl+Delete deletes the last word. Ctrl+V is blocked
@@ -205,9 +206,9 @@ and `space` to `sounds/<name>.wav|ogg`.
 ## Requirements and versions
 
 - App version 1.1.0 (versionCode 3)
-- Debug build: `applicationId com.mechboard.debug`, label "MechBoard Debug v1.1.0".
-  It installs beside the main app (`com.mechboard`). Output:
-  `app/build/outputs/apk/debug/app-debug.apk`.
+- Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
+  application id and debug signing key as earlier debug builds, so it installs as an
+  update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - JDK 17 or newer (built with Temurin 21)
 - Android SDK Platform 37 (`platforms;android-37.0`) and Build-Tools 36.0.0
 - Set `ANDROID_HOME`, or create `local.properties` with `sdk.dir=/path/to/android-sdk`
