@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
+import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.input.EditorBridge
@@ -24,6 +25,7 @@ import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.PackRepository
 import com.mechboard.render.BuiltinThemes
 import com.mechboard.render.MechKeyboardView
+import com.mechboard.render.SuggestionBar
 import com.mechboard.settings.SettingsStore
 
 /**
@@ -34,6 +36,7 @@ import com.mechboard.settings.SettingsStore
 class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     private var keyboardView: MechKeyboardView? = null
+    private var suggestionBar: SuggestionBar? = null
     private var feedback: FeedbackEngine? = null
     private lateinit var settingsStore: SettingsStore
     private lateinit var packRepository: PackRepository
@@ -70,10 +73,26 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             view.setSystemInsets(bars.left, bars.right, bars.bottom)
             insets
         }
+        val bar = SuggestionBar(this)
+        bar.listener = object : SuggestionBar.Listener {
+            override fun onSuggestionSelected(text: String) {
+                if (!::controller.isInitialized) return
+                if (controller.commitSuggestion(text)) {
+                    feedback?.triggerPress("alpha")
+                    syncView(forceLayer = false)
+                }
+            }
+        }
+        suggestionBar = bar
         keyboardView = view
         applyViewSettings(view, forceLayer = true)
         view.post { view.requestApplyInsets() }
-        return view
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        return container
     }
 
     /** Never use the fullscreen extract view: the retro keyboard stays visible in landscape. */
@@ -152,10 +171,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private fun applyViewSettings(view: MechKeyboardView, forceLayer: Boolean) {
         val shared = settingsStore.keyboardSettings()
         feedback?.applySettings(shared)
+        controller.suggestionsEnabled = shared.suggestionsEnabled
         activePack = packRepository.loadActive(settingsStore.activePackId())
         val pack = activePack?.pack
         view.setLayoutConfig(pack?.layout ?: BuiltinLayouts.defaultConfig)
-        view.setThemePalette(pack?.theme ?: BuiltinThemes.byId(shared.themeId))
+        val palette = pack?.theme ?: BuiltinThemes.byId(shared.themeId)
+        view.setThemePalette(palette)
+        suggestionBar?.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
         feedback?.setPackSounds(activePack?.soundDir, pack?.sounds ?: emptyMap())
         val orientation = settingsStore.orientationSettings()
         view.setRowHeightDp(orientation.rowHeightDp)
@@ -180,6 +202,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         }
         view.setShiftState(controller.shift.state)
         view.setEnterLabel(controller.enterLabel)
+        suggestionBar?.setSuggestions(controller.currentSuggestions())
     }
 
     private fun systemBarInsets(insets: WindowInsets): GraphicsInsets {
@@ -198,6 +221,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onDestroy() {
         stopBackspaceRepeat()
         keyboardView = null
+        suggestionBar = null
         feedback?.release()
         feedback = null
         super.onDestroy()

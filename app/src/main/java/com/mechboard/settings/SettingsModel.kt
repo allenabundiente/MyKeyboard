@@ -22,7 +22,9 @@ data class KeyboardSettings(
     val soundVolume: Float = SettingsLimits.DEFAULT_SOUND_VOLUME,
     val hapticMs: Long = SettingsLimits.DEFAULT_HAPTIC_MS,
     val soundEnabled: Boolean = true,
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    /** Optional offline suggestions and basic autocorrect. Local only, off by default. */
+    val suggestionsEnabled: Boolean = false
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -132,6 +134,7 @@ object SettingsBackup {
         root["hapticMs"] = shared.hapticMs
         root["soundEnabled"] = shared.soundEnabled
         root["hapticsEnabled"] = shared.hapticsEnabled
+        root["suggestionsEnabled"] = shared.suggestionsEnabled
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
         root["landscape"] = orientationMap(landscape)
@@ -161,9 +164,10 @@ object SettingsBackup {
         val hapticMs = SettingsLimits.hapticMs((obj["hapticMs"] as? Double)?.toLong() ?: SettingsLimits.DEFAULT_HAPTIC_MS)
         val soundEnabled = obj["soundEnabled"] as? Boolean ?: true
         val hapticsEnabled = obj["hapticsEnabled"] as? Boolean ?: true
+        val suggestionsEnabled = obj["suggestionsEnabled"] as? Boolean ?: false
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
-        val shared = KeyboardSettings(themeId, volume, hapticMs, soundEnabled, hapticsEnabled)
+        val shared = KeyboardSettings(themeId, volume, hapticMs, soundEnabled, hapticsEnabled, suggestionsEnabled)
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(
                 mode = SettingsLimits.defaultMode(ScreenOrientation.PORTRAIT, smallestWidthDp),

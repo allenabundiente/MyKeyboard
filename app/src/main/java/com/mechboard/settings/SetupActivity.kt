@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
@@ -32,6 +33,7 @@ import com.mechboard.pack.PackRepository
 import com.mechboard.pack.PackZip
 import com.mechboard.render.BuiltinThemes
 import com.mechboard.render.MechKeyboardView
+import com.mechboard.render.SuggestionBar
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import kotlin.math.roundToInt
@@ -47,6 +49,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var statusText: TextView
     private lateinit var testField: EditText
     private lateinit var previewView: MechKeyboardView
+    private lateinit var suggestionBar: SuggestionBar
     private lateinit var controller: InputController
     private lateinit var store: SettingsStore
     private lateinit var packRepository: PackRepository
@@ -60,6 +63,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var soundSeek: SeekBar
     private lateinit var hapticLabel: TextView
     private lateinit var hapticSeek: SeekBar
+    private lateinit var suggestionsSwitch: CheckBox
     private lateinit var heightLabel: TextView
     private lateinit var heightSeek: SeekBar
     private lateinit var splitSwitch: CheckBox
@@ -87,8 +91,28 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         feedback = FeedbackEngine(this)
         previewView = MechKeyboardView(this)
         previewView.listener = this
+        suggestionBar = SuggestionBar(this)
+        suggestionBar.listener = object : SuggestionBar.Listener {
+            override fun onSuggestionSelected(text: String) {
+                if (controller.commitSuggestion(text)) {
+                    feedback?.triggerPress("alpha")
+                    syncPreview(force = false)
+                }
+            }
+        }
+        val previewStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(
+                suggestionBar,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            addView(
+                previewView,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+        }
         previewContainer.addView(
-            previewView,
+            previewStack,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
 
@@ -120,6 +144,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         soundSeek = findViewById(R.id.soundSeek)
         hapticLabel = findViewById(R.id.hapticLabel)
         hapticSeek = findViewById(R.id.hapticSeek)
+        suggestionsSwitch = findViewById(R.id.suggestionsSwitch)
         heightLabel = findViewById(R.id.heightLabel)
         heightSeek = findViewById(R.id.heightSeek)
         splitSwitch = findViewById(R.id.splitSwitch)
@@ -210,6 +235,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             }
             applyOrientationToPreview()
             refreshOrientationLabels()
+        }
+
+        suggestionsSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveSuggestionsEnabled(checked)
+            controller.suggestionsEnabled = checked
+            syncPreview(force = false)
         }
     }
 
@@ -410,6 +442,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         themeSpinner.setSelection(themeIndex)
         soundSeek.progress = (shared.soundVolume * 100f).roundToInt().coerceIn(0, 100)
         hapticSeek.progress = SettingsLimits.hapticPercentFromMs(shared.hapticMs)
+        suggestionsSwitch.isChecked = shared.suggestionsEnabled
+        controller.suggestionsEnabled = shared.suggestionsEnabled
         heightSeek.progress = (layout.rowHeightDp - SettingsLimits.MIN_ROW_HEIGHT_DP).roundToInt()
             .coerceIn(0, heightSeek.max)
         splitSwitch.isChecked = layout.mode == LayoutConfig.MODE_SPLIT
@@ -425,6 +459,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
         refreshSharedLabels()
         refreshOrientationLabels()
+        syncPreview(force = false)
     }
 
     private fun refreshSharedLabels() {
@@ -451,7 +486,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private fun applySharedToPreview() {
         val shared = store.keyboardSettings()
         feedback?.applySettings(shared)
-        previewView.setThemePalette(activePack?.pack?.theme ?: BuiltinThemes.byId(shared.themeId))
+        val palette = activePack?.pack?.theme ?: BuiltinThemes.byId(shared.themeId)
+        previewView.setThemePalette(palette)
+        suggestionBar.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
     }
 
     /** Height, split mode and split gap are read for the current orientation. */
@@ -524,6 +561,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         previewView.setShiftState(controller.shift.state)
         previewView.setEnterLabel(controller.enterLabel)
+        suggestionBar.setSuggestions(controller.currentSuggestions())
     }
 
     private fun refreshStatus() {

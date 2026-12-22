@@ -237,12 +237,15 @@ class ShiftController(private val doubleTapWindowMs: Long = 300L) {
     }
 }
 
-/** Text input logic without Android dependencies. Suggestions can be added around it later. */
+/** Text input logic without Android dependencies. Suggestions and autocorrect are optional. */
 class InputController(
     private val editor: EditorBridge,
     doubleTapWindowMs: Long = DEFAULT_DOUBLE_TAP_MS
 ) {
     val shift = ShiftController(doubleTapWindowMs)
+
+    /** Optional and off by default. Uses only the built-in local dictionary. */
+    var suggestionsEnabled: Boolean = false
 
     var layer: Layer = Layer.LETTERS
         private set
@@ -260,6 +263,35 @@ class InputController(
 
     val enterLabel: String get() = enterLabelFor(imeOptions)
     val enterDecision: EnterDecision get() = enterDecisionFor(inputType, imeOptions)
+
+    /**
+     * Offline suggestions for the word before the cursor, in up to three entries.
+     * Reads the editor through [EditorBridge] on demand and never stores typed text.
+     */
+    fun currentSuggestions(): List<String> {
+        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return emptyList()
+        val word = wordBeforeCursor()
+        if (word.isEmpty()) return emptyList()
+        return LocalDictionary.suggestionsFor(word, SUGGESTION_LIMIT)
+    }
+
+    /**
+     * Replaces the word before the cursor with [suggestion] and adds a space.
+     * Returns false in password and non-text fields, or when there is no word.
+     */
+    fun commitSuggestion(suggestion: String): Boolean {
+        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return false
+        if (suggestion.isEmpty()) return false
+        val word = wordBeforeCursor()
+        if (word.isEmpty()) return false
+        val cased = LocalDictionary.matchCase(word, suggestion)
+        editor.deleteBackwardCodePoints(word.codePointCount(0, word.length))
+        editor.commitText(cased + " ")
+        shift.onCharacterTyped()
+        trackAutoCap(" ", isSpace = true)
+        clearLastCharacter()
+        return true
+    }
 
     /**
      * Call on start of input and on start of input view.
@@ -293,10 +325,13 @@ class InputController(
             KeyAction.ENTER -> {
                 when (val decision = enterDecisionFor(inputType, imeOptions)) {
                     EnterDecision.Newline -> {
-                        editor.commitText("\n")
+                        if (!autocorrectAndCommit("\n")) editor.commitText("\n")
                         onLineBreak()
                     }
-                    is EnterDecision.Action -> editor.performEditorAction(decision.action)
+                    is EnterDecision.Action -> {
+                        autocorrectAndCommit("")
+                        editor.performEditorAction(decision.action)
+                    }
                 }
                 clearLastCharacter()
             }
@@ -328,7 +363,10 @@ class InputController(
             KeyAction.CHARACTER, KeyAction.SPACE -> {
                 val text = resolveText(key, shift.isActive, layer)
                 if (text.isEmpty()) return
-                editor.commitText(text)
+                val boundary = key.action == KeyAction.SPACE || isWordBoundary(text)
+                if (!(boundary && autocorrectAndCommit(text))) {
+                    editor.commitText(text)
+                }
                 shift.onCharacterTyped()
                 trackAutoCap(text, key.action == KeyAction.SPACE)
                 if (key.action == KeyAction.CHARACTER) {
@@ -375,6 +413,49 @@ class InputController(
         lastCharKeyId = null
         lastCharText = null
     }
+
+    /** Reads the word before the cursor through [EditorBridge]. Nothing is kept after the call. */
+    private fun wordBeforeCursor(): String {
+        val before = editor.textBeforeCursor(WORD_CONTEXT_CHARS)?.toString() ?: return ""
+        return trailingWord(before)
+    }
+
+    /**
+     * Basic autocorrect: if the word before the cursor has a safe offline fix,
+     * replace it and add [delimiter] (for example a space, punctuation or newline).
+     * Returns true when a replacement was committed.
+     */
+    private fun autocorrectAndCommit(delimiter: String): Boolean {
+        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return false
+        val word = wordBeforeCursor()
+        if (word.isEmpty()) return false
+        val fix = LocalDictionary.bestCorrection(word) ?: return false
+        val cased = LocalDictionary.matchCase(word, fix)
+        editor.deleteBackwardCodePoints(word.codePointCount(0, word.length))
+        editor.commitText(cased + delimiter)
+        clearLastCharacter()
+        return true
+    }
+
+    /** Last run of letters and apostrophes at the end of [text]. */
+    private fun trailingWord(text: String): String {
+        var i = text.length
+        var hasLetter = false
+        while (i > 0) {
+            val ch = text[i - 1]
+            if (ch.isLetter() || ch == '\'' || ch == '\u2019') {
+                if (ch.isLetter()) hasLetter = true
+                i--
+            } else {
+                break
+            }
+        }
+        if (!hasLetter) return ""
+        return text.substring(i).trimStart('\'', '\u2019')
+    }
+
+    private fun isWordBoundary(text: String): Boolean =
+        text.length == 1 && text[0] in ".,!?;:"
 
     private fun uppercaseAlternate(alt: String): String {
         if (alt == "ß") return "ẞ"
@@ -434,6 +515,8 @@ class InputController(
         const val BACKSPACE_REPEAT_DELAY_MS = 350L
         const val BACKSPACE_REPEAT_INTERVAL_MS = 55L
         const val BACKSPACE_CONTEXT_CHARS = 64
+        const val WORD_CONTEXT_CHARS = 64
+        const val SUGGESTION_LIMIT = 3
     }
 }
 

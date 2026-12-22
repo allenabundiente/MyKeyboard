@@ -30,7 +30,8 @@ class SettingsStore(context: Context) {
         soundVolume = SettingsLimits.soundVolume(readFloat(KEY_SOUND_VOLUME, SettingsLimits.DEFAULT_SOUND_VOLUME)),
         hapticMs = SettingsLimits.hapticMs(readInt(KEY_HAPTIC_MS, SettingsLimits.DEFAULT_HAPTIC_MS.toInt()).toLong()),
         soundEnabled = readBool(KEY_SOUND_ENABLED, true),
-        hapticsEnabled = readBool(KEY_HAPTICS_ENABLED, true)
+        hapticsEnabled = readBool(KEY_HAPTICS_ENABLED, true),
+        suggestionsEnabled = readBool(KEY_SUGGESTIONS_ENABLED, false)
     )
 
     fun orientationSettings(orientation: ScreenOrientation = currentOrientation()): OrientationSettings {
@@ -77,6 +78,7 @@ class SettingsStore(context: Context) {
             .putInt(KEY_HAPTIC_MS, shared.hapticMs.toInt())
             .putBoolean(KEY_SOUND_ENABLED, shared.soundEnabled)
             .putBoolean(KEY_HAPTICS_ENABLED, shared.hapticsEnabled)
+            .putBoolean(KEY_SUGGESTIONS_ENABLED, shared.suggestionsEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -94,6 +96,11 @@ class SettingsStore(context: Context) {
 
     fun saveHapticMs(ms: Long) {
         prefs.edit().putInt(KEY_HAPTIC_MS, SettingsLimits.hapticMs(ms).toInt()).apply()
+    }
+
+    /** Optional offline suggestions and autocorrect. Flipping this never stores typed text. */
+    fun saveSuggestionsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SUGGESTIONS_ENABLED, enabled).apply()
     }
 
     /** Id of the active imported pack, or null for the built-in default. */
@@ -149,6 +156,7 @@ class SettingsStore(context: Context) {
         const val KEY_HAPTIC_MS = "haptic_ms"
         const val KEY_SOUND_ENABLED = "sound_enabled"
         const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+        const val KEY_SUGGESTIONS_ENABLED = "suggestions_enabled"
         const val KEY_ACTIVE_PACK = "active_pack"
     }
 }

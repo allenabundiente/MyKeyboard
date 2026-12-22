@@ -52,13 +52,19 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - URL helper: long-press `.` for `.com` (also `!`, `?`, `…`, `¡`).
 - Settings backup: export and import settings as a plain JSON file through the system
   file picker. The file holds settings only, never typed text.
+- Offline suggestions and autocorrect (optional, off by default): a setting turns on a
+  small local suggestion strip above the keys and basic typo fixes on space, punctuation
+  and enter. It uses a built-in English word list and never uses the network. The text
+  field is read only through `EditorBridge` to find the word before the cursor; typed
+  text is never stored or sent. Password, email, URL, number and phone fields skip it.
 - Accessibility basics: the keyboard view has a content description for screen readers.
   Full key-by-key screen reader navigation is not built yet.
 - Rendering: one Canvas; `onDraw` allocates nothing. `onMeasure` sets height from the
   row count and key height, not a fixed dp value.
 
-Out of scope for now: autocorrect, suggestions, glide typing and voice input.
-Input logic sits behind `EditorBridge`, so suggestions can be added later.
+Out of scope for now: glide typing and voice input.
+Input logic sits behind `EditorBridge`, including the optional offline suggestions and
+basic autocorrect.
 
 ## Pack format
 
@@ -149,7 +155,9 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 - No typed text is logged, sent, or stored. `android:allowBackup="false"`.
 - Backspace reads up to 64 characters before the cursor to find the emoji boundary.
   Cursor caps mode is read on field start. The PASTE key reads the clipboard once when
-  pressed (not in password fields). Nothing is saved.
+  pressed (not in password fields). When the optional suggestions setting is on, up to
+  64 characters before the cursor are read locally to find the current word. Nothing is
+  saved or sent.
 - Settings and imported packs live in device-protected storage so they work on the lock
   screen. They hold settings and pack data only, never typed text.
 
@@ -158,8 +166,8 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 ```
 app/src/main/java/com/mechboard/
   layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt    pure Kotlin, JVM-testable
-  input/    InputLogic.kt                                       controller, shift, enter, layers, emoji, paste
-  render/   ThemePalette.kt, MechKeyboardView.kt                Canvas view, spring travel, popup
+  input/    InputLogic.kt, Suggestions.kt                       controller, shift, enter, layers, emoji, paste, local dictionary
+  render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt  Canvas view, spring travel, popup, suggestion strip
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
   settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt, EditTextBridge.kt
@@ -167,7 +175,7 @@ app/src/main/java/com/mechboard/
 tools/generate_sounds.py                                        CC0 placeholder sound generator
 app/src/test/java/com/mechboard/
   layout/LayoutEngineTest.kt, BuiltinLayoutsTest.kt
-  input/InputControllerTest.kt
+  input/InputControllerTest.kt, SuggestionsTest.kt
   settings/SettingsModelTest.kt
   pack/PackParserTest.kt, PackZipTest.kt
 ```

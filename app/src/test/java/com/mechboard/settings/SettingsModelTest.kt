@@ -104,7 +104,8 @@ class SettingsModelTest {
             soundVolume = 0.4f,
             hapticMs = 15L,
             soundEnabled = false,
-            hapticsEnabled = true
+            hapticsEnabled = true,
+            suggestionsEnabled = true
         )
         val portrait = OrientationSettings("whole", 60f, 80f, "left")
         val landscape = OrientationSettings("split", 72f, 120f, "right")
@@ -121,6 +122,9 @@ class SettingsModelTest {
         assertEquals(1f, clamped.shared.soundVolume)
         org.junit.Assert.assertNull(clamped.activePackId)
 
+        // An older backup without the suggestions field turns suggestions off.
+        val old = SettingsBackup.decode("""{"version":1}""", 800)!!
+        org.junit.Assert.assertFalse(old.shared.suggestionsEnabled)
         // Bad input returns null or safe defaults.
         org.junit.Assert.assertNull(SettingsBackup.decode("nope", 800))
         org.junit.Assert.assertNull(SettingsBackup.decode("{\"version\":2}", 800))

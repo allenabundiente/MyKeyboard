@@ -262,6 +262,14 @@
             android:layout_height="wrap_content"
             android:max="100" />
 
+        <CheckBox
+            android:id="@+id/suggestionsSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="Offline suggestions and autocorrect (local only)" />
+
         <TextView
             android:id="@+id/heightLabel"
             android:layout_width="match_parent"
