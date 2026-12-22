@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
@@ -33,6 +34,7 @@ import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.PackRepository
 import com.mechboard.pack.PackZip
 import com.mechboard.render.BuiltinThemes
+import com.mechboard.render.FloatingKeyboardPolicy
 import com.mechboard.render.KeyboardToolbar
 import com.mechboard.render.MechKeyboardView
 import com.mechboard.render.SuggestionBar
@@ -52,6 +54,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var testField: EditText
     private lateinit var previewView: MechKeyboardView
     private lateinit var previewToolbar: KeyboardToolbar
+    private lateinit var previewContainer: FrameLayout
+    private lateinit var previewStack: LinearLayout
     private lateinit var suggestionBar: SuggestionBar
     private lateinit var controller: InputController
     private lateinit var store: SettingsStore
@@ -87,7 +91,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         statusText = findViewById(R.id.statusText)
         testField = findViewById(R.id.testField)
         testField.showSoftInputOnFocus = false
-        val previewContainer = findViewById<FrameLayout>(R.id.previewContainer)
+        previewContainer = findViewById(R.id.previewContainer)
 
         store = SettingsStore(this)
         packRepository = PackRepository(this)
@@ -125,7 +129,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 }
             }
         }
-        val previewStack = LinearLayout(this).apply {
+        previewStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(
                 previewToolbar,
@@ -144,6 +148,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             previewStack,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         )
+        previewContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (store.orientationSettings().mode == LayoutConfig.MODE_FLOATING) updatePreviewPanelWidth()
+        }
 
         bindSettingsControls()
         bindPackControls()
@@ -547,14 +554,34 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         previewToolbar.setNumberRow(shared.numberRowEnabled)
     }
 
-    /** Height, split mode and split gap are read for the current orientation. */
+    /** Height, mode and split gap are read for the current orientation. */
     private fun applyOrientationToPreview() {
         val layout = store.orientationSettings()
+        val floating = layout.mode == LayoutConfig.MODE_FLOATING
         previewView.setRowHeightDp(layout.rowHeightDp)
         previewView.setSplitGapDp(layout.splitGapDp)
         previewView.setKeyboardMode(layout.mode)
-        previewView.setOneHanded(layout.oneHanded)
+        previewView.setOneHanded(if (floating) SettingsLimits.ONE_HANDED_OFF else layout.oneHanded)
         previewToolbar.setMode(layout.mode)
+        updatePreviewPanelWidth()
+    }
+
+    /** The live preview shows the floating panel width, centered. The real keyboard moves by drag. */
+    private fun updatePreviewPanelWidth() {
+        val floating = store.orientationSettings().mode == LayoutConfig.MODE_FLOATING
+        val params = previewStack.layoutParams as? FrameLayout.LayoutParams ?: return
+        val available = (previewContainer.width - previewContainer.paddingLeft - previewContainer.paddingRight).coerceAtLeast(0)
+        val width = if (floating && available > 0) {
+            FloatingKeyboardPolicy.panelWidthPx(available, resources.displayMetrics.density)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val gravity = if (floating) Gravity.CENTER_HORIZONTAL else Gravity.TOP or Gravity.START
+        if (width > 0 && (params.width != width || params.gravity != gravity)) {
+            params.width = width
+            params.gravity = gravity
+            previewStack.layoutParams = params
+        }
     }
 
     private fun applyActivePackToPreview() {

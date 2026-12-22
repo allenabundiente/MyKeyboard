@@ -102,6 +102,18 @@ class SettingsModelTest {
     }
 
     @Test
+    fun floatingPositionFractionsAreClamped() {
+        assertEquals(0.5f, SettingsLimits.floatingFraction(Float.NaN, SettingsLimits.DEFAULT_FLOATING_X))
+        assertEquals(1f, SettingsLimits.floatingFraction(Float.NaN, SettingsLimits.DEFAULT_FLOATING_Y))
+        assertEquals(0f, SettingsLimits.floatingFraction(-1f, SettingsLimits.DEFAULT_FLOATING_X))
+        assertEquals(1f, SettingsLimits.floatingFraction(7f, SettingsLimits.DEFAULT_FLOATING_X))
+        val raw = OrientationSettings("floating", 52f, 64f, "off", -1f, 9f)
+        val clean = SettingsLimits.normalizeOrientationSettings(raw, ScreenOrientation.PORTRAIT, 400)
+        assertEquals(0f, clean.floatingX)
+        assertEquals(1f, clean.floatingY)
+    }
+
+    @Test
     fun backupRoundTripAndClamping() {
         val shared = KeyboardSettings(
             themeId = "amber",
@@ -112,8 +124,8 @@ class SettingsModelTest {
             suggestionsEnabled = true,
             numberRowEnabled = true
         )
-        val portrait = OrientationSettings("whole", 60f, 80f, "left")
-        val landscape = OrientationSettings("split", 72f, 120f, "right")
+        val portrait = OrientationSettings("whole", 60f, 80f, "left", 0.25f, 0.75f)
+        val landscape = OrientationSettings("split", 72f, 120f, "right", 0.4f, 1f)
         val text = SettingsBackup.encode(shared, portrait, landscape, "my_pack")
         val backup = SettingsBackup.decode(text, 800)!!
         assertEquals(shared, backup.shared)
@@ -131,18 +143,22 @@ class SettingsModelTest {
         val old = SettingsBackup.decode("""{"version":1}""", 800)!!
         org.junit.Assert.assertFalse(old.shared.suggestionsEnabled)
         org.junit.Assert.assertFalse(old.shared.numberRowEnabled)
+        assertEquals(SettingsLimits.DEFAULT_FLOATING_X, old.portrait.floatingX)
+        assertEquals(SettingsLimits.DEFAULT_FLOATING_Y, old.portrait.floatingY)
         // Bad input returns null or safe defaults.
         org.junit.Assert.assertNull(SettingsBackup.decode("nope", 800))
         org.junit.Assert.assertNull(SettingsBackup.decode("{\"version\":2}", 800))
         org.junit.Assert.assertNull(SettingsBackup.decode("[]", 800))
         val badOrient = SettingsBackup.decode(
-            """{"version":1,"portrait":{"mode":"bogus","oneHanded":"sideways","rowHeightDp":999,"splitGapDp":-5}}""",
+            """{"version":1,"portrait":{"mode":"bogus","oneHanded":"sideways","rowHeightDp":999,"splitGapDp":-5,"floatingX":4.0,"floatingY":-2.0}}""",
             800
         )!!
         assertEquals(LayoutConfig.MODE_WHOLE, badOrient.portrait.mode)
         assertEquals("off", badOrient.portrait.oneHanded)
         assertEquals(80f, badOrient.portrait.rowHeightDp)
         assertEquals(0f, badOrient.portrait.splitGapDp)
+        assertEquals(1f, badOrient.portrait.floatingX)
+        assertEquals(0f, badOrient.portrait.floatingY)
         assertEquals(LayoutConfig.MODE_SPLIT, badOrient.landscape.mode)
         assertEquals(48f, badOrient.landscape.rowHeightDp)
         assertEquals("off", badOrient.landscape.oneHanded)

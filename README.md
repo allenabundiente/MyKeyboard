@@ -11,7 +11,13 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   Auto-cap follows field flags and the cursor caps mode.
 - Top bar above the keyboard: SET opens the settings screen, NORMAL / SPLIT / FLOAT
   switch the key mode for the current orientation, and 123 turns the number row on or
-  off. Floating mode shows a compact centered keyboard panel.
+  off. Floating mode shows a movable keyboard panel. Drag its top "DRAG TO MOVE" bar
+  anywhere on the screen. The panel width is 80% of the screen, kept between 240 and
+  480 dp. The position is saved per orientation.
+- Floating mode uses a full-height transparent IME window inside the normal IME bounds.
+  No overlay permission is needed. The app keeps its full height; touches inside the
+  panel go to keys, and touches outside the panel go to the app behind it. The panel can
+  overlap app content, so drag it away from a field if needed.
 - Enter follows the field action (Go, Search, Send, Next, Done, Prev) and shows the
   action on the key. It inserts a newline only when no action applies.
 - Backspace deletes the selection first, then one whole character. It never splits an
@@ -43,8 +49,9 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   the current built-in sounds with synthetic samples.
 - Settings screen: enable/select buttons, test field, live preview with the top bar,
   theme (Cassette Terminal, Amber Phosphor, Pocket LCD), sound volume, haptic strength,
-  key height, key mode (normal, split, floating) and split gap. Height, mode and gap
-  save separately per orientation in `SharedPreferences`. No typed text is saved.
+  key height, key mode (normal, split, floating) and split gap. Height, mode, gap and
+  floating position save separately per orientation in `SharedPreferences`. No typed
+  text is saved.
 - Packs: import a `.zip` in the setup screen under PACKS. Packs are data only and never
   run code. Active pack can be changed in the PACKS spinner or set to Built-in default.
   A broken pack falls back to the built-in default.
@@ -222,7 +229,7 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 app/src/main/java/com/mechboard/
   layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt    pure Kotlin, JVM-testable
   input/    InputLogic.kt, Suggestions.kt                       controller, shift, enter, layers, emoji, paste, local dictionary
-  render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt  Canvas view, popup, suggestion strip, top bar
+  render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt, FloatingDragBar.kt, FloatingKeyboardPolicy.kt  Canvas view, popup, suggestion strip, top bar, floating drag handle and geometry
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
   settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt, EditTextBridge.kt
@@ -231,6 +238,7 @@ tools/generate_sounds.py                                        CC0 placeholder 
 app/src/test/java/com/mechboard/
   layout/LayoutEngineTest.kt, BuiltinLayoutsTest.kt
   input/InputControllerTest.kt, SuggestionsTest.kt
+  render/FloatingKeyboardPolicyTest.kt
   settings/SettingsModelTest.kt
   pack/PackParserTest.kt, PackZipTest.kt
 ```

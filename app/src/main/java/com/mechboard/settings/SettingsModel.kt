@@ -13,7 +13,10 @@ data class OrientationSettings(
     val mode: String,
     val rowHeightDp: Float,
     val splitGapDp: Float,
-    val oneHanded: String = SettingsLimits.ONE_HANDED_OFF
+    val oneHanded: String = SettingsLimits.ONE_HANDED_OFF,
+    /** Floating panel position as a fraction (0..1) of the free space. */
+    val floatingX: Float = SettingsLimits.DEFAULT_FLOATING_X,
+    val floatingY: Float = SettingsLimits.DEFAULT_FLOATING_Y
 )
 
 /** Sound, haptic and theme settings shared by both orientations. */
@@ -47,6 +50,14 @@ object SettingsLimits {
     const val ONE_HANDED_LEFT = "left"
     const val ONE_HANDED_RIGHT = "right"
     val ONE_HANDED_MODES = setOf(ONE_HANDED_OFF, ONE_HANDED_LEFT, ONE_HANDED_RIGHT)
+    const val DEFAULT_FLOATING_X = 0.5f
+    const val DEFAULT_FLOATING_Y = 1f
+
+    /** Floating panel position fraction, clamped to 0..1. */
+    fun floatingFraction(raw: Float, default: Float): Float {
+        if (raw.isNaN()) return default
+        return raw.coerceIn(0f, 1f)
+    }
 
     /** Only off, left and right are accepted; anything else turns one-handed mode off. */
     fun normalizeOneHanded(raw: String?): String =
@@ -107,7 +118,9 @@ object SettingsLimits {
         mode = normalizeMode(settings.mode, orientation, smallestWidthDp),
         rowHeightDp = rowHeightDp(settings.rowHeightDp, orientation),
         splitGapDp = splitGapDp(settings.splitGapDp),
-        oneHanded = normalizeOneHanded(settings.oneHanded)
+        oneHanded = normalizeOneHanded(settings.oneHanded),
+        floatingX = floatingFraction(settings.floatingX, DEFAULT_FLOATING_X),
+        floatingY = floatingFraction(settings.floatingY, DEFAULT_FLOATING_Y)
     )
 }
 
@@ -148,7 +161,9 @@ object SettingsBackup {
         "mode" to s.mode,
         "rowHeightDp" to s.rowHeightDp,
         "splitGapDp" to s.splitGapDp,
-        "oneHanded" to s.oneHanded
+        "oneHanded" to s.oneHanded,
+        "floatingX" to s.floatingX,
+        "floatingY" to s.floatingY
     )
 
     /** Returns null for bad input; every value is clamped to the normal limits. */
@@ -193,7 +208,9 @@ object SettingsBackup {
             mode = obj["mode"] as? String ?: "",
             rowHeightDp = (obj["rowHeightDp"] as? Double)?.toFloat() ?: SettingsLimits.defaultRowHeightDp(orientation),
             splitGapDp = (obj["splitGapDp"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_SPLIT_GAP_DP,
-            oneHanded = SettingsLimits.normalizeOneHanded(obj["oneHanded"] as? String)
+            oneHanded = SettingsLimits.normalizeOneHanded(obj["oneHanded"] as? String),
+            floatingX = (obj["floatingX"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_FLOATING_X,
+            floatingY = (obj["floatingY"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_FLOATING_Y
         )
         return SettingsLimits.normalizeOrientationSettings(raw, orientation, smallestWidthDp)
     }

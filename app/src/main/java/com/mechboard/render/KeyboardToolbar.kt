@@ -40,8 +40,9 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        minimumHeight = (30 * density).toInt()
-        setPadding((4 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
+        // Slightly taller bar, with wider and taller button targets for thumbs.
+        minimumHeight = (36 * density).toInt()
+        setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
         settingsButton = makeButton("SET", "Keyboard settings") { listener?.onSettingsClicked() }
         addView(settingsButton)
         addView(spacer())
@@ -77,9 +78,14 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            maxLines = 1
+            includeFontPadding = false
+            // Keep targets at least 48 x 36 dp: easy to hit with a thumb, small bar.
+            minimumWidth = (48 * density).toInt()
+            minimumHeight = (36 * density).toInt()
             isClickable = true
             isFocusable = true
-            setPadding((6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt(), (4 * density).toInt())
+            setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
             setOnClickListener { onClick() }
         }
 

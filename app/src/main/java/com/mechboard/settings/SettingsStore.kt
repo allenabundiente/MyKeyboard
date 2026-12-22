@@ -46,7 +46,9 @@ class SettingsStore(context: Context) {
             mode = readString("${prefix}_mode") ?: defaults.mode,
             rowHeightDp = readFloat("${prefix}_height_dp", defaults.rowHeightDp),
             splitGapDp = readFloat("${prefix}_gap_dp", defaults.splitGapDp),
-            oneHanded = SettingsLimits.normalizeOneHanded(readString("${prefix}_one_handed"))
+            oneHanded = SettingsLimits.normalizeOneHanded(readString("${prefix}_one_handed")),
+            floatingX = readFloat("${prefix}_floating_x", defaults.floatingX),
+            floatingY = readFloat("${prefix}_floating_y", defaults.floatingY)
         )
         return SettingsLimits.normalizeOrientationSettings(stored, orientation, smallestWidthDp)
     }
@@ -59,6 +61,8 @@ class SettingsStore(context: Context) {
             .putFloat("${prefix}_height_dp", clean.rowHeightDp)
             .putFloat("${prefix}_gap_dp", clean.splitGapDp)
             .putString("${prefix}_one_handed", clean.oneHanded)
+            .putFloat("${prefix}_floating_x", clean.floatingX)
+            .putFloat("${prefix}_floating_y", clean.floatingY)
             .apply()
     }
 
