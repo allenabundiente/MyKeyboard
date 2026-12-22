@@ -14,6 +14,7 @@ private class FakeEditor(initial: String = "") : EditorBridge {
     var selection = false
     var deletedSelections = 0
     var lastDeleteCodePoints = 0
+    var pastes = 0
     val actions = mutableListOf<Int>()
 
     override fun commitText(text: String) {
@@ -46,6 +47,10 @@ private class FakeEditor(initial: String = "") : EditorBridge {
 
     override fun performEditorAction(action: Int) {
         actions.add(action)
+    }
+
+    override fun pasteFromClipboard() {
+        pastes++
     }
 }
 
@@ -488,6 +493,49 @@ class InputControllerTest {
         phone.onStartInput(InputTypes.CLASS_PHONE, 0)
         assertEquals(FieldProfile.PHONE, phone.profile)
         assertEquals(Layer.NUMBERS, phone.layer)
+    }
+
+    @Test
+    fun emojiKeyOpensEmojiPanelAndTypesEmoji() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(lettersKey("emoji"), 1)
+        assertEquals(Layer.EMOJI, c.layer)
+        val emojiKey = key(Layer.EMOJI, "emoji_0")
+        assertTrue(emojiKey.code!!.isNotEmpty())
+        c.handleKey(emojiKey, 2)
+        assertEquals(emojiKey.code, editor.text.toString())
+        assertEquals(Layer.EMOJI, c.layer)
+        // Emoji text is not changed by caps lock.
+        c.handleKey(lettersKey("shift"), 3)
+        c.handleKey(lettersKey("shift"), 4)
+        c.handleKey(key(Layer.EMOJI, "emoji_1"), 5)
+        assertEquals(emojiKey.code + key(Layer.EMOJI, "emoji_1").code, editor.text.toString())
+        // ABC key returns to letters.
+        c.handleKey(key(Layer.EMOJI, "layer_abc"), 6)
+        assertEquals(Layer.LETTERS, c.layer)
+    }
+
+    @Test
+    fun pasteKeyWorksInNormalFieldsButNeverInPasswords() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(lettersKey("paste"), 1)
+        assertEquals(1, editor.pastes)
+
+        val pwdEditor = FakeEditor()
+        val pwd = InputController(pwdEditor)
+        pwd.onStartInput(InputTypes.CLASS_TEXT or InputTypes.VARIATION_PASSWORD, 0)
+        pwd.handleKey(lettersKey("paste"), 1)
+        assertEquals(0, pwdEditor.pastes)
+        // Password fields also skip long-press accents.
+        pwd.handleKey(lettersKey("a"), 2)
+        assertEquals("a", pwdEditor.text.toString())
+        assertTrue(pwd.alternatesFor(lettersKey("a")).isEmpty())
+        assertFalse(pwd.commitAlternate(lettersKey("a"), "\u00e1"))
+        assertEquals("a", pwdEditor.text.toString())
     }
 
     @Test

@@ -6,7 +6,13 @@ import java.io.File
 /** Stores imported packs in app-private storage. Packs are data only and never executed. */
 class PackRepository(context: Context) {
     private val appContext = context.applicationContext
-    private val root = File(appContext.filesDir, "packs")
+    // Device-protected storage makes active packs work on the Direct Boot lock screen.
+    private val storageContext = try {
+        appContext.createDeviceProtectedStorageContext()
+    } catch (_: Exception) {
+        appContext
+    }
+    private val root = File(storageContext.filesDir, "packs")
     private val idPattern = Regex("^[a-z0-9_]{1,32}$")
 
     data class ActivePack(val pack: PackInfo, val soundDir: File?)

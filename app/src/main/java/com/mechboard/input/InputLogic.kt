@@ -316,6 +316,15 @@ class InputController(
                 layer = Layer.SYMBOLS2
                 clearLastCharacter()
             }
+            KeyAction.EMOJI -> {
+                layer = Layer.EMOJI
+                clearLastCharacter()
+            }
+            KeyAction.PASTE -> {
+                clearLastCharacter()
+                // Secure password fields never read the clipboard.
+                if (profile != FieldProfile.PASSWORD) editor.pasteFromClipboard()
+            }
             KeyAction.CHARACTER, KeyAction.SPACE -> {
                 val text = resolveText(key, shift.isActive, layer)
                 if (text.isEmpty()) return
@@ -338,6 +347,7 @@ class InputController(
      * Returns an empty list when the last typed character did not come from [key].
      */
     fun alternatesFor(key: KeySpec): List<String> {
+        if (profile == FieldProfile.PASSWORD) return emptyList()
         if (key.action != KeyAction.CHARACTER || key.altCodes.isEmpty()) return emptyList()
         if (lastCharKeyId != key.id) return emptyList()
         val base = lastCharText ?: return emptyList()
@@ -350,6 +360,7 @@ class InputController(
      * Returns false when the last typed character did not come from [key].
      */
     fun commitAlternate(key: KeySpec, alternate: String): Boolean {
+        if (profile == FieldProfile.PASSWORD) return false
         if (lastCharKeyId != key.id) return false
         val base = lastCharText ?: return false
         if (alternate.isEmpty()) return false
@@ -427,5 +438,7 @@ interface EditorBridge {
     fun deleteBackwardCodePoints(codePoints: Int)
     fun textBeforeCursor(maxChars: Int): CharSequence?
     fun performEditorAction(action: Int)
+    /** Reads the clipboard once and commits its text. Never stores it. */
+    fun pasteFromClipboard() {}
 }
 

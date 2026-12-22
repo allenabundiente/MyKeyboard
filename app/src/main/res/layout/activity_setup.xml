@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:fontFamily="monospace"
-            android:text="Retro mechanical keyboard. Phase 4: data-only JSON packs."
+            android:text="Retro mechanical keyboard. Phase 5: emoji, paste and lock screen."
             android:textColor="@color/accent_orange"
             android:textSize="12sp" />
 

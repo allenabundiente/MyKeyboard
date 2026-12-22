@@ -74,6 +74,8 @@ object BuiltinLayouts {
     private val LAYER_SYM1 = layerKey("layer_sym1", "=\\<", KeyAction.LAYER_SYMBOLS1)
     private val LAYER_SYM2 = layerKey("layer_sym2", "MORE", KeyAction.LAYER_SYMBOLS2)
     private val LAYER_123_FROM_SYM2 = layerKey("layer_sym2_to_123", "123", KeyAction.LAYER_NUMBERS)
+    private val EMOJI_KEY = layerKey("emoji", "\u263A", KeyAction.EMOJI, weight = 0.85f)
+    private val PASTE_KEY = layerKey("paste", "PASTE", KeyAction.PASTE, weight = 0.95f)
 
     private fun quick(code: String, alt: List<String> = emptyList()): KeySpec =
         KeySpec(
@@ -97,18 +99,18 @@ object BuiltinLayouts {
         RowSpec(5, letters("qwertyuiop")),
         RowSpec(5, letters("asdfghjkl")),
         RowSpec(4, listOf(SHIFT) + letters("zxcvbnm") + listOf(BKSP)),
-        RowSpec(3, listOf(LAYER_123, COMMA, SPACE_L, SPACE_R, PERIOD, ENTER))
+        RowSpec(5, listOf(LAYER_123, EMOJI_KEY, PASTE_KEY, COMMA, SPACE_L, SPACE_R, PERIOD, ENTER))
     )
 
     // Field layouts: the first three rows are the same as the letters layer.
     private val emailRows: List<RowSpec> = lettersRows.take(3) + RowSpec(
-        3,
-        listOf(LAYER_123, QUICK_AT, QUICK_DOT, SPACE_L, SPACE_R, ENTER)
+        5,
+        listOf(LAYER_123, EMOJI_KEY, PASTE_KEY, QUICK_AT, SPACE_L, SPACE_R, QUICK_DOT, ENTER)
     )
 
     private val urlRows: List<RowSpec> = lettersRows.take(3) + RowSpec(
-        4,
-        listOf(LAYER_123, QUICK_SLASH, QUICK_DOT, QUICK_COLON, QUICK_DASH, QUICK_UNDERSCORE, SPACE_L, SPACE_R, ENTER)
+        5,
+        listOf(LAYER_123, EMOJI_KEY, PASTE_KEY, QUICK_SLASH, QUICK_DOT, QUICK_COLON, SPACE_L, SPACE_R, ENTER)
     )
 
     private val passwordRows: List<RowSpec> = lettersRows.take(3) + RowSpec(
@@ -120,21 +122,43 @@ object BuiltinLayouts {
         RowSpec(5, symbols("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")),
         RowSpec(5, symbols("@", "#", "$", "_", "&", "-", "+", "(", ")", "/")),
         RowSpec(4, listOf(sym("*"), COMMA, EXCLAMATION, QUESTION, sym(":"), sym(";"), sym("'"), sym("\""), BKSP)),
-        RowSpec(3, listOf(LAYER_ABC, LAYER_SYM1, SPACE_L, SPACE_R, PERIOD, ENTER))
+        RowSpec(5, listOf(LAYER_ABC, EMOJI_KEY, PASTE_KEY, LAYER_SYM1, SPACE_L, SPACE_R, PERIOD, ENTER))
     )
 
     private val symbols1Rows: List<RowSpec> = listOf(
         RowSpec(5, symbols("[", "]", "{", "}", "<", ">", "=", "+", "-", "_")),
         RowSpec(5, symbols("*", "/", "\\", "|", "~", "^", "`", "'", "\"", ";")),
         RowSpec(4, symbols(":", "?", "!", "@", "#", "$", "%", "&") + BKSP),
-        RowSpec(3, listOf(LAYER_ABC, LAYER_SYM2, SPACE_L, SPACE_R, PERIOD, ENTER))
+        RowSpec(5, listOf(LAYER_ABC, EMOJI_KEY, PASTE_KEY, LAYER_SYM2, SPACE_L, SPACE_R, PERIOD, ENTER))
     )
 
     private val symbols2Rows: List<RowSpec> = listOf(
         RowSpec(5, symbols("€", "£", "¥", "¢", "©", "®", "™", "°", "±", "×")),
         RowSpec(5, symbols("÷", "µ", "§", "¶", "•", "·", "¿", "¡", "ª", "º")),
         RowSpec(4, symbols("–", "—", "…", "‹", "›", "«", "»", "¤") + BKSP),
-        RowSpec(3, listOf(LAYER_ABC, LAYER_123_FROM_SYM2, SPACE_L, SPACE_R, PERIOD, ENTER))
+        RowSpec(5, listOf(LAYER_ABC, EMOJI_KEY, PASTE_KEY, LAYER_123_FROM_SYM2, SPACE_L, SPACE_R, PERIOD, ENTER))
+    )
+
+    private val emojiPage = listOf(
+        "\uD83D\uDE00", "\uD83D\uDE02", "\uD83E\uDD70", "\uD83D\uDE0D", "\uD83D\uDE0E", "\uD83E\uDD14", "\uD83D\uDE05", "\uD83D\uDE43",
+        "\uD83D\uDE22", "\uD83D\uDE21", "\uD83D\uDC4D", "\uD83D\uDC4E", "\uD83D\uDC4F", "\uD83D\uDE4F", "\uD83D\uDCAA", "\uD83D\uDC4C",
+        "\u2764\uFE0F", "\uD83D\uDD25", "\u2728", "\uD83C\uDF89", "\uD83D\uDE34", "\uD83E\uDD2F", "\uD83D\uDE07", "\uD83E\uDD29"
+    )
+
+    private fun emojiKey(emoji: String, index: Int): KeySpec = KeySpec(
+        id = "emoji_$index",
+        label = emoji,
+        code = emoji,
+        action = KeyAction.CHARACTER,
+        weight = 1f,
+        category = ALPHA
+    )
+
+    private val emojiRows: List<RowSpec> = listOf(
+        RowSpec(4, (0 until 8).map { emojiKey(emojiPage[it], it) }),
+        RowSpec(4, (8 until 16).map { emojiKey(emojiPage[it], it) }),
+        RowSpec(4, (16 until 24).map { emojiKey(emojiPage[it], it) }),
+        RowSpec(3, listOf(LAYER_ABC, BKSP, SPACE_L, SPACE_R, PERIOD, ENTER))
     )
 
     val defaultConfig: LayoutConfig = LayoutConfig(
@@ -147,7 +171,8 @@ object BuiltinLayouts {
             Layer.LETTERS to LayerSpec(lettersRows),
             Layer.NUMBERS to LayerSpec(numbersRows),
             Layer.SYMBOLS1 to LayerSpec(symbols1Rows),
-            Layer.SYMBOLS2 to LayerSpec(symbols2Rows)
+            Layer.SYMBOLS2 to LayerSpec(symbols2Rows),
+            Layer.EMOJI to LayerSpec(emojiRows)
         )
     )
 

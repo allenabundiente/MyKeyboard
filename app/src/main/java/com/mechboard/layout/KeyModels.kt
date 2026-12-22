@@ -1,7 +1,7 @@
 package com.mechboard.layout
 
 /** Keyboard layers. Symbol pages are reachable from the number page. */
-enum class Layer { LETTERS, NUMBERS, SYMBOLS1, SYMBOLS2 }
+enum class Layer { LETTERS, NUMBERS, SYMBOLS1, SYMBOLS2, EMOJI }
 
 /** The kind of text field, used to pick a fitting layout. */
 enum class FieldProfile { TEXT, NUMBER, PHONE, EMAIL, URL, PASSWORD }
@@ -16,7 +16,9 @@ enum class KeyAction {
     LAYER_LETTERS,
     LAYER_NUMBERS,
     LAYER_SYMBOLS1,
-    LAYER_SYMBOLS2
+    LAYER_SYMBOLS2,
+    EMOJI,
+    PASTE
 }
 
 /**

@@ -1,5 +1,6 @@
 package com.mechboard.ime
 
+import android.content.ClipboardManager
 import android.content.res.Configuration
 import android.graphics.Insets as GraphicsInsets
 import android.inputmethodservice.InputMethodService
@@ -221,6 +222,23 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
         override fun performEditorAction(action: Int) {
             currentInputConnection?.performEditorAction(action)
+        }
+
+        override fun pasteFromClipboard() {
+            val cm = getSystemService(ClipboardManager::class.java) ?: return
+            val clip = try {
+                cm.primaryClip
+            } catch (_: Exception) {
+                null
+            } ?: return
+            if (clip.itemCount <= 0) return
+            val text = try {
+                clip.getItemAt(0).coerceToText(this@MechInputMethodService)?.toString()
+            } catch (_: Exception) {
+                null
+            }
+            if (text.isNullOrEmpty()) return
+            currentInputConnection?.commitText(text, 1)
         }
     }
 }

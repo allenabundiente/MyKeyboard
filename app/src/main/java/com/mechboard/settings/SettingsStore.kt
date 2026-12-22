@@ -10,7 +10,14 @@ import com.mechboard.render.BuiltinThemes
  */
 class SettingsStore(context: Context) {
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    // Device-protected storage lets the keyboard read settings before the first unlock
+    // (Direct Boot lock screen). Settings hold no typed text.
+    private val storageContext = try {
+        appContext.createDeviceProtectedStorageContext()
+    } catch (_: Exception) {
+        appContext
+    }
+    private val prefs = storageContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val smallestWidthDp = appContext.resources.configuration.smallestScreenWidthDp
 
     fun currentOrientation(): ScreenOrientation =

@@ -10,8 +10,11 @@ class BuiltinLayoutsTest {
     private val config = BuiltinLayouts.defaultConfig
 
     @Test
-    fun hasAllFourLayersWithFourRowsEach() {
-        assertEquals(setOf(Layer.LETTERS, Layer.NUMBERS, Layer.SYMBOLS1, Layer.SYMBOLS2), config.layers.keys)
+    fun hasAllLayersWithFourRowsEach() {
+        assertEquals(
+            setOf(Layer.LETTERS, Layer.NUMBERS, Layer.SYMBOLS1, Layer.SYMBOLS2, Layer.EMOJI),
+            config.layers.keys
+        )
         for (layer in Layer.values()) {
             val spec = config.layer(layer)
             assertEquals("layer $layer row count", 4, spec.rows.size)
@@ -84,7 +87,7 @@ class BuiltinLayoutsTest {
     fun fieldLayoutsHaveQuickKeysAndStayWellFormed() {
         val expectedQuick = mapOf(
             FieldProfile.EMAIL to listOf("@", "."),
-            FieldProfile.URL to listOf("/", ".", ":", "-", "_"),
+            FieldProfile.URL to listOf("/", ".", ":"),
             FieldProfile.PASSWORD to listOf(".", "_", "-")
         )
         for ((profile, quickCodes) in expectedQuick) {
@@ -123,7 +126,7 @@ class BuiltinLayoutsTest {
 
     @Test
     fun everyLayerHasWayBackToLetters() {
-        for (layer in listOf(Layer.NUMBERS, Layer.SYMBOLS1, Layer.SYMBOLS2)) {
+        for (layer in listOf(Layer.NUMBERS, Layer.SYMBOLS1, Layer.SYMBOLS2, Layer.EMOJI)) {
             val hasBack = config.layer(layer).rows.any { row -> row.keys.any { it.action == KeyAction.LAYER_LETTERS } }
             assertTrue("$layer cannot return to letters", hasBack)
         }

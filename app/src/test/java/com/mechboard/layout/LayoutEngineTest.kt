@@ -93,7 +93,7 @@ class LayoutEngineTest {
             2.75f,
             7f * 2.75f
         )
-        assertEquals(10 + 9 + 9 + 6, res.placed.size)
+        assertEquals(10 + 9 + 9 + 8, res.placed.size)
         for (i in res.placed.indices) {
             val r = res.placed[i].rect
             assertTrue("width must be positive", r.width > 0f)

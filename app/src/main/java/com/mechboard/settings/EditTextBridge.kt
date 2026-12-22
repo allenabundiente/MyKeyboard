@@ -48,4 +48,8 @@ class EditTextBridge(private val edit: EditText) : EditorBridge {
     }
 
     override fun performEditorAction(action: Int) = commitText("\n")
+
+    override fun pasteFromClipboard() {
+        edit.onTextContextMenuItem(android.R.id.paste)
+    }
 }
