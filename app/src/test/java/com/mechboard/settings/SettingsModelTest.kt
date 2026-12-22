@@ -1,0 +1,106 @@
+package com.mechboard.settings
+
+import com.mechboard.layout.LayoutConfig
+import com.mechboard.render.BuiltinThemes
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class SettingsModelTest {
+
+    @Test
+    fun defaultModeIsWholeOnPortraitAndSplitOnTabletLandscape() {
+        assertEquals(LayoutConfig.MODE_WHOLE, SettingsLimits.defaultMode(ScreenOrientation.PORTRAIT, 800))
+        assertEquals(LayoutConfig.MODE_WHOLE, SettingsLimits.defaultMode(ScreenOrientation.PORTRAIT, 600))
+        assertEquals(LayoutConfig.MODE_SPLIT, SettingsLimits.defaultMode(ScreenOrientation.LANDSCAPE, 600))
+        assertEquals(LayoutConfig.MODE_SPLIT, SettingsLimits.defaultMode(ScreenOrientation.LANDSCAPE, 800))
+        // Phone landscape (smallest width below 600 dp) stays whole by default.
+        assertEquals(LayoutConfig.MODE_WHOLE, SettingsLimits.defaultMode(ScreenOrientation.LANDSCAPE, 411))
+    }
+
+    @Test
+    fun modeFallsBackToOrientationDefault() {
+        assertEquals(
+            LayoutConfig.MODE_SPLIT,
+            SettingsLimits.normalizeMode(null, ScreenOrientation.LANDSCAPE, 800)
+        )
+        assertEquals(
+            LayoutConfig.MODE_SPLIT,
+            SettingsLimits.normalizeMode("bogus", ScreenOrientation.LANDSCAPE, 800)
+        )
+        assertEquals(
+            LayoutConfig.MODE_WHOLE,
+            SettingsLimits.normalizeMode("bogus", ScreenOrientation.PORTRAIT, 800)
+        )
+        // Explicit saved choices always win.
+        assertEquals(
+            LayoutConfig.MODE_WHOLE,
+            SettingsLimits.normalizeMode(LayoutConfig.MODE_WHOLE, ScreenOrientation.LANDSCAPE, 800)
+        )
+        assertEquals(
+            LayoutConfig.MODE_SPLIT,
+            SettingsLimits.normalizeMode(LayoutConfig.MODE_SPLIT, ScreenOrientation.PORTRAIT, 400)
+        )
+    }
+
+    @Test
+    fun rowHeightIsClampedAndDefaultsPerOrientation() {
+        assertEquals(52f, SettingsLimits.defaultRowHeightDp(ScreenOrientation.PORTRAIT))
+        assertEquals(48f, SettingsLimits.defaultRowHeightDp(ScreenOrientation.LANDSCAPE))
+        assertEquals(52f, SettingsLimits.rowHeightDp(Float.NaN, ScreenOrientation.PORTRAIT))
+        assertEquals(48f, SettingsLimits.rowHeightDp(Float.NaN, ScreenOrientation.LANDSCAPE))
+        assertEquals(40f, SettingsLimits.rowHeightDp(-5f, ScreenOrientation.PORTRAIT))
+        assertEquals(80f, SettingsLimits.rowHeightDp(500f, ScreenOrientation.PORTRAIT))
+        assertEquals(64f, SettingsLimits.rowHeightDp(64f, ScreenOrientation.LANDSCAPE))
+    }
+
+    @Test
+    fun splitGapIsClamped() {
+        assertEquals(64f, SettingsLimits.splitGapDp(Float.NaN))
+        assertEquals(0f, SettingsLimits.splitGapDp(-20f))
+        assertEquals(160f, SettingsLimits.splitGapDp(999f))
+        assertEquals(90f, SettingsLimits.splitGapDp(90f))
+    }
+
+    @Test
+    fun soundVolumeAndHapticStrengthAreClamped() {
+        assertEquals(0.85f, SettingsLimits.soundVolume(Float.NaN))
+        assertEquals(0f, SettingsLimits.soundVolume(-1f))
+        assertEquals(1f, SettingsLimits.soundVolume(3f))
+        assertEquals(0.4f, SettingsLimits.soundVolume(0.4f))
+
+        assertEquals(9L, SettingsLimits.DEFAULT_HAPTIC_MS)
+        assertEquals(0L, SettingsLimits.hapticMs(-4L))
+        assertEquals(20L, SettingsLimits.hapticMs(99L))
+        assertEquals(9L, SettingsLimits.hapticMsFromPercent(45))
+        assertEquals(45, SettingsLimits.hapticPercentFromMs(9L))
+        assertEquals(0L, SettingsLimits.hapticMsFromPercent(0))
+        assertEquals(20L, SettingsLimits.hapticMsFromPercent(100))
+        assertEquals(100, SettingsLimits.hapticPercentFromMs(20L))
+    }
+
+    @Test
+    fun orientationSettingsAreNormalizedTogether() {
+        val raw = OrientationSettings(mode = "nope", rowHeightDp = 999f, splitGapDp = -10f)
+        val clean = SettingsLimits.normalizeOrientationSettings(raw, ScreenOrientation.LANDSCAPE, 800)
+        assertEquals(OrientationSettings(LayoutConfig.MODE_SPLIT, 80f, 0f), clean)
+    }
+
+    @Test
+    fun orientationAndThemeLookups() {
+        assertEquals(ScreenOrientation.PORTRAIT, SettingsLimits.orientationFor(isLandscape = false))
+        assertEquals(ScreenOrientation.LANDSCAPE, SettingsLimits.orientationFor(isLandscape = true))
+
+        assertEquals(BuiltinThemes.DEFAULT_ID, BuiltinThemes.byId(null).id)
+        assertEquals(BuiltinThemes.DEFAULT_ID, BuiltinThemes.byId("missing").id)
+        assertEquals("amber", BuiltinThemes.byId("amber").id)
+        assertEquals("lcd", BuiltinThemes.byId("lcd").id)
+        assertEquals(3, BuiltinThemes.all.size)
+        // Every theme gives the four key categories and distinct colors for the shift states.
+        for (theme in BuiltinThemes.all) {
+            for (category in listOf("alpha", "modifier", "accent", "space")) {
+                theme.colorsFor("x", category)
+            }
+            assertEquals(true, theme.shiftOneShot.face != theme.shiftCapsLock.face)
+        }
+    }
+}

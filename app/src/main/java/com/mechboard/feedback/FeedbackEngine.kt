@@ -10,6 +10,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import com.mechboard.R
+import com.mechboard.settings.KeyboardSettings
 import kotlin.random.Random
 
 /**
@@ -99,6 +100,14 @@ class FeedbackEngine(context: Context) {
                 // Some devices reject vibration in special modes; ignore.
             }
         }
+    }
+
+    /** Applies volume and haptic settings saved on the setup screen. */
+    fun applySettings(settings: KeyboardSettings) {
+        globalVolume = settings.soundVolume.coerceIn(0f, 1f)
+        hapticMs = settings.hapticMs.coerceIn(0L, 20L)
+        soundEnabled = settings.soundEnabled
+        hapticsEnabled = settings.hapticsEnabled
     }
 
     /** Ringer mode is readable without a permission. Sound is off in silent and vibrate mode. */

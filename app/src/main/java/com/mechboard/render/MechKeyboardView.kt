@@ -59,6 +59,10 @@ class MechKeyboardView(context: Context) : View(context) {
     private var layerSpec: LayerSpec = BuiltinLayouts.layer(com.mechboard.layout.Layer.LETTERS)
     private var result: LayoutResult? = null
     private var splitMode: Boolean = false
+    private var rowHeightDp: Float = KEY_ROW_DP
+    private var insetLeft: Int = 0
+    private var insetRight: Int = 0
+    private var insetBottom: Int = 0
     private var theme: ThemePalette = BuiltinTheme.default
     private var shiftState: ShiftState = ShiftState.OFF
     private var enterLabel: String = "Enter"
@@ -168,6 +172,43 @@ class MechKeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
+    /** Center gap width in split mode. Clamped to the guide limits. */
+    fun setSplitGapDp(dp: Float) {
+        val clamped = Limits.splitGapDp(dp)
+        if (config.splitGapDp == clamped) return
+        config = config.copy(splitGapDp = clamped)
+        recomputeLayout()
+        invalidate()
+    }
+
+    /** Key row height in dp. Changes the measured height and needs a new layout pass. */
+    fun setRowHeightDp(dp: Float) {
+        val clamped = if (dp.isNaN()) KEY_ROW_DP else dp.coerceIn(MIN_ROW_HEIGHT_DP, MAX_ROW_HEIGHT_DP)
+        if (rowHeightDp == clamped) return
+        rowHeightDp = clamped
+        requestLayout()
+        recomputeLayout()
+        invalidate()
+    }
+
+    /**
+     * System insets in pixels: navigation bar, status bar area and display cutouts.
+     * Keys stay inside the remaining area so nothing sits under a bar or a cutout.
+     */
+    fun setSystemInsets(left: Int, right: Int, bottom: Int) {
+        val l = left.coerceAtLeast(0)
+        val r = right.coerceAtLeast(0)
+        val b = bottom.coerceAtLeast(0)
+        if (l == insetLeft && r == insetRight && b == insetBottom) return
+        val bottomChanged = b != insetBottom
+        insetLeft = l
+        insetRight = r
+        insetBottom = b
+        if (bottomChanged) requestLayout()
+        recomputeLayout()
+        invalidate()
+    }
+
     fun setShiftState(state: ShiftState) {
         if (shiftState == state) return
         shiftState = state
@@ -187,7 +228,7 @@ class MechKeyboardView(context: Context) : View(context) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val rowCount = layerSpec.rows.size.coerceAtLeast(1)
         val rowGap = Limits.rowGapDp(config.rowGapDp)
-        val desiredHeight = ((rowCount * KEY_ROW_DP + (rowCount - 1) * rowGap + PADDING_DP * 2f) * density).toInt() + 1
+        val desiredHeight = ((rowCount * rowHeightDp + (rowCount - 1) * rowGap + PADDING_DP * 2f) * density).toInt() + 1 + insetBottom
         val height = resolveSize(desiredHeight, heightMeasureSpec)
         setMeasuredDimension(resolveSize(width, widthMeasureSpec), height)
     }
@@ -219,7 +260,10 @@ class MechKeyboardView(context: Context) : View(context) {
             width.toFloat(),
             height.toFloat(),
             density,
-            paddingPx
+            paddingPx + insetLeft,
+            paddingPx,
+            paddingPx + insetRight,
+            paddingPx + insetBottom
         )
         result = computed
         applyLayout(computed)
@@ -574,7 +618,12 @@ class MechKeyboardView(context: Context) : View(context) {
         val pad = POPUP_PAD_DP * density
         val cellGap = POPUP_CELL_GAP_DP * density
         val gaps = cellGap * (count - 1)
-        val available = (width - paddingPx * 2f).coerceAtLeast(1f)
+        val bounds = result
+        val contentLeft = bounds?.contentLeft ?: paddingPx
+        val contentRight = bounds?.contentRight ?: (width - paddingPx)
+        val contentTop = bounds?.contentTop ?: paddingPx
+        val contentBottom = bounds?.contentBottom ?: (height - paddingPx)
+        val available = (contentRight - contentLeft).coerceAtLeast(1f)
         var cellW = POPUP_CELL_W_DP * density
         val panelNeeded = cellW * count + gaps + pad * 2f
         if (panelNeeded > available) {
@@ -585,16 +634,16 @@ class MechKeyboardView(context: Context) : View(context) {
 
         val keyCenter = (kl[keyIdx] + kr[keyIdx]) * 0.5f
         var left = keyCenter - panelW * 0.5f
-        val maxLeft = (width - paddingPx - panelW).coerceAtLeast(paddingPx)
-        left = left.coerceIn(paddingPx, maxLeft)
+        val maxLeft = (contentRight - panelW).coerceAtLeast(contentLeft)
+        left = left.coerceIn(contentLeft, maxLeft)
         popupLeft = left
         popupRight = left + panelW
 
         val gapAbove = POPUP_KEY_GAP_DP * density
         var top = kt[keyIdx] - gapAbove - panelH
-        if (top < paddingPx) {
+        if (top < contentTop) {
             top = kb[keyIdx] + gapAbove
-            val maxTop = (height - paddingPx - panelH).coerceAtLeast(paddingPx)
+            val maxTop = (contentBottom - panelH).coerceAtLeast(contentTop)
             if (top > maxTop) top = maxTop
         }
         popupTop = top
@@ -659,6 +708,8 @@ class MechKeyboardView(context: Context) : View(context) {
 
     companion object {
         const val KEY_ROW_DP = 52f
+        const val MIN_ROW_HEIGHT_DP = 40f
+        const val MAX_ROW_HEIGHT_DP = 80f
         const val PADDING_DP = 7f
         const val LONG_PRESS_MS = 350L
         const val MAX_ALTERNATES = 12

@@ -1,6 +1,7 @@
 package com.mechboard.input
 
 import com.mechboard.layout.BuiltinLayouts
+import com.mechboard.layout.FieldProfile
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.Layer
 import org.junit.Assert.assertEquals
@@ -433,6 +434,60 @@ class InputControllerTest {
         assertTrue(c.alternatesFor(lettersKey("sym_2c")).contains("¿"))
         assertTrue(c.commitAlternate(lettersKey("sym_2c"), "¿"))
         assertEquals("ab¿", editor.text.toString())
+    }
+
+    @Test
+    fun fieldProfileMappingAndStartLayer() {
+        assertEquals(FieldProfile.TEXT, fieldProfileFor(InputTypes.CLASS_TEXT))
+        assertEquals(FieldProfile.NUMBER, fieldProfileFor(InputTypes.CLASS_NUMBER))
+        assertEquals(FieldProfile.NUMBER, fieldProfileFor(InputTypes.CLASS_DATETIME))
+        assertEquals(FieldProfile.PHONE, fieldProfileFor(InputTypes.CLASS_PHONE))
+        assertEquals(
+            FieldProfile.EMAIL,
+            fieldProfileFor(InputTypes.CLASS_TEXT or InputTypes.VARIATION_EMAIL_ADDRESS)
+        )
+        assertEquals(
+            FieldProfile.EMAIL,
+            fieldProfileFor(InputTypes.CLASS_TEXT or InputTypes.VARIATION_WEB_EMAIL_ADDRESS)
+        )
+        assertEquals(
+            FieldProfile.URL,
+            fieldProfileFor(InputTypes.CLASS_TEXT or InputTypes.VARIATION_URI)
+        )
+        assertEquals(
+            FieldProfile.PASSWORD,
+            fieldProfileFor(InputTypes.CLASS_TEXT or InputTypes.VARIATION_PASSWORD)
+        )
+        assertEquals(
+            FieldProfile.PASSWORD,
+            fieldProfileFor(InputTypes.CLASS_TEXT or InputTypes.VARIATION_VISIBLE_PASSWORD)
+        )
+        assertEquals(
+            FieldProfile.PASSWORD,
+            fieldProfileFor(InputTypes.CLASS_TEXT or InputTypes.VARIATION_WEB_PASSWORD)
+        )
+
+        val email = InputController(FakeEditor())
+        email.onStartInput(InputTypes.CLASS_TEXT or InputTypes.VARIATION_EMAIL_ADDRESS, 0)
+        assertEquals(FieldProfile.EMAIL, email.profile)
+        assertEquals(Layer.LETTERS, email.layer)
+        assertEquals(AutoCapMode.NONE, email.autoCapMode)
+
+        val url = InputController(FakeEditor())
+        url.onStartInput(InputTypes.CLASS_TEXT or InputTypes.VARIATION_URI, 0)
+        assertEquals(FieldProfile.URL, url.profile)
+        assertEquals(Layer.LETTERS, url.layer)
+
+        val password = InputController(FakeEditor())
+        password.onStartInput(InputTypes.CLASS_TEXT or InputTypes.VARIATION_PASSWORD, 0)
+        assertEquals(FieldProfile.PASSWORD, password.profile)
+        assertEquals(Layer.LETTERS, password.layer)
+        assertEquals(AutoCapMode.NONE, password.autoCapMode)
+
+        val phone = InputController(FakeEditor())
+        phone.onStartInput(InputTypes.CLASS_PHONE, 0)
+        assertEquals(FieldProfile.PHONE, phone.profile)
+        assertEquals(Layer.NUMBERS, phone.layer)
     }
 
     @Test

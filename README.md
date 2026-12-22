@@ -1,9 +1,10 @@
 # MechBoard
 
 Retro cassette-futurism mechanical keyboard for Android. It is a custom input method
-(IME), built in phases. **Current status: Phase 2 (feel) is done.** Phases 3–5 follow.
+(IME), built in phases. **Current status: Phase 3 (split, sizing, settings) is done.**
+Phases 4–5 follow.
 
-## What works in Phases 1–2
+## What works in Phases 1–3
 
 - Whole layout with four layers: letters, numbers (`?123`), symbols 1 (`=\<`) and symbols 2 (`MORE`).
 - Shift: off, one-shot, and caps lock (double tap). Each state looks different.
@@ -15,12 +16,28 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   or letters with combining accents. Hold repeats after 350 ms.
 - Touch: keys fire on finger down, so fast two-thumb typing keeps the event order.
   There are no dead zones. A tap in a gap goes to the nearest key.
-  The split center gap is inactive (split mode UI arrives in Phase 3).
+  In split mode the center gap is inactive: a touch there does nothing.
 - Rendering: one Canvas, `onDraw` allocates nothing.
   `onMeasure` sets the height from the row count, not a fixed 290 dp.
 - Setup screen: buttons to enable and select MechBoard, a test text field,
   and a live preview keyboard that types into the test field.
-- Phone, number and date fields start on the number layer. Password fields have no auto-cap.
+- Split keyboard: turn it on for portrait and landscape separately. The keys move
+  to the left and right halves, and the center gap width is adjustable (0–160 dp,
+  never more than 40% of the width).
+- Sizing and insets: key height is adjustable (40–80 dp). The keyboard reads the
+  navigation bar and cutout insets, so keys never sit under a bar or a cutout.
+  The setup preview has no system insets.
+- Per-field layouts: number, date and phone fields start on the number page. Email
+  fields add `@` and `.` quick keys. URL fields add `/`, `.`, `:`, `-` and `_`.
+  Password fields add `.`, `_` and `-`, and have no auto-cap. All letters stay on
+  every layout.
+- Settings screen: theme (Cassette Terminal, Amber Phosphor, Pocket LCD), sound
+  volume, haptic strength, key height, split mode and split gap. Height, split mode
+  and split gap are saved separately for portrait and landscape. The live preview
+  and test field update at once. Settings are stored in `SharedPreferences`; no
+  typed text is stored.
+- Tablet/wide landscape starts in split mode by default (smallest screen width
+  600 dp or more). Phone portrait and phone landscape start whole.
 - Key feel: each key has a spring key-cap animation. It presses down fast and bounces
   slightly on release.
 - Sound: SoundPool plays a short switch sample on key down. Each key type has its own
@@ -36,9 +53,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   and lift your finger to type it. Shift gives uppercase alternates (Á, Ñ, ...).
   The popup cancels if you move your finger before it opens, or if the system cancels the touch.
 
-Not yet: tablet split, insets and cutouts, height/theme/sound controls, per-field layouts
-for email/URL/password, JSON packs and zip import, emoji panel, clipboard key, Direct Boot.
-These come in Phases 3–5.
+Not yet: JSON packs and zip import, emoji panel, clipboard key, Direct Boot.
+These come in Phases 4–5.
 
 ## Requirements and versions
 
@@ -101,12 +117,14 @@ app/src/main/java/com/mechboard/
   render/   ThemePalette.kt, MechKeyboardView.kt                Canvas view, spring travel, accent popup
   feedback/ FeedbackEngine.kt                                   SoundPool samples and haptic tick
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
-  settings/ SetupActivity.kt, EditTextBridge.kt                 setup screen and live preview
+  settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt,
+            EditTextBridge.kt                                 settings, setup screen and live preview
 tools/generate_sounds.py                                      CC0 placeholder sound generator
 app/src/test/java/com/mechboard/
-  layout/LayoutEngineTest.kt    geometry, weights, split gap, nearest-key hit test
-  layout/BuiltinLayoutsTest.kt  layers, duplicates, weights, accents
-  input/InputControllerTest.kt  shift, auto-cap, enter, layers, emoji-safe backspace, accents
+  layout/LayoutEngineTest.kt    geometry, weights, split gap, insets, nearest-key hit test
+  layout/BuiltinLayoutsTest.kt  layers, field layouts, duplicates, weights, accents
+  input/InputControllerTest.kt  shift, auto-cap, enter, layers, emoji-safe backspace, accents, field profiles
+  settings/SettingsModelTest.kt defaults per orientation, clamping, theme lookup
 ```
 
 Input logic sits behind `EditorBridge`. Autocorrect, suggestions, glide typing and voice input
@@ -118,7 +136,7 @@ are out of scope for now and can be added later without changing the view.
 2. Feel: key travel animation, SoundPool switch sound, haptic tick. Long-press accent popup. **Done.**
 3. Tablet split, sizing (navigation bar insets and cutouts), settings controls
    (theme, sound volume, haptic strength, height, split mode and gap per orientation),
-   per-field layouts for number, phone, email, URL and password fields.
+   per-field layouts for number, phone, email, URL and password fields. **Done.**
 4. JSON packs with validation and value clamping, then `.zip` import with size limits
    and path traversal protection. Built-in default fallback.
 5. Emoji panel and clipboard paste key. Direct Boot support for the lock screen.

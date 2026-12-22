@@ -169,6 +169,44 @@ class LayoutEngineTest {
     }
 
     @Test
+    fun asymmetricInsetsKeepKeysAndGapInsideContent() {
+        val rows = listOf(
+            RowSpec(2, listOf(key("a"), key("b"), key("c"), key("d"))),
+            RowSpec(1, listOf(key("space"), key("enter")))
+        )
+        val res = engine.compute(
+            LayerSpec(rows),
+            LayoutConfig.MODE_SPLIT,
+            config(splitGapDp = 60f),
+            1000f,
+            400f,
+            1f,
+            20f,
+            10f,
+            40f,
+            30f
+        )
+        assertClose(20f, res.contentLeft)
+        assertClose(960f, res.contentRight)
+        assertClose(10f, res.contentTop)
+        assertClose(370f, res.contentBottom)
+        // Gap is centered in the usable area [20, 960] -> center 490, gap 60 -> [460, 520].
+        val gap = res.splitGap!!
+        assertClose(490f, (gap.left + gap.right) / 2f)
+        assertClose(60f, gap.right - gap.left)
+        for (pk in res.placed) {
+            val r = pk.rect
+            assertTrue(r.left >= res.contentLeft - 0.01f)
+            assertTrue(r.right <= res.contentRight + 0.01f)
+            assertTrue(r.top >= res.contentTop - 0.01f)
+            assertTrue(r.bottom <= res.contentBottom + 0.01f)
+            assertTrue(r.width > 0f && r.height > 0f)
+        }
+        // Center gap is still inactive.
+        assertEquals(-1, engine.hitTest(res, 490f, 100f))
+    }
+
+    @Test
     fun wholeModeGapTapsGoToNearestKey() {
         val row = RowSpec(null, listOf(key("a"), key("b")))
         // usableW = 180, weightArea = 170 -> each key 85 wide. a=[10,95], b=[105,190].

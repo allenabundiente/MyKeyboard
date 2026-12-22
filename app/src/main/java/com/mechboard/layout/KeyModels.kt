@@ -3,6 +3,9 @@ package com.mechboard.layout
 /** Keyboard layers. Symbol pages are reachable from the number page. */
 enum class Layer { LETTERS, NUMBERS, SYMBOLS1, SYMBOLS2 }
 
+/** The kind of text field, used to pick a fitting layout. */
+enum class FieldProfile { TEXT, NUMBER, PHONE, EMAIL, URL, PASSWORD }
+
 /** What a key does when it is pressed. Packs cannot define new actions. */
 enum class KeyAction {
     CHARACTER,

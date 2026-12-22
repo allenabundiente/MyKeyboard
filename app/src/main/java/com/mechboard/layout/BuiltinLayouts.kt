@@ -75,11 +75,45 @@ object BuiltinLayouts {
     private val LAYER_SYM2 = layerKey("layer_sym2", "MORE", KeyAction.LAYER_SYMBOLS2)
     private val LAYER_123_FROM_SYM2 = layerKey("layer_sym2_to_123", "123", KeyAction.LAYER_NUMBERS)
 
+    private fun quick(code: String, alt: List<String> = emptyList()): KeySpec =
+        KeySpec(
+            id = keyId(code),
+            label = code,
+            code = code,
+            action = KeyAction.CHARACTER,
+            weight = 0.9f,
+            category = ALPHA,
+            altCodes = alt
+        )
+
+    private val QUICK_AT = quick("@", listOf("_", "-"))
+    private val QUICK_SLASH = quick("/")
+    private val QUICK_DOT = quick(".", listOf("!", "?", "…", "¡"))
+    private val QUICK_COLON = quick(":")
+    private val QUICK_DASH = quick("-")
+    private val QUICK_UNDERSCORE = quick("_")
+
     private val lettersRows: List<RowSpec> = listOf(
         RowSpec(5, letters("qwertyuiop")),
         RowSpec(5, letters("asdfghjkl")),
         RowSpec(4, listOf(SHIFT) + letters("zxcvbnm") + listOf(BKSP)),
         RowSpec(3, listOf(LAYER_123, COMMA, SPACE_L, SPACE_R, PERIOD, ENTER))
+    )
+
+    // Field layouts: the first three rows are the same as the letters layer.
+    private val emailRows: List<RowSpec> = lettersRows.take(3) + RowSpec(
+        3,
+        listOf(LAYER_123, QUICK_AT, QUICK_DOT, SPACE_L, SPACE_R, ENTER)
+    )
+
+    private val urlRows: List<RowSpec> = lettersRows.take(3) + RowSpec(
+        4,
+        listOf(LAYER_123, QUICK_SLASH, QUICK_DOT, QUICK_COLON, QUICK_DASH, QUICK_UNDERSCORE, SPACE_L, SPACE_R, ENTER)
+    )
+
+    private val passwordRows: List<RowSpec> = lettersRows.take(3) + RowSpec(
+        3,
+        listOf(LAYER_123, QUICK_DOT, QUICK_UNDERSCORE, QUICK_DASH, SPACE_L, SPACE_R, ENTER)
     )
 
     private val numbersRows: List<RowSpec> = listOf(
@@ -117,7 +151,18 @@ object BuiltinLayouts {
         )
     )
 
-    fun layer(layer: Layer): LayerSpec = defaultConfig.layer(layer)
+    fun layer(layer: Layer): LayerSpec = layer(FieldProfile.TEXT, layer)
+
+    /** Letters layer for [profile]. Other layers are shared by every field type. */
+    fun layer(profile: FieldProfile, layer: Layer): LayerSpec {
+        if (layer != Layer.LETTERS) return defaultConfig.layer(layer)
+        return when (profile) {
+            FieldProfile.EMAIL -> LayerSpec(emailRows)
+            FieldProfile.URL -> LayerSpec(urlRows)
+            FieldProfile.PASSWORD -> LayerSpec(passwordRows)
+            else -> LayerSpec(lettersRows)
+        }
+    }
 
     /** Test/debug helper: finds a key by id in one layer. */
     fun key(layer: Layer, id: String): KeySpec? {

@@ -43,24 +43,45 @@ class LayoutEngine {
         heightPx: Float,
         density: Float,
         paddingPx: Float
+    ): LayoutResult = compute(layer, mode, config, widthPx, heightPx, density, paddingPx, paddingPx, paddingPx, paddingPx)
+
+    /**
+     * Like the single-padding overload, but with separate padding on each side.
+     * The view uses this for system insets: navigation bar, status/nav bars and cutouts.
+     */
+    fun compute(
+        layer: LayerSpec,
+        mode: String,
+        config: LayoutConfig,
+        widthPx: Float,
+        heightPx: Float,
+        density: Float,
+        paddingLeftPx: Float,
+        paddingTopPx: Float,
+        paddingRightPx: Float,
+        paddingBottomPx: Float
     ): LayoutResult {
         val rows = layer.rows
         val rowCount = rows.size
-        val pad = if (paddingPx.isFinite()) paddingPx.coerceAtLeast(0f) else 0f
+        val padL = safePad(paddingLeftPx)
+        val padT = safePad(paddingTopPx)
+        val padR = safePad(paddingRightPx)
+        val padB = safePad(paddingBottomPx)
         if (rowCount == 0 || widthPx <= 0f || heightPx <= 0f || density <= 0f) {
-            val right = (widthPx - pad).coerceAtLeast(pad)
-            val bottom = (heightPx - pad).coerceAtLeast(pad)
-            return LayoutResult(emptyList(), null, emptyList(), pad, pad, right, bottom)
+            val right = (widthPx - padR).coerceAtLeast(padL)
+            val bottom = (heightPx - padB).coerceAtLeast(padT)
+            return LayoutResult(emptyList(), null, emptyList(), padL, padT, right, bottom)
         }
 
-        val usableW = (widthPx - pad * 2f).coerceAtLeast(1f)
-        val usableH = (heightPx - pad * 2f).coerceAtLeast(1f)
+        val usableW = (widthPx - padL - padR).coerceAtLeast(1f)
+        val usableH = (heightPx - padT - padB).coerceAtLeast(1f)
         val rowGapPx = Limits.rowGapDp(config.rowGapDp) * density
         val keyGapPx = Limits.keyGapDp(config.keyGapDp) * density
         val rowH = ((usableH - rowGapPx * (rowCount - 1)) / rowCount).coerceAtLeast(1f)
 
         val isSplit = mode == LayoutConfig.MODE_SPLIT
-        val centerX = widthPx / 2f
+        val contentRight = widthPx - padR
+        val centerX = (padL + contentRight) / 2f
         val gapPx = if (isSplit) {
             (Limits.splitGapDp(config.splitGapDp) * density).coerceIn(0f, usableW * MAX_SPLIT_GAP_FRACTION)
         } else {
@@ -77,17 +98,17 @@ class LayoutEngine {
 
         for (r in 0 until rowCount) {
             val row = rows[r]
-            val top = pad + r * (rowH + rowGapPx)
+            val top = padT + r * (rowH + rowGapPx)
             val bottom = top + rowH
             val n = row.keys.size
             val s = row.splitIndex
             val useSplit = isSplit && gapPx > 0f && n > 1 && s != null && s in 1 until n
             if (useSplit) {
                 anySplitRow = true
-                placeRun(row, 0, s!!, pad, gapLeft, top, bottom, keyGapPx, r, out)
-                placeRun(row, s, n, gapRight, widthPx - pad, top, bottom, keyGapPx, r, out)
+                placeRun(row, 0, s!!, padL, gapLeft, top, bottom, keyGapPx, r, out)
+                placeRun(row, s, n, gapRight, contentRight, top, bottom, keyGapPx, r, out)
             } else {
-                placeRun(row, 0, n, pad, widthPx - pad, top, bottom, keyGapPx, r, out)
+                placeRun(row, 0, n, padL, contentRight, top, bottom, keyGapPx, r, out)
             }
             bands.add(RowBand(top, bottom, useSplit))
         }
@@ -96,12 +117,14 @@ class LayoutEngine {
             placed = out,
             splitGap = if (anySplitRow) SplitGap(gapLeft, gapRight) else null,
             rows = bands,
-            contentLeft = pad,
-            contentTop = pad,
-            contentRight = widthPx - pad,
-            contentBottom = heightPx - pad
+            contentLeft = padL,
+            contentTop = padT,
+            contentRight = contentRight,
+            contentBottom = heightPx - padB
         )
     }
+
+    private fun safePad(raw: Float): Float = if (raw.isFinite()) raw.coerceAtLeast(0f) else 0f
 
     private fun placeRun(
         row: RowSpec,

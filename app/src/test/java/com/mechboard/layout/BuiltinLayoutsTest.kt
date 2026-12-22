@@ -81,6 +81,47 @@ class BuiltinLayoutsTest {
     }
 
     @Test
+    fun fieldLayoutsHaveQuickKeysAndStayWellFormed() {
+        val expectedQuick = mapOf(
+            FieldProfile.EMAIL to listOf("@", "."),
+            FieldProfile.URL to listOf("/", ".", ":", "-", "_"),
+            FieldProfile.PASSWORD to listOf(".", "_", "-")
+        )
+        for ((profile, quickCodes) in expectedQuick) {
+            val rows = BuiltinLayouts.layer(profile, Layer.LETTERS).rows
+            assertEquals("row count for $profile", 4, rows.size)
+            val ids = HashSet<String>()
+            val codes = HashSet<String>()
+            var hasSpace = false
+            for (row in rows) {
+                assertTrue("empty row for $profile", row.keys.isNotEmpty())
+                if (row.splitIndex != null) {
+                    assertTrue("bad splitIndex for $profile", row.splitIndex in 1 until row.keys.size)
+                }
+                for (key in row.keys) {
+                    assertTrue("duplicate id ${key.id} for $profile", ids.add(key.id))
+                    assertTrue("weight out of range for $profile", key.weight in Limits.MIN_WEIGHT..Limits.MAX_WEIGHT)
+                    if (key.action == KeyAction.SPACE) hasSpace = true
+                    key.code?.let { codes.add(it) }
+                }
+            }
+            assertTrue("missing space for $profile", hasSpace)
+            for (code in quickCodes) {
+                assertTrue("$profile misses quick key $code", codes.contains(code))
+            }
+            // All 26 letters are still on every field layout.
+            for (ch in 'a'..'z') {
+                assertTrue("$profile misses letter $ch", codes.contains(ch.toString()))
+            }
+            // Symbol pages are shared by all field types.
+            assertEquals(config.layer(Layer.NUMBERS), BuiltinLayouts.layer(profile, Layer.NUMBERS))
+        }
+        // Text fields keep the plain letters layout.
+        assertEquals(config.layer(Layer.LETTERS), BuiltinLayouts.layer(FieldProfile.TEXT, Layer.LETTERS))
+        assertEquals(config.layer(Layer.LETTERS), BuiltinLayouts.layer(FieldProfile.NUMBER, Layer.LETTERS))
+    }
+
+    @Test
     fun everyLayerHasWayBackToLetters() {
         for (layer in listOf(Layer.NUMBERS, Layer.SYMBOLS1, Layer.SYMBOLS2)) {
             val hasBack = config.layer(layer).rows.any { row -> row.keys.any { it.action == KeyAction.LAYER_LETTERS } }

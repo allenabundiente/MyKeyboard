@@ -1,5 +1,6 @@
 package com.mechboard.input
 
+import com.mechboard.layout.FieldProfile
 import com.mechboard.layout.KeyAction
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.Layer
@@ -20,8 +21,9 @@ object InputTypes {
     const val VARIATION_PASSWORD = 0x00000080
     const val VARIATION_VISIBLE_PASSWORD = 0x00000090
     const val VARIATION_WEB_EDIT_TEXT = 0x000000A0
-    const val VARIATION_EMAIL_ADDRESS = 0x000000D0
-    const val VARIATION_URI = 0x00000110
+    const val VARIATION_URI = 0x00000010
+    const val VARIATION_EMAIL_ADDRESS = 0x00000020
+    const val VARIATION_WEB_EMAIL_ADDRESS = 0x000000D0
     const val VARIATION_WEB_PASSWORD = 0x000000E0
 
     const val TYPE_TEXT_FLAG_CAP_CHARACTERS = 0x00001000
@@ -82,6 +84,23 @@ fun initialLayerFor(inputType: Int): Layer {
         Layer.NUMBERS
     } else {
         Layer.LETTERS
+    }
+}
+
+/** Maps EditorInfo.inputType to a field profile that gets a fitting layout. */
+fun fieldProfileFor(inputType: Int): FieldProfile {
+    val cls = inputType and InputTypes.MASK_CLASS
+    if (cls == InputTypes.CLASS_NUMBER || cls == InputTypes.CLASS_DATETIME) return FieldProfile.NUMBER
+    if (cls == InputTypes.CLASS_PHONE) return FieldProfile.PHONE
+    if (cls != InputTypes.CLASS_TEXT) return FieldProfile.TEXT
+    return when (inputType and InputTypes.MASK_VARIATION) {
+        InputTypes.VARIATION_EMAIL_ADDRESS,
+        InputTypes.VARIATION_WEB_EMAIL_ADDRESS -> FieldProfile.EMAIL
+        InputTypes.VARIATION_URI -> FieldProfile.URL
+        InputTypes.VARIATION_PASSWORD,
+        InputTypes.VARIATION_VISIBLE_PASSWORD,
+        InputTypes.VARIATION_WEB_PASSWORD -> FieldProfile.PASSWORD
+        else -> FieldProfile.TEXT
     }
 }
 
@@ -233,6 +252,8 @@ class InputController(
         private set
     var autoCapMode: AutoCapMode = AutoCapMode.NONE
         private set
+    var profile: FieldProfile = FieldProfile.TEXT
+        private set
     private var sentenceBreakPending = false
     private var lastCharKeyId: String? = null
     private var lastCharText: String? = null
@@ -251,6 +272,7 @@ class InputController(
         sentenceBreakPending = false
         clearLastCharacter()
         autoCapMode = autoCapModeFor(inputType)
+        profile = fieldProfileFor(inputType)
         layer = initialLayerFor(inputType)
         val cursorWantsCap = cursorCapsMode < 0 ||
             (cursorCapsMode and (InputTypes.CAP_MODE_CHARACTERS or InputTypes.CAP_MODE_WORDS or InputTypes.CAP_MODE_SENTENCES)) != 0

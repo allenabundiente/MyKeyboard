@@ -1,21 +1,28 @@
 package com.mechboard.ime
 
+import android.content.res.Configuration
+import android.graphics.Insets as GraphicsInsets
 import android.inputmethodservice.InputMethodService
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.input.EditorBridge
 import com.mechboard.input.InputController
 import com.mechboard.layout.BuiltinLayouts
+import com.mechboard.layout.FieldProfile
 import com.mechboard.layout.KeyAction
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.Layer
-import com.mechboard.render.BuiltinTheme
+import com.mechboard.layout.LayoutConfig
+import com.mechboard.render.BuiltinThemes
 import com.mechboard.render.MechKeyboardView
+import com.mechboard.settings.SettingsStore
 
 /**
  * MechBoard input method.
@@ -26,8 +33,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     private var keyboardView: MechKeyboardView? = null
     private var feedback: FeedbackEngine? = null
+    private lateinit var settingsStore: SettingsStore
     private lateinit var controller: InputController
     private var currentLayer: Layer = Layer.LETTERS
+    private var currentProfile: FieldProfile = FieldProfile.TEXT
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var backspaceHeld = false
 
@@ -42,20 +51,25 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onCreate() {
         super.onCreate()
         controller = InputController(AndroidEditorBridge())
+        settingsStore = SettingsStore(this)
         feedback = FeedbackEngine(this)
+        feedback?.applySettings(settingsStore.keyboardSettings())
     }
 
     override fun onCreateInputView(): View {
         val view = MechKeyboardView(this)
         view.listener = this
-        view.setThemePalette(BuiltinTheme.default)
-        view.setLayoutConfig(BuiltinLayouts.defaultConfig)
-        view.setSplitMode(false)
+        // Keep keys clear of the navigation bar, status bar area and display cutouts.
+        view.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = systemBarInsets(insets)
+            view.setSystemInsets(bars.left, bars.right, bars.bottom)
+            insets
+        }
         currentLayer = controller.layer
-        view.setLayer(BuiltinLayouts.layer(currentLayer))
-        view.setShiftState(controller.shift.state)
-        view.setEnterLabel(controller.enterLabel)
+        currentProfile = controller.profile
+        applyViewSettings(view, forceLayer = true)
         keyboardView = view
+        view.post { view.requestApplyInsets() }
         return view
     }
 
@@ -71,8 +85,18 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             null
         } ?: -1
         controller.onStartInput(info.inputType, info.imeOptions, cursorCaps)
-        currentLayer = controller.layer
-        syncView(forceLayer = true)
+        keyboardView?.let { view ->
+            applyViewSettings(view, forceLayer = true)
+            view.requestApplyInsets()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        keyboardView?.let { view ->
+            applyViewSettings(view, forceLayer = false)
+            view.requestApplyInsets()
+        }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -113,14 +137,40 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         repeatHandler.removeCallbacks(backspaceRepeater)
     }
 
+    /** Reads saved settings and applies theme, size and split mode for the current orientation. */
+    private fun applyViewSettings(view: MechKeyboardView, forceLayer: Boolean) {
+        val shared = settingsStore.keyboardSettings()
+        feedback?.applySettings(shared)
+        view.setThemePalette(BuiltinThemes.byId(shared.themeId))
+        val orientation = settingsStore.orientationSettings()
+        view.setRowHeightDp(orientation.rowHeightDp)
+        view.setSplitGapDp(orientation.splitGapDp)
+        view.setSplitMode(orientation.mode == LayoutConfig.MODE_SPLIT)
+        syncView(forceLayer)
+    }
+
     private fun syncView(forceLayer: Boolean) {
         val view = keyboardView ?: return
-        if (forceLayer || currentLayer != controller.layer) {
+        if (forceLayer || currentLayer != controller.layer || currentProfile != controller.profile) {
             currentLayer = controller.layer
-            view.setLayer(BuiltinLayouts.layer(currentLayer))
+            currentProfile = controller.profile
+            view.setLayer(BuiltinLayouts.layer(currentProfile, currentLayer))
         }
         view.setShiftState(controller.shift.state)
         view.setEnterLabel(controller.enterLabel)
+    }
+
+    private fun systemBarInsets(insets: WindowInsets): GraphicsInsets {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        }
+        @Suppress("DEPRECATION")
+        return GraphicsInsets.of(
+            insets.systemWindowInsetLeft,
+            0,
+            insets.systemWindowInsetRight,
+            insets.systemWindowInsetBottom
+        )
     }
 
     override fun onDestroy() {

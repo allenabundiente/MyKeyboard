@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:fontFamily="monospace"
-            android:text="Retro mechanical keyboard. Phase 2: sound, haptics and accents."
+            android:text="Retro mechanical keyboard. Phase 3: split keyboard, sizing and settings."
             android:textColor="@color/accent_orange"
             android:textSize="12sp" />
 
@@ -93,6 +93,111 @@
             android:layout_marginTop="6dp"
             android:background="@drawable/panel_bg"
             android:padding="6dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="monospace"
+            android:text="SETTINGS"
+            android:textColor="@color/accent_teal"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/orientationLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="monospace"
+            android:textColor="@color/ink_dim"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/themeLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:text="Theme"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <Spinner
+            android:id="@+id/themeSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/soundLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:text="Sound volume"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/soundSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/hapticLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:text="Haptic strength"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/hapticSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100" />
+
+        <TextView
+            android:id="@+id/heightLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:text="Key height"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/heightSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="40" />
+
+        <CheckBox
+            android:id="@+id/splitSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:text="Split keyboard (this orientation)" />
+
+        <TextView
+            android:id="@+id/gapLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="Split gap"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/gapSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="160" />
 
     </LinearLayout>
 </ScrollView>

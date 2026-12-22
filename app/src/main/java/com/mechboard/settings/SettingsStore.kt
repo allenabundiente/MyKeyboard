@@ -1,0 +1,109 @@
+package com.mechboard.settings
+
+import android.content.Context
+import android.content.res.Configuration
+import com.mechboard.render.BuiltinThemes
+
+/**
+ * Saves MechBoard settings in SharedPreferences.
+ * Only settings are stored here. No typed text is ever saved.
+ */
+class SettingsStore(context: Context) {
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val smallestWidthDp = appContext.resources.configuration.smallestScreenWidthDp
+
+    fun currentOrientation(): ScreenOrientation =
+        SettingsLimits.orientationFor(
+            appContext.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        )
+
+    fun keyboardSettings(): KeyboardSettings = KeyboardSettings(
+        themeId = BuiltinThemes.byId(prefs.getString(KEY_THEME, null)).id,
+        soundVolume = SettingsLimits.soundVolume(readFloat(KEY_SOUND_VOLUME, SettingsLimits.DEFAULT_SOUND_VOLUME)),
+        hapticMs = SettingsLimits.hapticMs(readInt(KEY_HAPTIC_MS, SettingsLimits.DEFAULT_HAPTIC_MS.toInt()).toLong()),
+        soundEnabled = readBool(KEY_SOUND_ENABLED, true),
+        hapticsEnabled = readBool(KEY_HAPTICS_ENABLED, true)
+    )
+
+    fun orientationSettings(orientation: ScreenOrientation = currentOrientation()): OrientationSettings {
+        val prefix = keyPrefix(orientation)
+        val defaults = OrientationSettings(
+            mode = SettingsLimits.defaultMode(orientation, smallestWidthDp),
+            rowHeightDp = SettingsLimits.defaultRowHeightDp(orientation),
+            splitGapDp = SettingsLimits.DEFAULT_SPLIT_GAP_DP
+        )
+        val stored = OrientationSettings(
+            mode = readString("${prefix}_mode") ?: defaults.mode,
+            rowHeightDp = readFloat("${prefix}_height_dp", defaults.rowHeightDp),
+            splitGapDp = readFloat("${prefix}_gap_dp", defaults.splitGapDp)
+        )
+        return SettingsLimits.normalizeOrientationSettings(stored, orientation, smallestWidthDp)
+    }
+
+    fun saveOrientationSettings(orientation: ScreenOrientation, settings: OrientationSettings) {
+        val clean = SettingsLimits.normalizeOrientationSettings(settings, orientation, smallestWidthDp)
+        val prefix = keyPrefix(orientation)
+        prefs.edit()
+            .putString("${prefix}_mode", clean.mode)
+            .putFloat("${prefix}_height_dp", clean.rowHeightDp)
+            .putFloat("${prefix}_gap_dp", clean.splitGapDp)
+            .apply()
+    }
+
+    fun saveTheme(themeId: String) {
+        prefs.edit().putString(KEY_THEME, BuiltinThemes.byId(themeId).id).apply()
+    }
+
+    fun saveSoundVolume(volume: Float) {
+        prefs.edit().putFloat(KEY_SOUND_VOLUME, SettingsLimits.soundVolume(volume)).apply()
+    }
+
+    fun saveHapticMs(ms: Long) {
+        prefs.edit().putInt(KEY_HAPTIC_MS, SettingsLimits.hapticMs(ms).toInt()).apply()
+    }
+
+    private fun keyPrefix(orientation: ScreenOrientation): String =
+        if (orientation == ScreenOrientation.LANDSCAPE) "landscape" else "portrait"
+
+    private fun readString(key: String): String? = try {
+        prefs.getString(key, null)
+    } catch (_: ClassCastException) {
+        null
+    }
+
+    private fun readFloat(key: String, default: Float): Float = try {
+        prefs.getFloat(key, default)
+    } catch (_: ClassCastException) {
+        try {
+            prefs.getInt(key, default.toInt()).toFloat()
+        } catch (_: ClassCastException) {
+            default
+        }
+    }
+
+    private fun readInt(key: String, default: Int): Int = try {
+        prefs.getInt(key, default)
+    } catch (_: ClassCastException) {
+        try {
+            prefs.getFloat(key, default.toFloat()).toInt()
+        } catch (_: ClassCastException) {
+            default
+        }
+    }
+
+    private fun readBool(key: String, default: Boolean): Boolean = try {
+        prefs.getBoolean(key, default)
+    } catch (_: ClassCastException) {
+        default
+    }
+
+    private companion object {
+        const val PREFS_NAME = "mechboard_settings"
+        const val KEY_THEME = "theme"
+        const val KEY_SOUND_VOLUME = "sound_volume"
+        const val KEY_HAPTIC_MS = "haptic_ms"
+        const val KEY_SOUND_ENABLED = "sound_enabled"
+        const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+    }
+}
