@@ -40,6 +40,10 @@ class SettingsModelTest {
             LayoutConfig.MODE_SPLIT,
             SettingsLimits.normalizeMode(LayoutConfig.MODE_SPLIT, ScreenOrientation.PORTRAIT, 400)
         )
+        assertEquals(
+            LayoutConfig.MODE_FLOATING,
+            SettingsLimits.normalizeMode(LayoutConfig.MODE_FLOATING, ScreenOrientation.PORTRAIT, 400)
+        )
     }
 
     @Test
@@ -105,7 +109,8 @@ class SettingsModelTest {
             hapticMs = 15L,
             soundEnabled = false,
             hapticsEnabled = true,
-            suggestionsEnabled = true
+            suggestionsEnabled = true,
+            numberRowEnabled = true
         )
         val portrait = OrientationSettings("whole", 60f, 80f, "left")
         val landscape = OrientationSettings("split", 72f, 120f, "right")
@@ -122,9 +127,10 @@ class SettingsModelTest {
         assertEquals(1f, clamped.shared.soundVolume)
         org.junit.Assert.assertNull(clamped.activePackId)
 
-        // An older backup without the suggestions field turns suggestions off.
+        // An older backup without the suggestions or number row fields turns both off.
         val old = SettingsBackup.decode("""{"version":1}""", 800)!!
         org.junit.Assert.assertFalse(old.shared.suggestionsEnabled)
+        org.junit.Assert.assertFalse(old.shared.numberRowEnabled)
         // Bad input returns null or safe defaults.
         org.junit.Assert.assertNull(SettingsBackup.decode("nope", 800))
         org.junit.Assert.assertNull(SettingsBackup.decode("{\"version\":2}", 800))

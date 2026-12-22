@@ -418,15 +418,35 @@ class InputControllerTest {
         assertEquals("áÁ", editor.text.toString())
         assertEquals(ShiftState.OFF, c.shift.state)
 
-        // n has ñ, uppercase N gives Ñ.
+        // n has ñ plus symbols, uppercase N gives Ñ plus symbols.
         c.handleKey(lettersKey("n"), 20)
-        assertEquals(listOf("ñ"), c.alternatesFor(lettersKey("n")))
+        assertEquals(listOf("ñ", "~", "^"), c.alternatesFor(lettersKey("n")))
         c.handleKey(lettersKey("shift"), 21)
         c.handleKey(lettersKey("shift"), 22) // double tap -> caps lock
         c.handleKey(lettersKey("n"), 23)
-        assertEquals(listOf("Ñ"), c.alternatesFor(lettersKey("n")))
+        assertEquals(listOf("Ñ", "~", "^"), c.alternatesFor(lettersKey("n")))
         assertTrue(c.commitAlternate(lettersKey("n"), "Ñ"))
         assertEquals("áÁnÑ", editor.text.toString())
+    }
+
+    @Test
+    fun longPressOnPlainLetterShowsSymbols() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val q = lettersKey("q")
+        c.handleKey(q, 1)
+        assertEquals("q", editor.text.toString())
+        val alts = c.alternatesFor(q)
+        assertTrue(alts.contains("~"))
+        assertTrue(alts.contains("`"))
+        assertTrue(c.commitAlternate(q, "~"))
+        assertEquals("~", editor.text.toString())
+
+        val l = lettersKey("l")
+        c.handleKey(l, 2)
+        assertTrue(c.alternatesFor(l).contains("?"))
+        assertTrue(c.alternatesFor(l).contains("!"))
     }
 
     @Test

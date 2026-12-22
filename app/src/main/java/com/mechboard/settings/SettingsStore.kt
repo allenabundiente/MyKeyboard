@@ -31,7 +31,8 @@ class SettingsStore(context: Context) {
         hapticMs = SettingsLimits.hapticMs(readInt(KEY_HAPTIC_MS, SettingsLimits.DEFAULT_HAPTIC_MS.toInt()).toLong()),
         soundEnabled = readBool(KEY_SOUND_ENABLED, true),
         hapticsEnabled = readBool(KEY_HAPTICS_ENABLED, true),
-        suggestionsEnabled = readBool(KEY_SUGGESTIONS_ENABLED, false)
+        suggestionsEnabled = readBool(KEY_SUGGESTIONS_ENABLED, false),
+        numberRowEnabled = readBool(KEY_NUMBER_ROW_ENABLED, false)
     )
 
     fun orientationSettings(orientation: ScreenOrientation = currentOrientation()): OrientationSettings {
@@ -79,6 +80,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SOUND_ENABLED, shared.soundEnabled)
             .putBoolean(KEY_HAPTICS_ENABLED, shared.hapticsEnabled)
             .putBoolean(KEY_SUGGESTIONS_ENABLED, shared.suggestionsEnabled)
+            .putBoolean(KEY_NUMBER_ROW_ENABLED, shared.numberRowEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -101,6 +103,11 @@ class SettingsStore(context: Context) {
     /** Optional offline suggestions and autocorrect. Flipping this never stores typed text. */
     fun saveSuggestionsEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SUGGESTIONS_ENABLED, enabled).apply()
+    }
+
+    /** Number row above the letters. A setting only; no typed text is stored. */
+    fun saveNumberRowEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NUMBER_ROW_ENABLED, enabled).apply()
     }
 
     /** Id of the active imported pack, or null for the built-in default. */
@@ -157,6 +164,7 @@ class SettingsStore(context: Context) {
         const val KEY_SOUND_ENABLED = "sound_enabled"
         const val KEY_HAPTICS_ENABLED = "haptics_enabled"
         const val KEY_SUGGESTIONS_ENABLED = "suggestions_enabled"
+        const val KEY_NUMBER_ROW_ENABLED = "number_row_enabled"
         const val KEY_ACTIVE_PACK = "active_pack"
     }
 }

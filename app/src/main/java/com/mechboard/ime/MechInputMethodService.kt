@@ -1,8 +1,11 @@
 package com.mechboard.ime
 
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.Insets as GraphicsInsets
+import android.graphics.drawable.ColorDrawable
 import android.inputmethodservice.InputMethodService
 import android.os.Build
 import android.os.Handler
@@ -24,9 +27,11 @@ import com.mechboard.layout.Layer
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.PackRepository
 import com.mechboard.render.BuiltinThemes
+import com.mechboard.render.KeyboardToolbar
 import com.mechboard.render.MechKeyboardView
 import com.mechboard.render.SuggestionBar
 import com.mechboard.settings.SettingsStore
+import com.mechboard.settings.SetupActivity
 
 /**
  * MechBoard input method.
@@ -37,6 +42,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     private var keyboardView: MechKeyboardView? = null
     private var suggestionBar: SuggestionBar? = null
+    private var toolbar: KeyboardToolbar? = null
+    private var numberRowEnabled: Boolean = false
     private var feedback: FeedbackEngine? = null
     private lateinit var settingsStore: SettingsStore
     private lateinit var packRepository: PackRepository
@@ -65,8 +72,32 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onCreateInputView(): View {
+        window?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         val view = MechKeyboardView(this)
         view.listener = this
+        val topBar = KeyboardToolbar(this)
+        topBar.listener = object : KeyboardToolbar.Listener {
+            override fun onSettingsClicked() {
+                val intent = Intent(this@MechInputMethodService, SetupActivity::class.java)
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    startActivity(intent)
+                } catch (_: Exception) {
+                }
+            }
+
+            override fun onModeSelected(mode: String) {
+                val orientation = settingsStore.currentOrientation()
+                val current = settingsStore.orientationSettings(orientation)
+                settingsStore.saveOrientationSettings(orientation, current.copy(mode = mode))
+                keyboardView?.let { applyViewSettings(it, forceLayer = true) }
+            }
+
+            override fun onNumberRowToggled(enabled: Boolean) {
+                settingsStore.saveNumberRowEnabled(enabled)
+                keyboardView?.let { applyViewSettings(it, forceLayer = true) }
+            }
+        }
         // Keep keys clear of the navigation bar, status bar area and display cutouts.
         view.setOnApplyWindowInsetsListener { v, insets ->
             val bars = systemBarInsets(insets)
@@ -84,11 +115,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             }
         }
         suggestionBar = bar
+        toolbar = topBar
         keyboardView = view
         applyViewSettings(view, forceLayer = true)
         view.post { view.requestApplyInsets() }
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
@@ -172,18 +205,27 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val shared = settingsStore.keyboardSettings()
         feedback?.applySettings(shared)
         controller.suggestionsEnabled = shared.suggestionsEnabled
+        numberRowEnabled = shared.numberRowEnabled
         activePack = packRepository.loadActive(settingsStore.activePackId())
         val pack = activePack?.pack
         view.setLayoutConfig(pack?.layout ?: BuiltinLayouts.defaultConfig)
         val palette = pack?.theme ?: BuiltinThemes.byId(shared.themeId)
         view.setThemePalette(palette)
         suggestionBar?.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
+        toolbar?.setColors(
+            palette.chassisBg,
+            palette.colorsFor("alpha", "alpha").face,
+            palette.shiftOneShot.face,
+            palette.shiftOneShot.text
+        )
         feedback?.setPackSounds(activePack?.soundDir, pack?.sounds ?: emptyMap())
         val orientation = settingsStore.orientationSettings()
         view.setRowHeightDp(orientation.rowHeightDp)
         view.setSplitGapDp(orientation.splitGapDp)
-        view.setSplitMode(orientation.mode == LayoutConfig.MODE_SPLIT)
+        view.setKeyboardMode(orientation.mode)
         view.setOneHanded(orientation.oneHanded)
+        toolbar?.setMode(orientation.mode)
+        toolbar?.setNumberRow(shared.numberRowEnabled)
         syncView(forceLayer)
     }
 
@@ -193,11 +235,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             currentLayer = controller.layer
             currentProfile = controller.profile
             val pack = activePack?.pack
-            val spec = if (pack != null) {
+            val baseSpec = if (pack != null) {
                 pack.layout.layer(currentLayer)
             } else {
                 BuiltinLayouts.layer(currentProfile, currentLayer)
             }
+            val spec = BuiltinLayouts.numberRowLayer(currentLayer, baseSpec, numberRowEnabled)
             view.setLayer(spec)
         }
         view.setShiftState(controller.shift.state)
@@ -222,6 +265,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         stopBackspaceRepeat()
         keyboardView = null
         suggestionBar = null
+        toolbar = null
         feedback?.release()
         feedback = null
         super.onDestroy()

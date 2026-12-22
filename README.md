@@ -6,8 +6,12 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 ## What works
 
 - Layout: four typing layers (letters, numbers, symbols 1 and 2) plus an emoji panel.
-  Shift has three states: off, one-shot and caps lock (double tap). Each looks different.
+  An optional number row adds 1-0 above letters and symbol pages. Shift has three
+  states: off, one-shot and caps lock (double tap). Each looks different.
   Auto-cap follows field flags and the cursor caps mode.
+- Top bar above the keyboard: SET opens the settings screen, NORMAL / SPLIT / FLOAT
+  switch the key mode for the current orientation, and 123 turns the number row on or
+  off. Floating mode shows a compact centered keyboard panel.
 - Enter follows the field action (Go, Search, Send, Next, Done, Prev) and shows the
   action on the key. It inserts a newline only when no action applies.
 - Backspace deletes the selection first, then one whole character. It never splits an
@@ -23,20 +27,24 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Per-field layouts: number, date and phone fields start on the number page. Email adds
   `@` and `.`. URL adds `/`, `.` and `:`. Password adds `.`, `_` and `-`, has no
   auto-cap, skips long-press accents and never reads the clipboard.
-- Long-press accents: hold a key with alternates (a, e, i, o, u, n, c, y, s, comma,
-  period and others) for 350 ms. Slide to an alternate and lift to type it. Shift gives
-  uppercase alternates (Á, Ñ, ...).
-- Emoji and clipboard: the EMOJI key (`☺`) opens the emoji panel. The PASTE key reads
+- Long-press symbols and accents: hold a key for 350 ms and a popup opens. Slide to
+  pick an alternate and lift to type it. Every letter offers symbols (for example hold
+  Q for ~ and `, hold L for ? and !). Keys with accents list accents first, then
+  symbols. Shift gives uppercase accents (Á, Ñ, ...); comma and period keep their
+  punctuation alternates.
+- Emoji and clipboard: the EMOJI key (`: )`) opens the emoji panel. The PASTE key reads
   the clipboard once and commits its text. Nothing is stored.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
   jitter, and a 9 ms haptic tick. Sound is off in silent and vibrate mode (ringer mode
   is read with no extra permission). Haptics follow the system haptic setting.
-  Sound placeholder files in `app/src/main/res/raw/` are made by
-  `tools/generate_sounds.py` and released as CC0 (public domain).
-- Settings screen: enable/select buttons, test field, live preview, theme (Cassette
-  Terminal, Amber Phosphor, Pocket LCD), sound volume, haptic strength, key height,
-  split mode and split gap. Height, split mode and gap save separately per orientation
-  in `SharedPreferences`. No typed text is saved.
+  Built-in key sounds in `app/src/main/res/raw/` come from the "WOB Rainy 75 PRO
+  (FR4 + Kailh Cocoa)" pack by Laika/Raika. See Sound credits below.
+  `tools/generate_sounds.py` is an old placeholder generator; running it overwrites
+  the current built-in sounds with synthetic samples.
+- Settings screen: enable/select buttons, test field, live preview with the top bar,
+  theme (Cassette Terminal, Amber Phosphor, Pocket LCD), sound volume, haptic strength,
+  key height, key mode (normal, split, floating) and split gap. Height, mode and gap
+  save separately per orientation in `SharedPreferences`. No typed text is saved.
 - Packs: import a `.zip` in the setup screen under PACKS. Packs are data only and never
   run code. Active pack can be changed in the PACKS spinner or set to Built-in default.
   A broken pack falls back to the built-in default.
@@ -65,6 +73,17 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 Out of scope for now: glide typing and voice input.
 Input logic sits behind `EditorBridge`, including the optional offline suggestions and
 basic autocorrect.
+
+## Sound credits
+
+The built-in switch samples in `app/src/main/res/raw/` are four short cuts from the
+"WOB Rainy 75 PRO (FR4 + Kailh Cocoa)" sound pack by Laika/Raika
+(`laika_raika300years_otomad`). The pack states **personal use only**. The original
+author can claim the pack and change its license. Source: the Mechvibes library
+entry, archived from the pack supplied by the user. These samples are not CC0.
+
+`tools/generate_sounds.py` made the earlier synthetic placeholder sounds and is kept
+only as a fallback generator. Do not run it if you want to keep the current samples.
 
 ## Pack format
 
@@ -203,7 +222,7 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 app/src/main/java/com/mechboard/
   layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt    pure Kotlin, JVM-testable
   input/    InputLogic.kt, Suggestions.kt                       controller, shift, enter, layers, emoji, paste, local dictionary
-  render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt  Canvas view, spring travel, popup, suggestion strip
+  render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt  Canvas view, popup, suggestion strip, top bar
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
   settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt, EditTextBridge.kt

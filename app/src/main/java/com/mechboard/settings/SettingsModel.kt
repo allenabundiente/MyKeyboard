@@ -24,7 +24,9 @@ data class KeyboardSettings(
     val soundEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     /** Optional offline suggestions and basic autocorrect. Local only, off by default. */
-    val suggestionsEnabled: Boolean = false
+    val suggestionsEnabled: Boolean = false,
+    /** Adds a number row above the letters. Off by default. */
+    val numberRowEnabled: Boolean = false
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -91,9 +93,9 @@ object SettingsLimits {
         }
     }
 
-    /** Accepts only the two known modes. Anything else falls back to the orientation default. */
+    /** Accepts the known modes. Anything else falls back to the orientation default. */
     fun normalizeMode(raw: String?, orientation: ScreenOrientation, smallestWidthDp: Int): String {
-        if (raw == LayoutConfig.MODE_WHOLE || raw == LayoutConfig.MODE_SPLIT) return raw
+        if (raw == LayoutConfig.MODE_WHOLE || raw == LayoutConfig.MODE_SPLIT || raw == LayoutConfig.MODE_FLOATING) return raw
         return defaultMode(orientation, smallestWidthDp)
     }
 
@@ -135,6 +137,7 @@ object SettingsBackup {
         root["soundEnabled"] = shared.soundEnabled
         root["hapticsEnabled"] = shared.hapticsEnabled
         root["suggestionsEnabled"] = shared.suggestionsEnabled
+        root["numberRowEnabled"] = shared.numberRowEnabled
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
         root["landscape"] = orientationMap(landscape)
@@ -165,9 +168,10 @@ object SettingsBackup {
         val soundEnabled = obj["soundEnabled"] as? Boolean ?: true
         val hapticsEnabled = obj["hapticsEnabled"] as? Boolean ?: true
         val suggestionsEnabled = obj["suggestionsEnabled"] as? Boolean ?: false
+        val numberRowEnabled = obj["numberRowEnabled"] as? Boolean ?: false
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
-        val shared = KeyboardSettings(themeId, volume, hapticMs, soundEnabled, hapticsEnabled, suggestionsEnabled)
+        val shared = KeyboardSettings(themeId, volume, hapticMs, soundEnabled, hapticsEnabled, suggestionsEnabled, numberRowEnabled)
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(
                 mode = SettingsLimits.defaultMode(ScreenOrientation.PORTRAIT, smallestWidthDp),

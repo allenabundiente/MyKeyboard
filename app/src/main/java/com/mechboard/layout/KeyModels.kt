@@ -58,6 +58,7 @@ data class LayoutConfig(
     companion object {
         const val MODE_WHOLE = "whole"
         const val MODE_SPLIT = "split"
+        const val MODE_FLOATING = "floating"
     }
 }
 

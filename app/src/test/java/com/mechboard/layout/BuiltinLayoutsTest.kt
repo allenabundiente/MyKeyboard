@@ -61,6 +61,46 @@ class BuiltinLayoutsTest {
     }
 
     @Test
+    fun everyLetterHasSymbolAlternatesAndFitsPopup() {
+        for (ch in 'a'..'z') {
+            val key = BuiltinLayouts.key(Layer.LETTERS, ch.toString())
+            assertNotNull("missing letter $ch", key)
+            assertTrue("no long-press alternates for $ch", key!!.altCodes.isNotEmpty())
+            assertTrue("too many alternates for $ch", key.altCodes.size <= 12)
+        }
+        val q = BuiltinLayouts.key(Layer.LETTERS, "q")!!
+        assertTrue(q.altCodes.contains("~"))
+        assertTrue(q.altCodes.contains("`"))
+        val a = BuiltinLayouts.key(Layer.LETTERS, "a")!!
+        assertTrue(a.altCodes.contains("á"))
+        assertTrue(a.altCodes.contains("@"))
+    }
+
+    @Test
+    fun numberRowIsAddedOnlyWhereUseful() {
+        val letters = BuiltinLayouts.defaultConfig.layer(Layer.LETTERS)
+        val withNumbers = BuiltinLayouts.numberRowLayer(Layer.LETTERS, letters, show = true)
+        assertEquals(letters.rows.size + 1, withNumbers.rows.size)
+        val first = withNumbers.rows.first()
+        assertEquals(5, first.splitIndex)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), first.keys.map { it.code })
+        // Off, number page and emoji page keep their rows.
+        assertEquals(letters, BuiltinLayouts.numberRowLayer(Layer.LETTERS, letters, show = false))
+        val numbers = BuiltinLayouts.defaultConfig.layer(Layer.NUMBERS)
+        assertEquals(numbers, BuiltinLayouts.numberRowLayer(Layer.NUMBERS, numbers, show = true))
+        val emoji = BuiltinLayouts.defaultConfig.layer(Layer.EMOJI)
+        assertEquals(emoji, BuiltinLayouts.numberRowLayer(Layer.EMOJI, emoji, show = true))
+        // Symbol pages get the row too.
+        val symbols = BuiltinLayouts.defaultConfig.layer(Layer.SYMBOLS1)
+        assertEquals(symbols.rows.size + 1, BuiltinLayouts.numberRowLayer(Layer.SYMBOLS1, symbols, show = true).rows.size)
+    }
+
+    @Test
+    fun emojiKeyUsesSmileyText() {
+        assertEquals(": )", BuiltinLayouts.key(Layer.LETTERS, "emoji")!!.label)
+    }
+
+    @Test
     fun numbersLayerHasAllDigits() {
         val digits = config.layer(Layer.NUMBERS).rows
             .flatMap { it.keys }

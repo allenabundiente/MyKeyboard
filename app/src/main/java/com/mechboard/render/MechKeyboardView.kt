@@ -64,7 +64,9 @@ class MechKeyboardView(context: Context) : View(context) {
     private var config: LayoutConfig = BuiltinLayouts.defaultConfig
     private var layerSpec: LayerSpec = BuiltinLayouts.layer(com.mechboard.layout.Layer.LETTERS)
     private var result: LayoutResult? = null
-    private var splitMode: Boolean = false
+    private var keyboardMode: String = LayoutConfig.MODE_WHOLE
+    private var panelLeft: Float = 0f
+    private var panelRight: Float = 0f
     private var rowHeightDp: Float = KEY_ROW_DP
     private var insetLeft: Int = 0
     private var insetRight: Int = 0
@@ -87,6 +89,7 @@ class MechKeyboardView(context: Context) : View(context) {
     private val skirtPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val ledPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val popupBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val popupSelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val popupBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -172,16 +175,28 @@ class MechKeyboardView(context: Context) : View(context) {
     }
 
     fun setLayer(newLayer: LayerSpec) {
+        val rowCountChanged = layerSpec.rows.size != newLayer.rows.size
         layerSpec = newLayer
+        if (rowCountChanged) requestLayout()
         recomputeLayout()
         invalidate()
     }
 
-    fun setSplitMode(split: Boolean) {
-        if (splitMode == split) return
-        splitMode = split
+    /** Switches between normal (whole), split and floating (compact centered) keyboard. */
+    fun setKeyboardMode(mode: String) {
+        val clean = when (mode) {
+            LayoutConfig.MODE_SPLIT, LayoutConfig.MODE_FLOATING -> mode
+            else -> LayoutConfig.MODE_WHOLE
+        }
+        if (keyboardMode == clean) return
+        keyboardMode = clean
         recomputeLayout()
         invalidate()
+    }
+
+    /** Kept for callers that only need whole and split. */
+    fun setSplitMode(split: Boolean) {
+        setKeyboardMode(if (split) LayoutConfig.MODE_SPLIT else LayoutConfig.MODE_WHOLE)
     }
 
     /** Center gap width in split mode. Clamped to the guide limits. */
@@ -269,18 +284,29 @@ class MechKeyboardView(context: Context) : View(context) {
 
     private fun updateBorderRect() {
         val half = borderWidthPx / 2f
-        borderRect.set(half, half, width - half, height - half)
+        val h = height.toFloat()
+        if (keyboardMode == LayoutConfig.MODE_FLOATING) {
+            borderRect.set(panelLeft + half, half, panelRight - half, h - half)
+        } else {
+            borderRect.set(half, half, width.toFloat() - half, h - half)
+        }
     }
 
     private fun recomputeLayout() {
         if (width <= 0 || height <= 0) return
+        val floating = keyboardMode == LayoutConfig.MODE_FLOATING
+        val screenWidth = (width - insetLeft - insetRight).toFloat().coerceAtLeast(0f)
+        val floatingMargin = if (floating) screenWidth * FLOATING_MARGIN_FRACTION else 0f
+        panelLeft = insetLeft + floatingMargin
+        panelRight = width - insetRight - floatingMargin
         val baseUsable = (width.toFloat() - (paddingPx + insetLeft) - (paddingPx + insetRight)).coerceAtLeast(0f)
-        val shift = if (oneHanded == "left" || oneHanded == "right") baseUsable * ONE_HANDED_FRACTION else 0f
-        val extraLeft = if (oneHanded == "right") shift else 0f
-        val extraRight = if (oneHanded == "left") shift else 0f
+        val oneHandActive = !floating && (oneHanded == "left" || oneHanded == "right")
+        val shift = if (oneHandActive) baseUsable * ONE_HANDED_FRACTION else 0f
+        val extraLeft = floatingMargin + if (oneHandActive && oneHanded == "right") shift else 0f
+        val extraRight = floatingMargin + if (oneHandActive && oneHanded == "left") shift else 0f
         val computed = engine.compute(
             layerSpec,
-            if (splitMode) LayoutConfig.MODE_SPLIT else LayoutConfig.MODE_WHOLE,
+            if (keyboardMode == LayoutConfig.MODE_SPLIT) LayoutConfig.MODE_SPLIT else LayoutConfig.MODE_WHOLE,
             config,
             width.toFloat(),
             height.toFloat(),
@@ -291,6 +317,7 @@ class MechKeyboardView(context: Context) : View(context) {
             paddingPx + insetBottom
         )
         result = computed
+        updateBorderRect()
         applyLayout(computed)
     }
 
@@ -384,7 +411,13 @@ class MechKeyboardView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(theme.chassisBg)
+        if (keyboardMode == LayoutConfig.MODE_FLOATING) {
+            scratch.set(panelLeft, 0f, panelRight, height.toFloat())
+            panelPaint.color = theme.chassisBg
+            canvas.drawRoundRect(scratch, cornerRadiusPx * 1.5f, cornerRadiusPx * 1.5f, panelPaint)
+        } else {
+            canvas.drawColor(theme.chassisBg)
+        }
         if (keyCount == 0) return
 
         val now = drawingTime
@@ -513,6 +546,9 @@ class MechKeyboardView(context: Context) : View(context) {
                 val pid = event.getPointerId(idx)
                 val x = event.getX(idx)
                 val y = event.getY(idx)
+                if (keyboardMode == LayoutConfig.MODE_FLOATING && (x < panelLeft || x > panelRight)) {
+                    return true
+                }
                 val res = result
                 if (res != null) {
                     val keyIdx = engine.hitTest(res, x, y)
@@ -769,6 +805,7 @@ class MechKeyboardView(context: Context) : View(context) {
         const val PADDING_DP = 7f
         const val LONG_PRESS_MS = 350L
         const val ONE_HANDED_FRACTION = 0.24f
+        const val FLOATING_MARGIN_FRACTION = 0.10f
         const val SPACE_SLIDE_STEP_DP = 18f
         const val MAX_ALTERNATES = 12
         private const val POPUP_CELL_W_DP = 32f

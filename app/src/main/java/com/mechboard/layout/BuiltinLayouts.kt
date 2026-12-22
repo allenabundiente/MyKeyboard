@@ -23,6 +23,43 @@ object BuiltinLayouts {
         's' to listOf("ß")
     )
 
+    private val SYMBOL_ALTERNATES: Map<Char, List<String>> = mapOf(
+        'q' to listOf("~", "`"),
+        'w' to listOf("@", "§"),
+        'e' to listOf("€", "£"),
+        'r' to listOf("#", "$"),
+        't' to listOf("%", "™"),
+        'y' to listOf("¥", "°"),
+        'u' to listOf("_", "µ"),
+        'i' to listOf("|", "¡"),
+        'o' to listOf("°", "•"),
+        'p' to listOf("+", "="),
+        'a' to listOf("@", "&"),
+        's' to listOf("$", "§"),
+        'd' to listOf("#", "%"),
+        'f' to listOf("-", "_"),
+        'g' to listOf("(", ")"),
+        'h' to listOf("/", "\\"),
+        'j' to listOf(":", ";"),
+        'k' to listOf("\"", "'"),
+        'l' to listOf("?", "!"),
+        'z' to listOf("<", ">"),
+        'x' to listOf("×", "÷"),
+        'c' to listOf("€", "¢"),
+        'v' to listOf("=", "+"),
+        'b' to listOf("[", "]"),
+        'n' to listOf("~", "^"),
+        'm' to listOf("©", "®")
+    )
+
+    private val NUMBER_ROW = RowSpec(5, symbols("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"))
+
+    /** Adds a number row above [spec] when [show] is true, except on number and emoji pages. */
+    fun numberRowLayer(layer: Layer, spec: LayerSpec, show: Boolean): LayerSpec {
+        if (!show || layer == Layer.NUMBERS || layer == Layer.EMOJI) return spec
+        return LayerSpec(listOf(NUMBER_ROW) + spec.rows)
+    }
+
     private fun keyId(code: String): String {
         if (code.length == 1 && code[0] in 'a'..'z') return code
         return "sym_" + Integer.toHexString(code.codePointAt(0))
@@ -37,7 +74,7 @@ object BuiltinLayouts {
             action = KeyAction.CHARACTER,
             weight = 1f,
             category = ALPHA,
-            altCodes = ACCENTS[ch] ?: emptyList()
+            altCodes = (ACCENTS[ch] ?: emptyList()) + (SYMBOL_ALTERNATES[ch] ?: emptyList())
         )
     }
 
@@ -74,7 +111,7 @@ object BuiltinLayouts {
     private val LAYER_SYM1 = layerKey("layer_sym1", "=\\<", KeyAction.LAYER_SYMBOLS1)
     private val LAYER_SYM2 = layerKey("layer_sym2", "MORE", KeyAction.LAYER_SYMBOLS2)
     private val LAYER_123_FROM_SYM2 = layerKey("layer_sym2_to_123", "123", KeyAction.LAYER_NUMBERS)
-    private val EMOJI_KEY = layerKey("emoji", "\u263A", KeyAction.EMOJI, weight = 0.85f)
+    private val EMOJI_KEY = layerKey("emoji", ": )", KeyAction.EMOJI, weight = 0.85f)
     private val PASTE_KEY = layerKey("paste", "PASTE", KeyAction.PASTE, weight = 0.95f)
 
     private fun quick(code: String, alt: List<String> = emptyList()): KeySpec =

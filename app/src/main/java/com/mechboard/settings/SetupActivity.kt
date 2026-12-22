@@ -16,6 +16,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
@@ -32,6 +33,7 @@ import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.PackRepository
 import com.mechboard.pack.PackZip
 import com.mechboard.render.BuiltinThemes
+import com.mechboard.render.KeyboardToolbar
 import com.mechboard.render.MechKeyboardView
 import com.mechboard.render.SuggestionBar
 import java.io.ByteArrayOutputStream
@@ -49,6 +51,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var statusText: TextView
     private lateinit var testField: EditText
     private lateinit var previewView: MechKeyboardView
+    private lateinit var previewToolbar: KeyboardToolbar
     private lateinit var suggestionBar: SuggestionBar
     private lateinit var controller: InputController
     private lateinit var store: SettingsStore
@@ -56,6 +59,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private var activePack: PackRepository.ActivePack? = null
     private var feedback: FeedbackEngine? = null
     private var previewLayer: Layer? = null
+    private var previewNumberRow: Boolean = false
 
     private lateinit var orientationLabel: TextView
     private lateinit var themeSpinner: Spinner
@@ -66,7 +70,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var suggestionsSwitch: CheckBox
     private lateinit var heightLabel: TextView
     private lateinit var heightSeek: SeekBar
-    private lateinit var splitSwitch: CheckBox
+    private lateinit var modeSpinner: Spinner
     private lateinit var gapLabel: TextView
     private lateinit var gapSeek: SeekBar
     private lateinit var oneHandedSpinner: Spinner
@@ -91,6 +95,27 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         feedback = FeedbackEngine(this)
         previewView = MechKeyboardView(this)
         previewView.listener = this
+        previewToolbar = KeyboardToolbar(this)
+        previewToolbar.listener = object : KeyboardToolbar.Listener {
+            override fun onSettingsClicked() {
+                val target = findViewById<View>(R.id.themeLabel) ?: return
+                findViewById<ScrollView>(R.id.setupScroll)?.smoothScrollTo(0, target.top)
+            }
+
+            override fun onModeSelected(mode: String) {
+                updateOrientationSettings { it.copy(mode = mode) }
+                loadSettingsIntoControls()
+                applyOrientationToPreview()
+                refreshOrientationLabels()
+            }
+
+            override fun onNumberRowToggled(enabled: Boolean) {
+                store.saveNumberRowEnabled(enabled)
+                previewToolbar.setNumberRow(enabled)
+                previewLayer = null
+                syncPreview(force = true)
+            }
+        }
         suggestionBar = SuggestionBar(this)
         suggestionBar.listener = object : SuggestionBar.Listener {
             override fun onSuggestionSelected(text: String) {
@@ -102,6 +127,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         val previewStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(
+                previewToolbar,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
             addView(
                 suggestionBar,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -147,7 +176,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         suggestionsSwitch = findViewById(R.id.suggestionsSwitch)
         heightLabel = findViewById(R.id.heightLabel)
         heightSeek = findViewById(R.id.heightSeek)
-        splitSwitch = findViewById(R.id.splitSwitch)
+        modeSpinner = findViewById(R.id.modeSpinner)
         gapLabel = findViewById(R.id.gapLabel)
         gapSeek = findViewById(R.id.gapSeek)
         oneHandedSpinner = findViewById(R.id.oneHandedSpinner)
@@ -228,13 +257,27 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             }
         ))
 
-        splitSwitch.setOnCheckedChangeListener { _, checked ->
-            if (loadingControls) return@setOnCheckedChangeListener
-            updateOrientationSettings {
-                it.copy(mode = if (checked) LayoutConfig.MODE_SPLIT else LayoutConfig.MODE_WHOLE)
+        val modeAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            listOf("Keyboard mode: normal", "Keyboard mode: split", "Keyboard mode: floating")
+        )
+        modeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        modeSpinner.adapter = modeAdapter
+        modeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingControls) return
+                val mode = when (position) {
+                    1 -> LayoutConfig.MODE_SPLIT
+                    2 -> LayoutConfig.MODE_FLOATING
+                    else -> LayoutConfig.MODE_WHOLE
+                }
+                updateOrientationSettings { it.copy(mode = mode) }
+                applyOrientationToPreview()
+                refreshOrientationLabels()
             }
-            applyOrientationToPreview()
-            refreshOrientationLabels()
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
 
         suggestionsSwitch.setOnCheckedChangeListener { _, checked ->
@@ -446,7 +489,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         controller.suggestionsEnabled = shared.suggestionsEnabled
         heightSeek.progress = (layout.rowHeightDp - SettingsLimits.MIN_ROW_HEIGHT_DP).roundToInt()
             .coerceIn(0, heightSeek.max)
-        splitSwitch.isChecked = layout.mode == LayoutConfig.MODE_SPLIT
+        modeSpinner.setSelection(
+            when (layout.mode) {
+                LayoutConfig.MODE_SPLIT -> 1
+                LayoutConfig.MODE_FLOATING -> 2
+                else -> 0
+            }
+        )
         gapSeek.progress = layout.splitGapDp.roundToInt().coerceIn(0, gapSeek.max)
         oneHandedSpinner.setSelection(
             when (layout.oneHanded) {
@@ -489,6 +538,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val palette = activePack?.pack?.theme ?: BuiltinThemes.byId(shared.themeId)
         previewView.setThemePalette(palette)
         suggestionBar.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
+        previewToolbar.setColors(
+            palette.chassisBg,
+            palette.colorsFor("alpha", "alpha").face,
+            palette.shiftOneShot.face,
+            palette.shiftOneShot.text
+        )
+        previewToolbar.setNumberRow(shared.numberRowEnabled)
     }
 
     /** Height, split mode and split gap are read for the current orientation. */
@@ -496,8 +552,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val layout = store.orientationSettings()
         previewView.setRowHeightDp(layout.rowHeightDp)
         previewView.setSplitGapDp(layout.splitGapDp)
-        previewView.setSplitMode(layout.mode == LayoutConfig.MODE_SPLIT)
+        previewView.setKeyboardMode(layout.mode)
         previewView.setOneHanded(layout.oneHanded)
+        previewToolbar.setMode(layout.mode)
     }
 
     private fun applyActivePackToPreview() {
@@ -549,15 +606,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     }
 
     private fun syncPreview(force: Boolean) {
-        if (force || previewLayer != controller.layer) {
+        val showNumbers = store.keyboardSettings().numberRowEnabled
+        if (force || previewLayer != controller.layer || previewNumberRow != showNumbers) {
             previewLayer = controller.layer
+            previewNumberRow = showNumbers
             val pack = activePack?.pack
-            val spec = if (pack != null) {
+            val baseSpec = if (pack != null) {
                 pack.layout.layer(controller.layer)
             } else {
                 BuiltinLayouts.layer(controller.profile, controller.layer)
             }
-            previewView.setLayer(spec)
+            previewView.setLayer(BuiltinLayouts.numberRowLayer(controller.layer, baseSpec, showNumbers))
         }
         previewView.setShiftState(controller.shift.state)
         previewView.setEnterLabel(controller.enterLabel)

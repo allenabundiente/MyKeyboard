@@ -65,33 +65,29 @@ class FeedbackEngine(context: Context) {
     fun triggerPress(category: String) {
         val id: Int
         val profileVolume: Float
-        val profilePitch: Float
         when (category) {
             "modifier" -> {
                 id = modifierId
                 profileVolume = 0.9f
-                profilePitch = 0.88f
             }
             "accent" -> {
                 id = accentId
                 profileVolume = 1.0f
-                profilePitch = 0.94f
             }
             "space" -> {
                 id = spaceId
                 profileVolume = 1.0f
-                profilePitch = 0.80f
             }
             else -> {
                 id = alphaId
                 profileVolume = 1.0f
-                profilePitch = 1.0f
             }
         }
 
         if (soundEnabled && globalVolume > 0f && !isSilentOrVibrate()) {
+            // Each built-in key type has its own recorded sample, so play it at natural pitch.
             val jitter = Random.nextFloat() * 2f * pitchJitter - pitchJitter
-            val rate = (basePitch * profilePitch + jitter).coerceIn(0.5f, 2.0f)
+            val rate = (basePitch + jitter).coerceIn(0.5f, 2.0f)
             val vol = (globalVolume * profileVolume).coerceIn(0f, 1f)
             if (vol > 0f) soundPool.play(id, vol, vol, 1, 0, rate)
         }
