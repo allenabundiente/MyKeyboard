@@ -65,6 +65,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var splitSwitch: CheckBox
     private lateinit var gapLabel: TextView
     private lateinit var gapSeek: SeekBar
+    private lateinit var oneHandedSpinner: Spinner
     private var loadingControls = false
 
     private lateinit var packSpinner: Spinner
@@ -124,6 +125,29 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         splitSwitch = findViewById(R.id.splitSwitch)
         gapLabel = findViewById(R.id.gapLabel)
         gapSeek = findViewById(R.id.gapSeek)
+        oneHandedSpinner = findViewById(R.id.oneHandedSpinner)
+
+        val oneHandedAdapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            listOf("One-handed: off", "One-handed: left thumb", "One-handed: right thumb")
+        )
+        oneHandedAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        oneHandedSpinner.adapter = oneHandedAdapter
+        oneHandedSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingControls) return
+                val mode = when (position) {
+                    1 -> SettingsLimits.ONE_HANDED_LEFT
+                    2 -> SettingsLimits.ONE_HANDED_RIGHT
+                    else -> SettingsLimits.ONE_HANDED_OFF
+                }
+                updateOrientationSettings { it.copy(oneHanded = mode) }
+                applyOrientationToPreview()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
 
         val adapter = ArrayAdapter(
             this,
@@ -193,6 +217,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         packSpinner = findViewById(R.id.packSpinner)
         packStatus = findViewById(R.id.packStatus)
         findViewById<Button>(R.id.btnImportPack).setOnClickListener { launchPackPicker() }
+        findViewById<Button>(R.id.btnExportSettings).setOnClickListener { launchSettingsExport() }
+        findViewById<Button>(R.id.btnImportSettings).setOnClickListener { launchSettingsImport() }
         packSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (loadingPacks) return
@@ -239,9 +265,74 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_IMPORT_PACK || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return
-        importPackFromUri(uri)
+        when (requestCode) {
+            REQUEST_IMPORT_PACK -> importPackFromUri(uri)
+            REQUEST_EXPORT_SETTINGS -> exportSettingsToUri(uri)
+            REQUEST_IMPORT_SETTINGS -> importSettingsFromUri(uri)
+        }
+    }
+
+    private fun launchSettingsExport() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "mechboard-settings.json")
+        }
+        try {
+            startActivityForResult(intent, REQUEST_EXPORT_SETTINGS)
+        } catch (_: Exception) {
+            packStatus.text = "Export failed: no file picker found"
+        }
+    }
+
+    private fun launchSettingsImport() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
+        }
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_SETTINGS)
+        } catch (_: Exception) {
+            packStatus.text = "Import failed: no file picker found"
+        }
+    }
+
+    private fun exportSettingsToUri(uri: Uri) {
+        val ok = try {
+            contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(store.exportBackup().toByteArray(Charsets.UTF_8))
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+        packStatus.text = if (ok) "Settings exported. The file holds settings only." else "Export failed: could not write the file"
+    }
+
+    private fun importSettingsFromUri(uri: Uri) {
+        val bytes = try {
+            contentResolver.openInputStream(uri)?.use { readLimited(it, MAX_SETTINGS_BACKUP_BYTES + 1) }
+        } catch (_: Exception) {
+            null
+        }
+        if (bytes == null || bytes.size > MAX_SETTINGS_BACKUP_BYTES) {
+            packStatus.text = "Import failed: could not read the settings file"
+            return
+        }
+        val text = bytes.decodeToString()
+        if (!store.importBackup(text)) {
+            packStatus.text = "Import failed: not a MechBoard settings file"
+            return
+        }
+        loadActivePack()
+        loadPackList()
+        applyActivePackToPreview()
+        loadSettingsIntoControls()
+        refreshPackStatus()
+        packStatus.text = "Settings imported."
     }
 
     private fun importPackFromUri(uri: Uri) {
@@ -323,6 +414,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             .coerceIn(0, heightSeek.max)
         splitSwitch.isChecked = layout.mode == LayoutConfig.MODE_SPLIT
         gapSeek.progress = layout.splitGapDp.roundToInt().coerceIn(0, gapSeek.max)
+        oneHandedSpinner.setSelection(
+            when (layout.oneHanded) {
+                SettingsLimits.ONE_HANDED_LEFT -> 1
+                SettingsLimits.ONE_HANDED_RIGHT -> 2
+                else -> 0
+            }
+        )
         loadingControls = false
 
         refreshSharedLabels()
@@ -362,6 +460,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         previewView.setRowHeightDp(layout.rowHeightDp)
         previewView.setSplitGapDp(layout.splitGapDp)
         previewView.setSplitMode(layout.mode == LayoutConfig.MODE_SPLIT)
+        previewView.setOneHanded(layout.oneHanded)
     }
 
     private fun applyActivePackToPreview() {
@@ -396,6 +495,14 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             feedback?.triggerPress(key.category)
             syncPreview(force = false)
         }
+    }
+
+    override fun onPopupTick() {
+        feedback?.triggerPopupTick()
+    }
+
+    override fun onSpaceSlide(direction: Int) {
+        controller.moveCursor(direction)
     }
 
     override fun onDestroy() {
@@ -442,5 +549,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     private companion object {
         const val REQUEST_IMPORT_PACK = 4001
+        const val REQUEST_EXPORT_SETTINGS = 4002
+        const val REQUEST_IMPORT_SETTINGS = 4003
+        const val MAX_SETTINGS_BACKUP_BYTES = 64 * 1024
     }
 }

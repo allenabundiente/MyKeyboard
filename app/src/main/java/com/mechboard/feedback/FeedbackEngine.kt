@@ -101,11 +101,35 @@ class FeedbackEngine(context: Context) {
             if (!v.hasVibrator()) return
             if (!systemHapticsEnabled()) return
             try {
-                v.vibrate(VibrationEffect.createOneShot(hapticMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                val amplitude = if (v.hasAmplitudeControl()) amplitudeFor(category) else VibrationEffect.DEFAULT_AMPLITUDE
+                v.vibrate(VibrationEffect.createOneShot(hapticMs, amplitude))
             } catch (_: Exception) {
                 // Some devices reject vibration in special modes; ignore.
             }
         }
+    }
+
+    /** A short, light tick when the accent popup opens or its selection moves. */
+    fun triggerPopupTick() {
+        if (!hapticsEnabled || hapticMs <= 0L) return
+        val v = vibrator ?: return
+        if (!v.hasVibrator()) return
+        if (!systemHapticsEnabled()) return
+        try {
+            val ms = minOf(hapticMs, POPUP_TICK_MS)
+            val amplitude = if (v.hasAmplitudeControl()) POPUP_TICK_AMPLITUDE else VibrationEffect.DEFAULT_AMPLITUDE
+            v.vibrate(VibrationEffect.createOneShot(ms, amplitude))
+        } catch (_: Exception) {
+            // Ignore devices that reject vibration in special modes.
+        }
+    }
+
+    /** Modifier keys feel deeper than letters on devices with amplitude control. */
+    private fun amplitudeFor(category: String): Int = when (category) {
+        "modifier" -> 255
+        "accent" -> 230
+        "space" -> 170
+        else -> 200
     }
 
     /**
@@ -163,5 +187,7 @@ class FeedbackEngine(context: Context) {
 
     private companion object {
         const val HAPTIC_FEEDBACK_SETTING = "haptic_feedback_enabled"
+        const val POPUP_TICK_MS = 5L
+        const val POPUP_TICK_AMPLITUDE = 120
     }
 }

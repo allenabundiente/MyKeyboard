@@ -52,4 +52,13 @@ class EditTextBridge(private val edit: EditText) : EditorBridge {
     override fun pasteFromClipboard() {
         edit.onTextContextMenuItem(android.R.id.paste)
     }
+
+    override fun moveCursorBy(direction: Int) {
+        val length = edit.text.length
+        val a = edit.selectionStart
+        val b = edit.selectionEnd
+        if (a < 0 || b < 0) return
+        val target = (a + direction).coerceIn(0, length)
+        edit.setSelection(target)
+    }
 }

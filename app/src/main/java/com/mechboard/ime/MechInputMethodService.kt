@@ -129,6 +129,14 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         }
     }
 
+    override fun onPopupTick() {
+        feedback?.triggerPopupTick()
+    }
+
+    override fun onSpaceSlide(direction: Int) {
+        if (::controller.isInitialized) controller.moveCursor(direction)
+    }
+
     private fun startBackspaceRepeat() {
         stopBackspaceRepeat()
         backspaceHeld = true
@@ -153,6 +161,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         view.setRowHeightDp(orientation.rowHeightDp)
         view.setSplitGapDp(orientation.splitGapDp)
         view.setSplitMode(orientation.mode == LayoutConfig.MODE_SPLIT)
+        view.setOneHanded(orientation.oneHanded)
         syncView(forceLayer)
     }
 
@@ -239,6 +248,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             }
             if (text.isNullOrEmpty()) return
             currentInputConnection?.commitText(text, 1)
+        }
+
+        override fun moveCursorBy(direction: Int) {
+            val ic = currentInputConnection ?: return
+            val code = if (direction < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
         }
     }
 }

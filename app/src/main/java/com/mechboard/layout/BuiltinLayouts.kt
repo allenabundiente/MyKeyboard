@@ -65,7 +65,7 @@ object BuiltinLayouts {
     private val SPACE_L = KeySpec(id = "space_l", label = "SPACE", code = " ", action = KeyAction.SPACE, weight = 2.6f, category = SPACE_CATEGORY)
     private val SPACE_R = KeySpec(id = "space_r", label = "SPACE", code = " ", action = KeyAction.SPACE, weight = 2.6f, category = SPACE_CATEGORY)
     private val COMMA = sym(",", alt = listOf(";", "(", ")", "¿"))
-    private val PERIOD = sym(".", alt = listOf("!", "?", "…", "¡"))
+    private val PERIOD = sym(".", alt = listOf("!", "?", "…", "¡", ".com"))
     private val QUESTION = sym("?", alt = listOf("¿"))
     private val EXCLAMATION = sym("!", alt = listOf("¡"))
 
@@ -90,7 +90,7 @@ object BuiltinLayouts {
 
     private val QUICK_AT = quick("@", listOf("_", "-"))
     private val QUICK_SLASH = quick("/")
-    private val QUICK_DOT = quick(".", listOf("!", "?", "…", "¡"))
+    private val QUICK_DOT = quick(".", listOf("!", "?", "…", "¡", ".com"))
     private val QUICK_COLON = quick(":")
     private val QUICK_DASH = quick("-")
     private val QUICK_UNDERSCORE = quick("_")

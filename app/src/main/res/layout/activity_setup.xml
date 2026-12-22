@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:fontFamily="monospace"
-            android:text="Retro mechanical keyboard. Phase 5: emoji, paste and lock screen."
+            android:text="Retro mechanical keyboard. Test fields, one-handed mode and settings backup."
             android:textColor="@color/accent_orange"
             android:textSize="12sp" />
 
@@ -76,6 +76,109 @@
             android:textColor="@color/key_cream"
             android:textColorHint="@color/ink_dim"
             android:textSize="16sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="monospace"
+            android:text="FIELD TEST FIELDS"
+            android:textColor="@color/accent_teal"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="Tap one to test the real keyboard and its field layout."
+            android:textColor="@color/ink_dim"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/fieldEmail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/edit_bg"
+            android:fontFamily="monospace"
+            android:hint="Email field"
+            android:inputType="textEmailAddress"
+            android:padding="10dp"
+            android:textColor="@color/key_cream"
+            android:textColorHint="@color/ink_dim"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/fieldUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/edit_bg"
+            android:fontFamily="monospace"
+            android:hint="URL field"
+            android:inputType="textUri"
+            android:padding="10dp"
+            android:textColor="@color/key_cream"
+            android:textColorHint="@color/ink_dim"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/fieldNumber"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/edit_bg"
+            android:fontFamily="monospace"
+            android:hint="Number field"
+            android:inputType="number"
+            android:padding="10dp"
+            android:textColor="@color/key_cream"
+            android:textColorHint="@color/ink_dim"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/fieldPhone"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/edit_bg"
+            android:fontFamily="monospace"
+            android:hint="Phone field"
+            android:inputType="phone"
+            android:padding="10dp"
+            android:textColor="@color/key_cream"
+            android:textColorHint="@color/ink_dim"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/fieldPassword"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/edit_bg"
+            android:fontFamily="monospace"
+            android:hint="Password field"
+            android:inputType="textPassword"
+            android:padding="10dp"
+            android:textColor="@color/key_cream"
+            android:textColorHint="@color/ink_dim"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/fieldSearch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/edit_bg"
+            android:fontFamily="monospace"
+            android:hint="Search field"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:padding="10dp"
+            android:textColor="@color/key_cream"
+            android:textColorHint="@color/ink_dim"
+            android:textSize="15sp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -200,6 +303,21 @@
             android:max="160" />
 
         <TextView
+            android:id="@+id/oneHandedLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:fontFamily="monospace"
+            android:text="One-handed mode (this orientation)"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <Spinner
+            android:id="@+id/oneHandedSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
@@ -221,6 +339,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp" />
+
+        <Button
+            android:id="@+id/btnExportSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="EXPORT SETTINGS (.json)" />
+
+        <Button
+            android:id="@+id/btnImportSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="IMPORT SETTINGS (.json)" />
 
         <TextView
             android:id="@+id/packStatus"

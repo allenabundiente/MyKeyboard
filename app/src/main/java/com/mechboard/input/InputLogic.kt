@@ -395,6 +395,13 @@ class InputController(
     /** One repeat step while backspace is held. */
     fun repeatBackspace() = backspace()
 
+    /** Moves the cursor left (direction < 0) or right (direction > 0), used by the space bar slide. */
+    fun moveCursor(direction: Int) {
+        if (direction == 0) return
+        editor.moveCursorBy(if (direction > 0) 1 else -1)
+        clearLastCharacter()
+    }
+
     private fun trackAutoCap(text: String, isSpace: Boolean) {
         val last = text[text.length - 1]
         when (autoCapMode) {
@@ -440,5 +447,7 @@ interface EditorBridge {
     fun performEditorAction(action: Int)
     /** Reads the clipboard once and commits its text. Never stores it. */
     fun pasteFromClipboard() {}
+    /** Moves the editor cursor by one step left (-1) or right (+1). */
+    fun moveCursorBy(direction: Int) {}
 }
 

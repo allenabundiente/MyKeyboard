@@ -16,6 +16,7 @@ private class FakeEditor(initial: String = "") : EditorBridge {
     var lastDeleteCodePoints = 0
     var pastes = 0
     val actions = mutableListOf<Int>()
+    val cursorMoves = mutableListOf<Int>()
 
     override fun commitText(text: String) {
         this.text.append(text)
@@ -51,6 +52,10 @@ private class FakeEditor(initial: String = "") : EditorBridge {
 
     override fun pasteFromClipboard() {
         pastes++
+    }
+
+    override fun moveCursorBy(direction: Int) {
+        cursorMoves.add(direction)
     }
 }
 
@@ -536,6 +541,17 @@ class InputControllerTest {
         assertTrue(pwd.alternatesFor(lettersKey("a")).isEmpty())
         assertFalse(pwd.commitAlternate(lettersKey("a"), "\u00e1"))
         assertEquals("a", pwdEditor.text.toString())
+    }
+
+    @Test
+    fun spaceSlideCursorMoveDelegatesToEditor() {
+        val editor = FakeEditor("abc")
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.moveCursor(1)
+        c.moveCursor(-1)
+        c.moveCursor(0)
+        assertEquals(listOf(1, -1), editor.cursorMoves)
     }
 
     @Test

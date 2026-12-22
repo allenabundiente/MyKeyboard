@@ -86,6 +86,59 @@ class SettingsModelTest {
     }
 
     @Test
+    fun oneHandedModeIsNormalized() {
+        assertEquals(SettingsLimits.ONE_HANDED_OFF, SettingsLimits.normalizeOneHanded(null))
+        assertEquals(SettingsLimits.ONE_HANDED_OFF, SettingsLimits.normalizeOneHanded("sideways"))
+        assertEquals(SettingsLimits.ONE_HANDED_LEFT, SettingsLimits.normalizeOneHanded("left"))
+        assertEquals(SettingsLimits.ONE_HANDED_RIGHT, SettingsLimits.normalizeOneHanded("right"))
+        val raw = OrientationSettings(mode = "whole", rowHeightDp = 52f, splitGapDp = 64f, oneHanded = "left")
+        assertEquals("left", SettingsLimits.normalizeOrientationSettings(raw, ScreenOrientation.PORTRAIT, 400).oneHanded)
+        val bad = raw.copy(oneHanded = "both")
+        assertEquals(SettingsLimits.ONE_HANDED_OFF, SettingsLimits.normalizeOrientationSettings(bad, ScreenOrientation.PORTRAIT, 400).oneHanded)
+    }
+
+    @Test
+    fun backupRoundTripAndClamping() {
+        val shared = KeyboardSettings(
+            themeId = "amber",
+            soundVolume = 0.4f,
+            hapticMs = 15L,
+            soundEnabled = false,
+            hapticsEnabled = true
+        )
+        val portrait = OrientationSettings("whole", 60f, 80f, "left")
+        val landscape = OrientationSettings("split", 72f, 120f, "right")
+        val text = SettingsBackup.encode(shared, portrait, landscape, "my_pack")
+        val backup = SettingsBackup.decode(text, 800)!!
+        assertEquals(shared, backup.shared)
+        assertEquals(portrait, backup.portrait)
+        assertEquals(landscape, backup.landscape)
+        assertEquals("my_pack", backup.activePackId)
+
+        // Out-of-range values are clamped and unsafe pack ids are dropped.
+        val tampered = text.replace("\"soundVolume\":0.4", "\"soundVolume\":9.0").replace("\"my_pack\"", "\"../bad\"")
+        val clamped = SettingsBackup.decode(tampered, 800)!!
+        assertEquals(1f, clamped.shared.soundVolume)
+        org.junit.Assert.assertNull(clamped.activePackId)
+
+        // Bad input returns null or safe defaults.
+        org.junit.Assert.assertNull(SettingsBackup.decode("nope", 800))
+        org.junit.Assert.assertNull(SettingsBackup.decode("{\"version\":2}", 800))
+        org.junit.Assert.assertNull(SettingsBackup.decode("[]", 800))
+        val badOrient = SettingsBackup.decode(
+            """{"version":1,"portrait":{"mode":"bogus","oneHanded":"sideways","rowHeightDp":999,"splitGapDp":-5}}""",
+            800
+        )!!
+        assertEquals(LayoutConfig.MODE_WHOLE, badOrient.portrait.mode)
+        assertEquals("off", badOrient.portrait.oneHanded)
+        assertEquals(80f, badOrient.portrait.rowHeightDp)
+        assertEquals(0f, badOrient.portrait.splitGapDp)
+        assertEquals(LayoutConfig.MODE_SPLIT, badOrient.landscape.mode)
+        assertEquals(48f, badOrient.landscape.rowHeightDp)
+        assertEquals("off", badOrient.landscape.oneHanded)
+    }
+
+    @Test
     fun orientationAndThemeLookups() {
         assertEquals(ScreenOrientation.PORTRAIT, SettingsLimits.orientationFor(isLandscape = false))
         assertEquals(ScreenOrientation.LANDSCAPE, SettingsLimits.orientationFor(isLandscape = true))

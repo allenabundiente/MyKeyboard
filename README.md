@@ -42,6 +42,18 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   A broken pack falls back to the built-in default.
 - Direct Boot: the IME service is `directBootAware`; settings and packs use
   device-protected storage, so MechBoard works on the lock screen before the first unlock.
+- Field test fields: the setup screen has email, URL, number, phone, password and
+  search fields. Tap one to test the real keyboard and its field layout.
+- One-handed mode: shift the keys to the left or right thumb, saved per orientation.
+- Space bar cursor slide: drag left or right on a space key to move the cursor one step
+  at a time (18 dp per step).
+- Haptic detail: per-key vibration amplitude on devices that support amplitude control.
+  A light tick also plays when the accent popup opens or its selection moves.
+- URL helper: long-press `.` for `.com` (also `!`, `?`, `…`, `¡`).
+- Settings backup: export and import settings as a plain JSON file through the system
+  file picker. The file holds settings only, never typed text.
+- Accessibility basics: the keyboard view has a content description for screen readers.
+  Full key-by-key screen reader navigation is not built yet.
 - Rendering: one Canvas; `onDraw` allocates nothing. `onMeasure` sets height from the
   row count and key height, not a fixed dp value.
 

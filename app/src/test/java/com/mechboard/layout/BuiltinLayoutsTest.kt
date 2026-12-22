@@ -81,6 +81,7 @@ class BuiltinLayoutsTest {
             assertNotNull(key)
             assertTrue("missing $accented on $base", key!!.altCodes.contains(accented))
         }
+        assertTrue(BuiltinLayouts.key(Layer.LETTERS, "sym_2e")!!.altCodes.contains(".com"))
     }
 
     @Test

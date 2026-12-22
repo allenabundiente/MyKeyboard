@@ -43,7 +43,8 @@ class SettingsStore(context: Context) {
         val stored = OrientationSettings(
             mode = readString("${prefix}_mode") ?: defaults.mode,
             rowHeightDp = readFloat("${prefix}_height_dp", defaults.rowHeightDp),
-            splitGapDp = readFloat("${prefix}_gap_dp", defaults.splitGapDp)
+            splitGapDp = readFloat("${prefix}_gap_dp", defaults.splitGapDp),
+            oneHanded = SettingsLimits.normalizeOneHanded(readString("${prefix}_one_handed"))
         )
         return SettingsLimits.normalizeOrientationSettings(stored, orientation, smallestWidthDp)
     }
@@ -55,7 +56,32 @@ class SettingsStore(context: Context) {
             .putString("${prefix}_mode", clean.mode)
             .putFloat("${prefix}_height_dp", clean.rowHeightDp)
             .putFloat("${prefix}_gap_dp", clean.splitGapDp)
+            .putString("${prefix}_one_handed", clean.oneHanded)
             .apply()
+    }
+
+    /** Settings-only backup text for sharing or moving to a new phone. */
+    fun exportBackup(): String = SettingsBackup.encode(
+        keyboardSettings(),
+        orientationSettings(ScreenOrientation.PORTRAIT),
+        orientationSettings(ScreenOrientation.LANDSCAPE),
+        activePackId()
+    )
+
+    fun importBackup(text: String): Boolean {
+        val backup = SettingsBackup.decode(text, smallestWidthDp) ?: return false
+        val shared = backup.shared
+        prefs.edit()
+            .putString(KEY_THEME, shared.themeId)
+            .putFloat(KEY_SOUND_VOLUME, shared.soundVolume)
+            .putInt(KEY_HAPTIC_MS, shared.hapticMs.toInt())
+            .putBoolean(KEY_SOUND_ENABLED, shared.soundEnabled)
+            .putBoolean(KEY_HAPTICS_ENABLED, shared.hapticsEnabled)
+            .apply()
+        saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
+        saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
+        saveActivePack(backup.activePackId)
+        return true
     }
 
     fun saveTheme(themeId: String) {

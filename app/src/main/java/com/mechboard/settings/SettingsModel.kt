@@ -1,6 +1,8 @@
 package com.mechboard.settings
 
 import com.mechboard.layout.LayoutConfig
+import com.mechboard.pack.Json
+import com.mechboard.pack.JsonParseException
 import com.mechboard.render.BuiltinThemes
 
 /** Screen orientation, used as the key for saved keyboard settings. */
@@ -10,7 +12,8 @@ enum class ScreenOrientation { PORTRAIT, LANDSCAPE }
 data class OrientationSettings(
     val mode: String,
     val rowHeightDp: Float,
-    val splitGapDp: Float
+    val splitGapDp: Float,
+    val oneHanded: String = SettingsLimits.ONE_HANDED_OFF
 )
 
 /** Sound, haptic and theme settings shared by both orientations. */
@@ -36,6 +39,14 @@ object SettingsLimits {
     const val MAX_HAPTIC_MS = 20L
     /** Screens at least this wide (smallest width) count as tablets: landscape defaults to split. */
     const val TABLET_SMALLEST_WIDTH_DP = 600
+    const val ONE_HANDED_OFF = "off"
+    const val ONE_HANDED_LEFT = "left"
+    const val ONE_HANDED_RIGHT = "right"
+    val ONE_HANDED_MODES = setOf(ONE_HANDED_OFF, ONE_HANDED_LEFT, ONE_HANDED_RIGHT)
+
+    /** Only off, left and right are accepted; anything else turns one-handed mode off. */
+    fun normalizeOneHanded(raw: String?): String =
+        if (raw != null && raw in ONE_HANDED_MODES) raw else ONE_HANDED_OFF
 
     fun orientationFor(isLandscape: Boolean): ScreenOrientation =
         if (isLandscape) ScreenOrientation.LANDSCAPE else ScreenOrientation.PORTRAIT
@@ -91,6 +102,91 @@ object SettingsLimits {
     ): OrientationSettings = OrientationSettings(
         mode = normalizeMode(settings.mode, orientation, smallestWidthDp),
         rowHeightDp = rowHeightDp(settings.rowHeightDp, orientation),
-        splitGapDp = splitGapDp(settings.splitGapDp)
+        splitGapDp = splitGapDp(settings.splitGapDp),
+        oneHanded = normalizeOneHanded(settings.oneHanded)
     )
+}
+
+/** Plain-text settings backup. It holds settings only, never typed text. */
+object SettingsBackup {
+    const val VERSION = 1
+    private const val MAX_BYTES = 64 * 1024
+
+    data class Backup(
+        val shared: KeyboardSettings,
+        val portrait: OrientationSettings,
+        val landscape: OrientationSettings,
+        val activePackId: String?
+    )
+
+    fun encode(
+        shared: KeyboardSettings,
+        portrait: OrientationSettings,
+        landscape: OrientationSettings,
+        activePackId: String?
+    ): String {
+        val root = LinkedHashMap<String, Any?>()
+        root["version"] = VERSION
+        root["theme"] = shared.themeId
+        root["soundVolume"] = shared.soundVolume
+        root["hapticMs"] = shared.hapticMs
+        root["soundEnabled"] = shared.soundEnabled
+        root["hapticsEnabled"] = shared.hapticsEnabled
+        root["activePack"] = activePackId
+        root["portrait"] = orientationMap(portrait)
+        root["landscape"] = orientationMap(landscape)
+        return Json.write(root)
+    }
+
+    private fun orientationMap(s: OrientationSettings): Map<String, Any?> = linkedMapOf(
+        "mode" to s.mode,
+        "rowHeightDp" to s.rowHeightDp,
+        "splitGapDp" to s.splitGapDp,
+        "oneHanded" to s.oneHanded
+    )
+
+    /** Returns null for bad input; every value is clamped to the normal limits. */
+    fun decode(text: String, smallestWidthDp: Int): Backup? {
+        if (text.toByteArray(Charsets.UTF_8).size > MAX_BYTES) return null
+        val root = try {
+            Json.parse(text)
+        } catch (_: JsonParseException) {
+            return null
+        }
+        val obj = root as? Map<*, *> ?: return null
+        val version = (obj["version"] as? Double)?.toInt() ?: return null
+        if (version != VERSION) return null
+        val themeId = BuiltinThemes.byId(obj["theme"] as? String).id
+        val volume = SettingsLimits.soundVolume((obj["soundVolume"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_SOUND_VOLUME)
+        val hapticMs = SettingsLimits.hapticMs((obj["hapticMs"] as? Double)?.toLong() ?: SettingsLimits.DEFAULT_HAPTIC_MS)
+        val soundEnabled = obj["soundEnabled"] as? Boolean ?: true
+        val hapticsEnabled = obj["hapticsEnabled"] as? Boolean ?: true
+        val packRaw = obj["activePack"] as? String
+        val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
+        val shared = KeyboardSettings(themeId, volume, hapticMs, soundEnabled, hapticsEnabled)
+        val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
+            ?: OrientationSettings(
+                mode = SettingsLimits.defaultMode(ScreenOrientation.PORTRAIT, smallestWidthDp),
+                rowHeightDp = SettingsLimits.defaultRowHeightDp(ScreenOrientation.PORTRAIT),
+                splitGapDp = SettingsLimits.DEFAULT_SPLIT_GAP_DP
+            )
+        val landscape = decodeOrientation(obj["landscape"], ScreenOrientation.LANDSCAPE, smallestWidthDp)
+            ?: OrientationSettings(
+                mode = SettingsLimits.defaultMode(ScreenOrientation.LANDSCAPE, smallestWidthDp),
+                rowHeightDp = SettingsLimits.defaultRowHeightDp(ScreenOrientation.LANDSCAPE),
+                splitGapDp = SettingsLimits.DEFAULT_SPLIT_GAP_DP
+            )
+        return Backup(shared, portrait, landscape, activePack)
+    }
+
+    private fun decodeOrientation(value: Any?, orientation: ScreenOrientation, smallestWidthDp: Int): OrientationSettings? {
+        val obj = value as? Map<*, *> ?: return null
+        val raw = OrientationSettings(
+            mode = obj["mode"] as? String ?: "",
+            rowHeightDp = (obj["rowHeightDp"] as? Double)?.toFloat() ?: SettingsLimits.defaultRowHeightDp(orientation),
+            splitGapDp = (obj["splitGapDp"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_SPLIT_GAP_DP,
+            oneHanded = SettingsLimits.normalizeOneHanded(obj["oneHanded"] as? String)
+        )
+        return SettingsLimits.normalizeOrientationSettings(raw, orientation, smallestWidthDp)
+    }
 }
