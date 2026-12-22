@@ -20,6 +20,7 @@ import com.mechboard.layout.KeyAction
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.Layer
 import com.mechboard.layout.LayoutConfig
+import com.mechboard.pack.PackRepository
 import com.mechboard.render.BuiltinThemes
 import com.mechboard.render.MechKeyboardView
 import com.mechboard.settings.SettingsStore
@@ -34,6 +35,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var keyboardView: MechKeyboardView? = null
     private var feedback: FeedbackEngine? = null
     private lateinit var settingsStore: SettingsStore
+    private lateinit var packRepository: PackRepository
+    private var activePack: PackRepository.ActivePack? = null
     private lateinit var controller: InputController
     private var currentLayer: Layer = Layer.LETTERS
     private var currentProfile: FieldProfile = FieldProfile.TEXT
@@ -52,6 +55,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         super.onCreate()
         controller = InputController(AndroidEditorBridge())
         settingsStore = SettingsStore(this)
+        packRepository = PackRepository(this)
         feedback = FeedbackEngine(this)
         feedback?.applySettings(settingsStore.keyboardSettings())
     }
@@ -65,10 +69,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             view.setSystemInsets(bars.left, bars.right, bars.bottom)
             insets
         }
-        currentLayer = controller.layer
-        currentProfile = controller.profile
-        applyViewSettings(view, forceLayer = true)
         keyboardView = view
+        applyViewSettings(view, forceLayer = true)
         view.post { view.requestApplyInsets() }
         return view
     }
@@ -137,11 +139,15 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         repeatHandler.removeCallbacks(backspaceRepeater)
     }
 
-    /** Reads saved settings and applies theme, size and split mode for the current orientation. */
+    /** Reads saved settings and the active pack, then applies theme, size and split mode. */
     private fun applyViewSettings(view: MechKeyboardView, forceLayer: Boolean) {
         val shared = settingsStore.keyboardSettings()
         feedback?.applySettings(shared)
-        view.setThemePalette(BuiltinThemes.byId(shared.themeId))
+        activePack = packRepository.loadActive(settingsStore.activePackId())
+        val pack = activePack?.pack
+        view.setLayoutConfig(pack?.layout ?: BuiltinLayouts.defaultConfig)
+        view.setThemePalette(pack?.theme ?: BuiltinThemes.byId(shared.themeId))
+        feedback?.setPackSounds(activePack?.soundDir, pack?.sounds ?: emptyMap())
         val orientation = settingsStore.orientationSettings()
         view.setRowHeightDp(orientation.rowHeightDp)
         view.setSplitGapDp(orientation.splitGapDp)
@@ -154,7 +160,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         if (forceLayer || currentLayer != controller.layer || currentProfile != controller.profile) {
             currentLayer = controller.layer
             currentProfile = controller.profile
-            view.setLayer(BuiltinLayouts.layer(currentProfile, currentLayer))
+            val pack = activePack?.pack
+            val spec = if (pack != null) {
+                pack.layout.layer(currentLayer)
+            } else {
+                BuiltinLayouts.layer(currentProfile, currentLayer)
+            }
+            view.setLayer(spec)
         }
         view.setShiftState(controller.shift.state)
         view.setEnterLabel(controller.enterLabel)

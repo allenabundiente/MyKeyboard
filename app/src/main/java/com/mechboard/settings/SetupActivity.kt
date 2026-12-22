@@ -2,6 +2,7 @@ package com.mechboard.settings
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
@@ -27,14 +28,19 @@ import com.mechboard.layout.BuiltinLayouts
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.Layer
 import com.mechboard.layout.LayoutConfig
+import com.mechboard.pack.PackRepository
+import com.mechboard.pack.PackZip
 import com.mechboard.render.BuiltinThemes
 import com.mechboard.render.MechKeyboardView
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import kotlin.math.roundToInt
 
 /**
  * Setup and settings screen: enable and select the keyboard, try it in a test field
- * and live preview, and change theme, sound volume, haptic strength, key height and
- * split mode. Height, split mode and split gap are saved separately per orientation.
+ * and live preview, change theme, sound, haptic strength, key height and split mode,
+ * and import data-only packs (.zip). Height, split mode and split gap are saved
+ * separately per orientation.
  */
 class SetupActivity : Activity(), MechKeyboardView.Listener {
 
@@ -43,6 +49,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var previewView: MechKeyboardView
     private lateinit var controller: InputController
     private lateinit var store: SettingsStore
+    private lateinit var packRepository: PackRepository
+    private var activePack: PackRepository.ActivePack? = null
     private var feedback: FeedbackEngine? = null
     private var previewLayer: Layer? = null
 
@@ -59,6 +67,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var gapSeek: SeekBar
     private var loadingControls = false
 
+    private lateinit var packSpinner: Spinner
+    private lateinit var packStatus: TextView
+    private var packIds: List<String?> = listOf(null)
+    private var loadingPacks = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_setup)
@@ -68,6 +81,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val previewContainer = findViewById<FrameLayout>(R.id.previewContainer)
 
         store = SettingsStore(this)
+        packRepository = PackRepository(this)
         controller = InputController(EditTextBridge(testField))
         feedback = FeedbackEngine(this)
         previewView = MechKeyboardView(this)
@@ -78,14 +92,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         )
 
         bindSettingsControls()
+        bindPackControls()
+        loadActivePack()
+        loadPackList()
 
         val testInputType = InputTypes.CLASS_TEXT or
             InputTypes.TYPE_TEXT_FLAG_MULTI_LINE or
             InputTypes.TYPE_TEXT_FLAG_CAP_SENTENCES
         controller.onStartInput(testInputType, ImeActions.UNSPECIFIED)
-        applyAllToPreview()
-        syncPreview(force = true)
+        applyActivePackToPreview()
         loadSettingsIntoControls()
+        refreshPackStatus()
 
         findViewById<Button>(R.id.btnEnable).setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
@@ -172,6 +189,112 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
     }
 
+    private fun bindPackControls() {
+        packSpinner = findViewById(R.id.packSpinner)
+        packStatus = findViewById(R.id.packStatus)
+        findViewById<Button>(R.id.btnImportPack).setOnClickListener { launchPackPicker() }
+        packSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingPacks) return
+                val chosenId = packIds.getOrNull(position)
+                if (chosenId == store.activePackId()) return
+                store.saveActivePack(chosenId)
+                loadActivePack()
+                applyActivePackToPreview()
+                refreshPackStatus()
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    }
+
+    private fun loadPackList() {
+        loadingPacks = true
+        packIds = listOf<String?>(null) + packRepository.installedIds()
+        val labels = packIds.map { it ?: "Built-in default" }
+        val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, labels)
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        packSpinner.adapter = adapter
+        val activeIndex = packIds.indexOf(store.activePackId()).coerceAtLeast(0)
+        packSpinner.setSelection(activeIndex)
+        loadingPacks = false
+    }
+
+    private fun loadActivePack() {
+        activePack = packRepository.loadActive(store.activePackId())
+    }
+
+    private fun launchPackPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+        }
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_PACK)
+        } catch (_: Exception) {
+            packStatus.text = "Import failed: no file picker found"
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_IMPORT_PACK || resultCode != RESULT_OK) return
+        val uri: Uri = data?.data ?: return
+        importPackFromUri(uri)
+    }
+
+    private fun importPackFromUri(uri: Uri) {
+        val bytes = try {
+            contentResolver.openInputStream(uri)?.use { readLimited(it, PackZip.MAX_ZIP_BYTES + 1) }
+        } catch (_: Exception) {
+            null
+        }
+        if (bytes == null) {
+            packStatus.text = "Import failed: could not read the file"
+            return
+        }
+        if (bytes.size > PackZip.MAX_ZIP_BYTES) {
+            packStatus.text = "Import failed: Pack file is too big (max 4 MB)"
+            return
+        }
+        when (val outcome = packRepository.importZip(bytes)) {
+            is PackRepository.ImportOutcome.Error -> {
+                packStatus.text = "Import failed: ${outcome.message}"
+            }
+            is PackRepository.ImportOutcome.Ok -> {
+                store.saveActivePack(outcome.pack.id)
+                loadActivePack()
+                loadPackList()
+                applyActivePackToPreview()
+                packStatus.text = "Imported ${outcome.pack.name}. It is active now."
+            }
+        }
+    }
+
+    private fun readLimited(input: InputStream, maxBytes: Int): ByteArray? {
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > maxBytes) return null
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    private fun refreshPackStatus() {
+        val pack = activePack?.pack
+        packStatus.text = if (pack == null) {
+            "Active pack: Built-in default"
+        } else {
+            "Active pack: ${pack.name} (v${pack.version})"
+        }
+    }
+
     private fun seekListener(onChange: (Int) -> Unit, onStop: () -> Unit = {}): SeekBar.OnSeekBarChangeListener =
         object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -226,11 +349,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         store.saveOrientationSettings(orientation, change(store.orientationSettings(orientation)))
     }
 
-    /** Theme and feedback apply to both orientations. */
+    /** Theme and feedback apply to both orientations. A pack theme wins over the chosen theme. */
     private fun applySharedToPreview() {
         val shared = store.keyboardSettings()
         feedback?.applySettings(shared)
-        previewView.setThemePalette(BuiltinThemes.byId(shared.themeId))
+        previewView.setThemePalette(activePack?.pack?.theme ?: BuiltinThemes.byId(shared.themeId))
     }
 
     /** Height, split mode and split gap are read for the current orientation. */
@@ -241,8 +364,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         previewView.setSplitMode(layout.mode == LayoutConfig.MODE_SPLIT)
     }
 
-    private fun applyAllToPreview() {
+    private fun applyActivePackToPreview() {
+        val active = activePack
+        previewView.setLayoutConfig(active?.pack?.layout ?: BuiltinLayouts.defaultConfig)
         applySharedToPreview()
+        feedback?.setPackSounds(active?.soundDir, active?.pack?.sounds ?: emptyMap())
+        previewLayer = null
+        syncPreview(force = true)
         applyOrientationToPreview()
     }
 
@@ -279,7 +407,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private fun syncPreview(force: Boolean) {
         if (force || previewLayer != controller.layer) {
             previewLayer = controller.layer
-            previewView.setLayer(BuiltinLayouts.layer(controller.profile, controller.layer))
+            val pack = activePack?.pack
+            val spec = if (pack != null) {
+                pack.layout.layer(controller.layer)
+            } else {
+                BuiltinLayouts.layer(controller.profile, controller.layer)
+            }
+            previewView.setLayer(spec)
         }
         previewView.setShiftState(controller.shift.state)
         previewView.setEnterLabel(controller.enterLabel)
@@ -304,5 +438,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private fun isImeSelected(): Boolean {
         val current = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
         return current == "$packageName/${MechInputMethodService::class.java.name}"
+    }
+
+    private companion object {
+        const val REQUEST_IMPORT_PACK = 4001
     }
 }

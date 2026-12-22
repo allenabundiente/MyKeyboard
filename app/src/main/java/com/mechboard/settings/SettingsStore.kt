@@ -63,6 +63,17 @@ class SettingsStore(context: Context) {
         prefs.edit().putInt(KEY_HAPTIC_MS, SettingsLimits.hapticMs(ms).toInt()).apply()
     }
 
+    /** Id of the active imported pack, or null for the built-in default. */
+    fun activePackId(): String? = readString(KEY_ACTIVE_PACK)
+
+    fun saveActivePack(packId: String?) {
+        if (packId == null) {
+            prefs.edit().remove(KEY_ACTIVE_PACK).apply()
+        } else {
+            prefs.edit().putString(KEY_ACTIVE_PACK, packId).apply()
+        }
+    }
+
     private fun keyPrefix(orientation: ScreenOrientation): String =
         if (orientation == ScreenOrientation.LANDSCAPE) "landscape" else "portrait"
 
@@ -105,5 +116,6 @@ class SettingsStore(context: Context) {
         const val KEY_HAPTIC_MS = "haptic_ms"
         const val KEY_SOUND_ENABLED = "sound_enabled"
         const val KEY_HAPTICS_ENABLED = "haptics_enabled"
+        const val KEY_ACTIVE_PACK = "active_pack"
     }
 }

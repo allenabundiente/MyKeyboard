@@ -10,7 +10,9 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import com.mechboard.R
+import com.mechboard.pack.PackParser
 import com.mechboard.settings.KeyboardSettings
+import java.io.File
 import kotlin.random.Random
 
 /**
@@ -40,10 +42,14 @@ class FeedbackEngine(context: Context) {
         )
         .build()
 
-    private val alphaId: Int = soundPool.load(appContext, R.raw.thock_mid, 1)
-    private val modifierId: Int = soundPool.load(appContext, R.raw.thock_deep, 1)
-    private val accentId: Int = soundPool.load(appContext, R.raw.enter_clack, 1)
-    private val spaceId: Int = soundPool.load(appContext, R.raw.space_hollow, 1)
+    private val rawAlphaId: Int = soundPool.load(appContext, R.raw.thock_mid, 1)
+    private val rawModifierId: Int = soundPool.load(appContext, R.raw.thock_deep, 1)
+    private val rawAccentId: Int = soundPool.load(appContext, R.raw.enter_clack, 1)
+    private val rawSpaceId: Int = soundPool.load(appContext, R.raw.space_hollow, 1)
+    private var alphaId: Int = rawAlphaId
+    private var modifierId: Int = rawModifierId
+    private var accentId: Int = rawAccentId
+    private var spaceId: Int = rawSpaceId
 
     private val audioManager: AudioManager? = appContext.getSystemService(AudioManager::class.java)
 
@@ -98,6 +104,35 @@ class FeedbackEngine(context: Context) {
                 v.vibrate(VibrationEffect.createOneShot(hapticMs, VibrationEffect.DEFAULT_AMPLITUDE))
             } catch (_: Exception) {
                 // Some devices reject vibration in special modes; ignore.
+            }
+        }
+    }
+
+    /**
+     * Uses the active pack's sound files for categories it provides. Missing or bad
+     * files keep the built-in sample.
+     */
+    fun setPackSounds(soundDir: File?, sounds: Map<String, String>) {
+        alphaId = rawAlphaId
+        modifierId = rawModifierId
+        accentId = rawAccentId
+        spaceId = rawSpaceId
+        if (soundDir == null) return
+        for ((category, relativePath) in sounds) {
+            if (!PackParser.isSafeSoundPath(relativePath)) continue
+            val file = File(soundDir, relativePath)
+            if (!file.isFile) continue
+            val loaded = try {
+                soundPool.load(file.absolutePath, 1)
+            } catch (_: Exception) {
+                0
+            }
+            if (loaded == 0) continue
+            when (category) {
+                "alpha" -> alphaId = loaded
+                "modifier" -> modifierId = loaded
+                "accent" -> accentId = loaded
+                "space" -> spaceId = loaded
             }
         }
     }

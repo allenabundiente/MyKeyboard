@@ -1,10 +1,9 @@
 # MechBoard
 
 Retro cassette-futurism mechanical keyboard for Android. It is a custom input method
-(IME), built in phases. **Current status: Phase 3 (split, sizing, settings) is done.**
-Phases 4–5 follow.
+(IME), built in phases. **Current status: Phase 4 (packs) is done.** Phase 5 follows.
 
-## What works in Phases 1–3
+## What works in Phases 1–4
 
 - Whole layout with four layers: letters, numbers (`?123`), symbols 1 (`=\<`) and symbols 2 (`MORE`).
 - Shift: off, one-shot, and caps lock (double tap). Each state looks different.
@@ -53,8 +52,15 @@ Phases 4–5 follow.
   and lift your finger to type it. Shift gives uppercase alternates (Á, Ñ, ...).
   The popup cancels if you move your finger before it opens, or if the system cancels the touch.
 
-Not yet: JSON packs and zip import, emoji panel, clipboard key, Direct Boot.
-These come in Phases 4–5.
+- Packs: import a `.zip` file in the setup screen under PACKS. Packs are data only:
+  `pack.json` (layout), optional `theme.json` (colors) and optional `sounds.json`
+  (maps alpha, modifier, accent, space to files in `sounds/`). No code runs from a pack.
+  Limits: zip max 4 MB, 64 files, 512 KB per file, 2 MB total, paths must stay inside
+  the pack (no `..`, no absolute paths, no backslashes). Every number is clamped.
+  A bad pack falls back to the built-in default. Active pack can be changed in the
+  PACKS spinner. Unknown pack layers keep the built-in layout.
+
+Not yet: emoji panel, clipboard key, Direct Boot come in Phase 5.
 
 ## Requirements and versions
 
@@ -119,12 +125,15 @@ app/src/main/java/com/mechboard/
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
   settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt,
             EditTextBridge.kt                                 settings, setup screen and live preview
+  pack/     Json.kt, PackModels.kt, PackZip.kt, PackRepository.kt  pack parsing, zip safety, storage
 tools/generate_sounds.py                                      CC0 placeholder sound generator
 app/src/test/java/com/mechboard/
   layout/LayoutEngineTest.kt    geometry, weights, split gap, insets, nearest-key hit test
   layout/BuiltinLayoutsTest.kt  layers, field layouts, duplicates, weights, accents
   input/InputControllerTest.kt  shift, auto-cap, enter, layers, emoji-safe backspace, accents, field profiles
   settings/SettingsModelTest.kt defaults per orientation, clamping, theme lookup
+  pack/PackParserTest.kt        JSON pack validation, clamping, theme, sounds
+  pack/PackZipTest.kt           zip limits, unsafe paths, allowed entries
 ```
 
 Input logic sits behind `EditorBridge`. Autocorrect, suggestions, glide typing and voice input
@@ -138,6 +147,6 @@ are out of scope for now and can be added later without changing the view.
    (theme, sound volume, haptic strength, height, split mode and gap per orientation),
    per-field layouts for number, phone, email, URL and password fields. **Done.**
 4. JSON packs with validation and value clamping, then `.zip` import with size limits
-   and path traversal protection. Built-in default fallback.
+   and path traversal protection. Built-in default fallback. **Done.**
 5. Emoji panel and clipboard paste key. Direct Boot support for the lock screen.
    Final README and device checks.

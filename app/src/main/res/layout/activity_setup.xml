@@ -25,7 +25,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:fontFamily="monospace"
-            android:text="Retro mechanical keyboard. Phase 3: split keyboard, sizing and settings."
+            android:text="Retro mechanical keyboard. Phase 4: data-only JSON packs."
             android:textColor="@color/accent_orange"
             android:textSize="12sp" />
 
@@ -198,6 +198,38 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:max="160" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="monospace"
+            android:text="PACKS"
+            android:textColor="@color/accent_teal"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnImportPack"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="monospace"
+            android:text="IMPORT PACK (.zip)" />
+
+        <Spinner
+            android:id="@+id/packSpinner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp" />
+
+        <TextView
+            android:id="@+id/packStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:textColor="@color/ink_dim"
+            android:textSize="12sp" />
 
     </LinearLayout>
 </ScrollView>
