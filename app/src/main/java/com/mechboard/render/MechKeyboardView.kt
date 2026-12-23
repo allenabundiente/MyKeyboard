@@ -774,15 +774,13 @@ class MechKeyboardView(context: Context) : View(context) {
             }
         }
 
-        // Liquid glass: a soft light band flows across the keys.
+        // Liquid glass: a soft static light band across the keys. No animation loop,
+        // so the keyboard does not redraw every frame and never blocks loading.
         if (glassStyle == ThemePalette.GLASS_LIQUID && keyCount > 0 && width > 0) {
-            val period = width + liquidBandWidth
-            val phase = (SystemClock.uptimeMillis() % 4200L) / 4200f
             canvas.save()
-            canvas.translate(-liquidBandWidth + phase * period, 0f)
+            canvas.translate(width * 0.18f, 0f)
             canvas.drawRect(0f, 0f, liquidBandWidth, height.toFloat(), liquidPaint)
             canvas.restore()
-            needsFrame = true
         }
 
         // Key press preview with the hidden alternates.
@@ -886,7 +884,7 @@ class MechKeyboardView(context: Context) : View(context) {
             }
         }
 
-        if (needsFrame || glassStyle == ThemePalette.GLASS_LIQUID) postInvalidateOnAnimation()
+        if (needsFrame) postInvalidateOnAnimation()
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

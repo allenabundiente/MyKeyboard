@@ -8,15 +8,13 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
-import android.os.SystemClock
 import android.view.View
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
- * Animated liquid glass backdrop for the settings screen.
- * It draws a color gradient, soft moving color blobs and an optional blurred
- * user image. No typed text is drawn or stored.
+ * Static liquid glass backdrop for the settings screen.
+ * It draws a color gradient, soft color glows and an optional blurred user image.
+ * The backdrop is drawn once into a cache bitmap. It has no animation, so it
+ * cannot slow down or block app loading. No typed text is drawn or stored.
  */
 class AppBackdropView(context: Context) : View(context) {
 
@@ -29,17 +27,20 @@ class AppBackdropView(context: Context) : View(context) {
     private val glowPaintB = Paint(Paint.ANTI_ALIAS_FLAG)
     private val drawRect = Rect()
     private var glowRadiusPx = 1f
-    private var animate = false
+    private var cache: Bitmap? = null
+    private var cacheDirty = true
 
     fun setTheme(newTheme: AppUiTheme, background: Bitmap?) {
         theme = newTheme
         image = background
+        cacheDirty = true
         rebuildShaders()
         invalidate()
     }
 
     fun setBackgroundBitmap(background: Bitmap?) {
         image = background
+        cacheDirty = true
         invalidate()
     }
 
@@ -47,6 +48,7 @@ class AppBackdropView(context: Context) : View(context) {
         super.onSizeChanged(w, h, oldw, oldh)
         glowRadiusPx = (maxOf(w, h).coerceAtLeast(1)) * 0.62f
         rebuildShaders()
+        cacheDirty = true
     }
 
     private fun rebuildShaders() {
@@ -78,21 +80,44 @@ class AppBackdropView(context: Context) : View(context) {
         )
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        animate = true
-        postInvalidateOnAnimation()
-    }
-
     override fun onDetachedFromWindow() {
-        animate = false
         super.onDetachedFromWindow()
+        cache?.recycle()
+        cache = null
+        cacheDirty = true
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = width
         val h = height
         if (w <= 0 || h <= 0) return
+        if (cacheDirty || cache == null || cache?.isRecycled == true) {
+            cache?.recycle()
+            cache = buildCache(w, h)
+            cacheDirty = false
+        }
+        val cached = cache
+        if (cached != null && !cached.isRecycled) {
+            canvas.drawBitmap(cached, 0f, 0f, null)
+            return
+        }
+        drawScene(canvas, w, h)
+    }
+
+    /** Draws the fixed backdrop once into a bitmap. Falls back to direct draw on error. */
+    private fun buildCache(w: Int, h: Int): Bitmap? {
+        return try {
+            Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp ->
+                drawScene(Canvas(bmp), w, h)
+            }
+        } catch (_: OutOfMemoryError) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun drawScene(canvas: Canvas, w: Int, h: Int) {
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), backdropPaint)
 
         val bmp = image
@@ -103,12 +128,9 @@ class AppBackdropView(context: Context) : View(context) {
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), veilPaint)
         }
 
-        val angle = (SystemClock.uptimeMillis() % 14000L) / 14000f * 6.2831855f
-        drawGlow(canvas, glowPaintA, w * (0.22f + 0.10f * sin(angle)), h * (0.16f + 0.05f * cos(angle)))
-        drawGlow(canvas, glowPaintB, w * (0.82f + 0.10f * cos(angle * 0.8f)), h * (0.74f + 0.08f * sin(angle * 0.9f)))
-        drawGlow(canvas, glowPaintA, w * (0.50f + 0.16f * sin(angle * 0.6f)), h * (0.46f + 0.10f * cos(angle * 0.7f)))
-
-        if (animate) postInvalidateOnAnimation()
+        drawGlow(canvas, glowPaintA, w * 0.22f, h * 0.16f)
+        drawGlow(canvas, glowPaintB, w * 0.82f, h * 0.74f)
+        drawGlow(canvas, glowPaintA, w * 0.50f, h * 0.46f)
     }
 
     private fun drawGlow(canvas: Canvas, paint: Paint, cx: Float, cy: Float) {
