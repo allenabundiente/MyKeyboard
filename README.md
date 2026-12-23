@@ -86,7 +86,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   key faces, gloss bands and light glass edges. Liquid glass adds the same plus a soft
   static light band across the keys. The Frosted Ice and Liquid Aurora themes turn
   these on by default. The backdrop and the keyboard use no animation loops, so they
-  do not slow down or block app loading.
+  do not slow down or block app loading. The backdrop view also has the XML view
+  constructors, so the setup screen inflates and opens without a startup crash.
 - Key font styles: Mono bold (classic), Mono, Sans, Sans bold, Sans medium, Condensed
   bold, Serif, Serif bold, Casual and Cursive. The chosen font applies to key labels and
   long-press popup symbols in the real keyboard and the preview.
@@ -236,7 +237,7 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.2.1 (versionCode 5)
+- App version 1.2.2 (versionCode 6)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.

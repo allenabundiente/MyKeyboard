@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
+import android.util.AttributeSet
 import android.view.View
 
 /**
@@ -16,7 +17,11 @@ import android.view.View
  * The backdrop is drawn once into a cache bitmap. It has no animation, so it
  * cannot slow down or block app loading. No typed text is drawn or stored.
  */
-class AppBackdropView(context: Context) : View(context) {
+class AppBackdropView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
 
     private var theme: AppUiTheme = AppUiThemes.byId(null)
     private var image: Bitmap? = null
