@@ -3,4 +3,6 @@
     <string name="app_name">MechBoard</string>
     <string name="ime_label">MechBoard</string>
     <string name="subtype_label">English (US)</string>
+    <string name="accessibility_service_label">MechBoard floating button</string>
+    <string name="accessibility_description">Shows a floating shortcut button when an external keyboard is connected. It plays key sounds, shows pressed keys and runs shortcuts. It never stores typed text.</string>
 </resources>

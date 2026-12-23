@@ -46,7 +46,13 @@ data class KeyboardSettings(
     /** Key font style id, for example "mono_bold" or "serif_bold". */
     val keyFontId: String = SettingsLimits.DEFAULT_KEY_FONT,
     /** Tap on the space bar types a space. Slide left or right to seek. */
-    val spaceSeekEnabled: Boolean = true
+    val spaceSeekEnabled: Boolean = true,
+    /** Play MechBoard key sounds for an external hardware keyboard. */
+    val hardwareSoundEnabled: Boolean = true,
+    /** Show the pressed key on the floating button for an external keyboard. */
+    val showHardwareKeys: Boolean = true,
+    /** Show the floating button when an external keyboard is connected. */
+    val floatingButtonEnabled: Boolean = true
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -305,6 +311,9 @@ object SettingsBackup {
         root["surfaceStyle"] = shared.surfaceStyle
         root["keyFontId"] = shared.keyFontId
         root["spaceSeekEnabled"] = shared.spaceSeekEnabled
+        root["hardwareSoundEnabled"] = shared.hardwareSoundEnabled
+        root["showHardwareKeys"] = shared.showHardwareKeys
+        root["floatingButtonEnabled"] = shared.floatingButtonEnabled
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -352,6 +361,9 @@ object SettingsBackup {
         val surfaceStyle = SettingsLimits.normalizeSurfaceStyle(obj["surfaceStyle"] as? String)
         val keyFontId = SettingsLimits.normalizeKeyFont(obj["keyFontId"] as? String)
         val spaceSeekEnabled = obj["spaceSeekEnabled"] as? Boolean ?: true
+        val hardwareSoundEnabled = obj["hardwareSoundEnabled"] as? Boolean ?: true
+        val showHardwareKeys = obj["showHardwareKeys"] as? Boolean ?: true
+        val floatingButtonEnabled = obj["floatingButtonEnabled"] as? Boolean ?: true
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -367,7 +379,10 @@ object SettingsBackup {
             tabKeyEnabled,
             surfaceStyle,
             keyFontId,
-            spaceSeekEnabled
+            spaceSeekEnabled,
+            hardwareSoundEnabled,
+            showHardwareKeys,
+            floatingButtonEnabled
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

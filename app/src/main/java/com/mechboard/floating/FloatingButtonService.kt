@@ -1,0 +1,791 @@
+package com.mechboard.floating
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
+import android.hardware.input.InputManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.text.TextUtils
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.mechboard.feedback.FeedbackEngine
+import com.mechboard.pack.PackRepository
+import com.mechboard.settings.KeyboardSettings
+import com.mechboard.settings.SettingsStore
+import com.mechboard.settings.SetupActivity
+import kotlin.math.abs
+
+/**
+ * Accessibility service for the external keyboard floating button.
+ *
+ * It shows a semi-transparent button when an external keyboard is connected. The button
+ * opens a menu with shortcuts (Home, Back, Voice typing, Screenshot, three app shortcuts)
+ * and options (hide button, typing sounds, show pressed keys). It also plays MechBoard
+ * key sounds for hardware key events and shows the pressed key on the button.
+ *
+ * No typed text is stored or sent. Voice typing text goes only into the focused field.
+ */
+class FloatingButtonService : AccessibilityService() {
+
+    private var initialized = false
+    private lateinit var windowManager: WindowManager
+    private lateinit var inputManager: InputManager
+    private lateinit var store: SettingsStore
+    private lateinit var packRepository: PackRepository
+    private lateinit var feedback: FeedbackEngine
+
+    private var buttonView: FloatingButtonView? = null
+    private var buttonParams: WindowManager.LayoutParams? = null
+    private var menuView: LinearLayout? = null
+    private var menuParams: WindowManager.LayoutParams? = null
+    private var soundToggle: TextView? = null
+    private var keysToggle: TextView? = null
+    private var keyboardConnected = false
+    private var loadedPackId: String? = null
+    private var hasLoadedPack = false
+    private var listening = false
+    private var speechRecognizer: SpeechRecognizer? = null
+
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var startX = 0
+    private var startY = 0
+    private var dragging = false
+    private var moved = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+
+    private val inputDeviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = refreshKeyboardState()
+        override fun onInputDeviceRemoved(deviceId: Int) = refreshKeyboardState()
+        override fun onInputDeviceChanged(deviceId: Int) = refreshKeyboardState()
+    }
+
+    private val recognitionListener = object : RecognitionListener {
+        override fun onReadyForSpeech(params: Bundle?) {
+            buttonView?.showSticky("LISTEN")
+        }
+
+        override fun onBeginningOfSpeech() {}
+
+        override fun onRmsChanged(rmsdB: Float) {}
+
+        override fun onBufferReceived(buffer: ByteArray?) {}
+
+        override fun onEndOfSpeech() {}
+
+        override fun onError(error: Int) {
+            listening = false
+            buttonView?.showKey(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "MIC OFF" else "VOICE ERR")
+        }
+
+        override fun onResults(results: Bundle?) {
+            listening = false
+            val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim()
+            if (text.isNullOrEmpty()) {
+                buttonView?.showKey("NO TEXT")
+                return
+            }
+            val inserted = insertSpokenText(text)
+            buttonView?.showKey(if (inserted) "OK" else "NO FIELD")
+        }
+
+        override fun onPartialResults(partialResults: Bundle?) {}
+
+        override fun onEvent(eventType: Int, params: Bundle?) {}
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        initialize()
+        instance = this
+        refreshKeyboardState()
+    }
+
+    private fun initialize() {
+        if (initialized) return
+        windowManager = getSystemService(WindowManager::class.java) ?: return
+        inputManager = getSystemService(InputManager::class.java) ?: return
+        store = SettingsStore(this)
+        packRepository = PackRepository(this)
+        feedback = FeedbackEngine(this)
+        initialized = true
+        refreshFeedback(store.keyboardSettings())
+        inputManager.registerInputDeviceListener(inputDeviceListener, mainHandler)
+        keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
+    }
+
+    /** Called by the setup screen after a floating button setting changes. */
+    fun refreshAll() {
+        if (!initialized) return
+        keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
+        refreshVisibility()
+    }
+
+    private fun refreshKeyboardState() {
+        if (!initialized) return
+        keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
+        refreshVisibility()
+    }
+
+    private fun refreshVisibility() {
+        val shared = store.keyboardSettings()
+        if (shared.floatingButtonEnabled && keyboardConnected) {
+            showButton()
+        } else {
+            removeButton()
+        }
+    }
+
+    private fun refreshFeedback(shared: KeyboardSettings) {
+        feedback.applySettings(shared)
+        val packId = store.activePackId()
+        if (!hasLoadedPack || packId != loadedPackId) {
+            val active = packRepository.loadActive(packId)
+            feedback.setPackSounds(active?.soundDir, active?.pack?.sounds ?: emptyMap())
+            loadedPackId = packId
+            hasLoadedPack = true
+        }
+    }
+
+    private fun showButton() {
+        if (buttonView != null) {
+            clampButtonPosition()
+            return
+        }
+        val size = dp(BUTTON_DP)
+        val bounds = screenBounds()
+        val saved = store.floatingButtonPosition()
+        val defaultX = bounds.right - size - dp(8f)
+        val defaultY = bounds.top + ((bounds.height() - size) * 0.38f).toInt()
+        val x = (saved?.first ?: defaultX).coerceIn(bounds.left, maxOf(bounds.left, bounds.right - size))
+        val y = (saved?.second ?: defaultY).coerceIn(bounds.top, maxOf(bounds.top, bounds.bottom - size))
+        val view = FloatingButtonView(this)
+        val lp = WindowManager.LayoutParams(
+            size,
+            size,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+        }
+        view.setOnTouchListener { v, event -> handleButtonTouch(v, event) }
+        try {
+            windowManager.addView(view, lp)
+        } catch (_: Exception) {
+            return
+        }
+        buttonView = view
+        buttonParams = lp
+    }
+
+    private fun removeButton() {
+        hideMenu()
+        val view = buttonView ?: return
+        buttonView = null
+        buttonParams = null
+        try {
+            windowManager.removeView(view)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun clampButtonPosition() {
+        val view = buttonView ?: return
+        val lp = buttonParams ?: return
+        val size = dp(BUTTON_DP)
+        val bounds = screenBounds()
+        val nx = lp.x.coerceIn(bounds.left, maxOf(bounds.left, bounds.right - size))
+        val ny = lp.y.coerceIn(bounds.top, maxOf(bounds.top, bounds.bottom - size))
+        if (nx != lp.x || ny != lp.y) {
+            lp.x = nx
+            lp.y = ny
+            try {
+                windowManager.updateViewLayout(view, lp)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun handleButtonTouch(view: View, event: MotionEvent): Boolean {
+        val lp = buttonParams ?: return false
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = event.rawX
+                downRawY = event.rawY
+                startX = lp.x
+                startY = lp.y
+                dragging = true
+                moved = false
+                buttonView?.tapPulse()
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!dragging) return true
+                val dx = event.rawX - downRawX
+                val dy = event.rawY - downRawY
+                if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                    moved = true
+                    hideMenu()
+                }
+                if (moved) {
+                    val size = dp(BUTTON_DP)
+                    val bounds = screenBounds()
+                    lp.x = (startX + dx.toInt()).coerceIn(bounds.left, maxOf(bounds.left, bounds.right - size))
+                    lp.y = (startY + dy.toInt()).coerceIn(bounds.top, maxOf(bounds.top, bounds.bottom - size))
+                    try {
+                        windowManager.updateViewLayout(view, lp)
+                    } catch (_: Exception) {
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!dragging) return true
+                dragging = false
+                if (moved) {
+                    store.saveFloatingButtonPosition(lp.x, lp.y)
+                } else {
+                    toggleMenu()
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                return true
+            }
+        }
+        return false
+    }
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (!initialized) return false
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+        if (event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+        val label = keyLabel(event) ?: return false
+        val shared = store.keyboardSettings()
+        if (!shared.floatingButtonEnabled) return false
+        // Fallback: a key event from the external keyboard also proves it is connected.
+        if (!keyboardConnected) {
+            keyboardConnected = true
+            showButton()
+        }
+        if (shared.hardwareSoundEnabled) {
+            refreshFeedback(shared)
+            feedback.triggerHardwarePress(categoryFor(event))
+        }
+        if (shared.showHardwareKeys) buttonView?.showKey(label)
+        return false
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!initialized) return
+        hideMenu()
+        mainHandler.post { clampButtonPosition() }
+    }
+
+    private fun keyLabel(event: KeyEvent): String? {
+        val code = event.keyCode
+        when (code) {
+            KeyEvent.KEYCODE_SPACE -> return "SPACE"
+            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> return "ENTER"
+            KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> return "DEL"
+            KeyEvent.KEYCODE_TAB -> return "TAB"
+            KeyEvent.KEYCODE_ESCAPE -> return "ESC"
+            KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT -> return "SHIFT"
+            KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT -> return "CTRL"
+            KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT -> return "ALT"
+            KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT -> return "META"
+            KeyEvent.KEYCODE_CAPS_LOCK -> return "CAPS"
+            KeyEvent.KEYCODE_DPAD_LEFT -> return "←"
+            KeyEvent.KEYCODE_DPAD_RIGHT -> return "→"
+            KeyEvent.KEYCODE_DPAD_UP -> return "↑"
+            KeyEvent.KEYCODE_DPAD_DOWN -> return "↓"
+        }
+        if (isSystemKey(code)) return null
+        if (code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) {
+            return ('A' + (code - KeyEvent.KEYCODE_A)).toString()
+        }
+        var unicode = event.getUnicodeChar(event.metaState)
+        if (unicode == 0) unicode = event.getUnicodeChar()
+        if (unicode != 0) {
+            val ch = unicode.toChar()
+            if (!Character.isISOControl(ch) && !Character.isWhitespace(ch)) {
+                return ch.toString().uppercase()
+            }
+        }
+        return null
+    }
+
+    private fun isSystemKey(code: Int): Boolean = when (code) {
+        KeyEvent.KEYCODE_POWER,
+        KeyEvent.KEYCODE_VOLUME_UP,
+        KeyEvent.KEYCODE_VOLUME_DOWN,
+        KeyEvent.KEYCODE_VOLUME_MUTE,
+        KeyEvent.KEYCODE_CAMERA,
+        KeyEvent.KEYCODE_HEADSETHOOK,
+        KeyEvent.KEYCODE_MEDIA_PLAY,
+        KeyEvent.KEYCODE_MEDIA_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_NEXT,
+        KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+        KeyEvent.KEYCODE_MEDIA_STOP,
+        KeyEvent.KEYCODE_MEDIA_RECORD,
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+        KeyEvent.KEYCODE_MEDIA_REWIND,
+        KeyEvent.KEYCODE_MEDIA_CLOSE,
+        KeyEvent.KEYCODE_MEDIA_EJECT,
+        KeyEvent.KEYCODE_BRIGHTNESS_UP,
+        KeyEvent.KEYCODE_BRIGHTNESS_DOWN,
+        KeyEvent.KEYCODE_HOME,
+        KeyEvent.KEYCODE_BACK,
+        KeyEvent.KEYCODE_MENU,
+        KeyEvent.KEYCODE_SEARCH,
+        KeyEvent.KEYCODE_APP_SWITCH,
+        KeyEvent.KEYCODE_SYSRQ,
+        KeyEvent.KEYCODE_SLEEP,
+        KeyEvent.KEYCODE_WAKEUP -> true
+        else -> false
+    }
+
+    private fun categoryFor(event: KeyEvent): String = when (event.keyCode) {
+        KeyEvent.KEYCODE_SPACE -> "space"
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "accent"
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT,
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
+        KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+        KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT,
+        KeyEvent.KEYCODE_CAPS_LOCK, KeyEvent.KEYCODE_TAB,
+        KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> "modifier"
+        else -> "alpha"
+    }
+
+    private fun toggleMenu() {
+        if (menuView != null) hideMenu() else showMenu()
+    }
+
+    private fun showMenu() {
+        if (menuView != null) return
+        val view = buildMenu()
+        val width = dp(MENU_WIDTH_DP)
+        view.measure(
+            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        val height = view.measuredHeight
+        val bounds = screenBounds()
+        val size = dp(BUTTON_DP)
+        val bx = buttonParams?.x ?: bounds.left
+        val by = buttonParams?.y ?: bounds.top
+        val margin = dp(8f)
+        var x = bx - width - margin
+        if (x < bounds.left) x = bx + size + margin
+        x = x.coerceIn(bounds.left, maxOf(bounds.left, bounds.right - width))
+        val y = by.coerceIn(bounds.top, maxOf(bounds.top, bounds.bottom - height))
+        val lp = WindowManager.LayoutParams(
+            width,
+            height,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = x
+            this.y = y
+        }
+        try {
+            windowManager.addView(view, lp)
+        } catch (_: Exception) {
+            return
+        }
+        menuView = view
+        menuParams = lp
+    }
+
+    private fun hideMenu() {
+        val view = menuView ?: return
+        menuView = null
+        menuParams = null
+        soundToggle = null
+        keysToggle = null
+        try {
+            windowManager.removeView(view)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildMenu(): LinearLayout {
+        val shared = store.keyboardSettings()
+        val root = MenuRoot(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20f).toFloat()
+                setColor(0xE6141620.toInt())
+                setStroke(dp(1f).coerceAtLeast(1), 0x66FFFFFF)
+            }
+        }
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        addCell(row1, "HOME") {
+            hideMenu()
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+        addCell(row1, "BACK") {
+            hideMenu()
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+        addCell(row1, "VOICE") { startVoiceTyping() }
+        addCell(row1, "SHOT") { takeScreenshot() }
+        root.addView(row1, rowParams())
+
+        val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        addCell(row2, appCellLabel(1)) { launchShortcut(1) }
+        addCell(row2, appCellLabel(2)) { launchShortcut(2) }
+        addCell(row2, appCellLabel(3)) { launchShortcut(3) }
+        addCell(row2, "CLOSE") { hideMenu() }
+        root.addView(row2, rowParams())
+
+        val sound = optionButton(soundToggleLabel(shared.hardwareSoundEnabled)) { toggleHardwareSound() }
+        soundToggle = sound
+        root.addView(sound, optionParams())
+        val keys = optionButton(keysToggleLabel(shared.showHardwareKeys)) { toggleShowKeys() }
+        keysToggle = keys
+        root.addView(keys, optionParams())
+        root.addView(optionButton("Hide button") { hideButton() }, optionParams())
+        return root
+    }
+
+    private fun addCell(row: LinearLayout, text: String, onClick: () -> Unit) {
+        val params = LinearLayout.LayoutParams(0, dp(48f), 1f)
+        if (row.childCount > 0) params.marginStart = dp(6f)
+        row.addView(menuCell(text, onClick), params)
+    }
+
+    private fun menuCell(text: String, onClick: () -> Unit): TextView {
+        val view = TextView(this)
+        view.text = text
+        view.gravity = Gravity.CENTER
+        view.setTextColor(0xFFF2F5FF.toInt())
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        view.typeface = Typeface.MONOSPACE
+        view.maxLines = 2
+        view.ellipsize = TextUtils.TruncateAt.END
+        view.setPadding(dp(4f), dp(4f), dp(4f), dp(4f))
+        view.background = menuCellBackground()
+        view.isClickable = true
+        view.isFocusable = false
+        view.setOnClickListener { onClick() }
+        return view
+    }
+
+    private fun menuCellBackground(): Drawable {
+        val base = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(13f).toFloat()
+            setColor(0x3DFFFFFF)
+            setStroke(dp(1f).coerceAtLeast(1), 0x80FFFFFF.toInt())
+        }
+        return RippleDrawable(ColorStateList.valueOf(0x55FFFFFF), base, null)
+    }
+
+    private fun optionButton(text: String, onClick: () -> Unit): TextView {
+        val view = menuCell(text, onClick)
+        view.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        view.maxLines = 1
+        view.setPadding(dp(12f), dp(9f), dp(12f), dp(9f))
+        return view
+    }
+
+    private fun rowParams(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6f) }
+
+    private fun optionParams(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6f) }
+
+    private fun appCellLabel(index: Int): String {
+        val shortcut = store.floatingShortcut(index) ?: return "APP $index\nnot set"
+        val name = shortcut.second.ifBlank { shortcut.first }
+        return "APP $index\n${name.take(9)}"
+    }
+
+    private fun toggleHardwareSound() {
+        val next = !store.keyboardSettings().hardwareSoundEnabled
+        store.saveHardwareSoundEnabled(next)
+        soundToggle?.text = soundToggleLabel(next)
+    }
+
+    private fun toggleShowKeys() {
+        val next = !store.keyboardSettings().showHardwareKeys
+        store.saveShowHardwareKeys(next)
+        keysToggle?.text = keysToggleLabel(next)
+        if (!next) buttonView?.clearLabel()
+    }
+
+    private fun hideButton() {
+        store.saveFloatingButtonEnabled(false)
+        removeButton()
+    }
+
+    private fun soundToggleLabel(on: Boolean): String = "Typing sounds: ${if (on) "ON" else "OFF"}"
+
+    private fun keysToggleLabel(on: Boolean): String = "Show pressed keys: ${if (on) "ON" else "OFF"}"
+
+    private fun startVoiceTyping() {
+        hideMenu()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            buttonView?.showKey("MIC OFF")
+            openSetup(SetupActivity.EXTRA_REQUEST_MIC)
+            return
+        }
+        if (listening) {
+            listening = false
+            try {
+                speechRecognizer?.stopListening()
+            } catch (_: Exception) {
+            }
+            buttonView?.showKey("STOP")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            buttonView?.showKey("NO VOICE")
+            return
+        }
+        var recognizer = speechRecognizer
+        if (recognizer == null) {
+            recognizer = try {
+                SpeechRecognizer.createSpeechRecognizer(this)
+            } catch (_: Exception) {
+                null
+            }
+            if (recognizer == null) {
+                buttonView?.showKey("NO VOICE")
+                return
+            }
+            speechRecognizer = recognizer
+        }
+        recognizer.setRecognitionListener(recognitionListener)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        listening = true
+        buttonView?.showSticky("LISTEN")
+        try {
+            recognizer.startListening(intent)
+        } catch (_: Exception) {
+            listening = false
+            buttonView?.showKey("VOICE ERR")
+        }
+    }
+
+    /** Puts spoken text into the focused field at the cursor. */
+    private fun insertSpokenText(text: String): Boolean {
+        if (text.isEmpty()) return false
+        val focused = try {
+            rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        } catch (_: Exception) {
+            null
+        }
+        if (focused != null && focused.isEditable) {
+            val existing = focused.text?.toString() ?: ""
+            val selStart = focused.textSelectionStart
+            val selEnd = focused.textSelectionEnd
+            val start = if (selStart >= 0 && selEnd >= 0) {
+                minOf(selStart, selEnd).coerceIn(0, existing.length)
+            } else {
+                existing.length
+            }
+            val end = if (selStart >= 0 && selEnd >= 0) {
+                maxOf(selStart, selEnd).coerceIn(0, existing.length)
+            } else {
+                existing.length
+            }
+            val newText = existing.substring(0, start) + text + existing.substring(end)
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, newText)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start + text.length)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, start + text.length)
+            }
+            try {
+                if (focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return true
+            } catch (_: Exception) {
+            }
+        }
+        // Fallback for fields that reject SET_TEXT: paste at the cursor.
+        return try {
+            val clipboard = getSystemService(ClipboardManager::class.java) ?: return false
+            clipboard.setPrimaryClip(ClipData.newPlainText("MechBoard voice", text))
+            val target = focused ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            target?.performAction(AccessibilityNodeInfo.ACTION_PASTE) == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun launchShortcut(index: Int) {
+        hideMenu()
+        val shortcut = store.floatingShortcut(index)
+        if (shortcut == null) {
+            buttonView?.showKey("SET APP")
+            openSetup()
+            return
+        }
+        val launch = try {
+            packageManager.getLaunchIntentForPackage(shortcut.first)
+        } catch (_: Exception) {
+            null
+        }
+        if (launch == null) {
+            buttonView?.showKey("NO APP")
+            return
+        }
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        try {
+            startActivity(launch)
+        } catch (_: Exception) {
+            buttonView?.showKey("NO APP")
+        }
+    }
+
+    private fun takeScreenshot() {
+        hideMenu()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            buttonView?.showKey("NO SHOT")
+            return
+        }
+        val ok = try {
+            performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        } catch (_: Exception) {
+            false
+        }
+        buttonView?.showKey(if (ok) "SHOT" else "NO SHOT")
+    }
+
+    private fun openSetup(extraKey: String? = null) {
+        val intent = Intent(this, SetupActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (extraKey != null) intent.putExtra(extraKey, true)
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun screenBounds(): Rect {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val metrics = windowManager.currentWindowMetrics
+            val b = metrics.bounds
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+            )
+            return Rect(b.left + insets.left, b.top + insets.top, b.right - insets.right, b.bottom - insets.bottom)
+        }
+        val dm = resources.displayMetrics
+        val top = systemDimen("status_bar_height", dp(24f))
+        val nav = systemDimen("navigation_bar_height", 0)
+        return Rect(0, top, dm.widthPixels, (dm.heightPixels - nav).coerceAtLeast(top + 1))
+    }
+
+    private fun systemDimen(name: String, fallback: Int): Int {
+        val id = resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else fallback
+    }
+
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (initialized) removeButton()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        if (initialized) {
+            try {
+                inputManager.unregisterInputDeviceListener(inputDeviceListener)
+            } catch (_: Exception) {
+            }
+            try {
+                speechRecognizer?.destroy()
+            } catch (_: Exception) {
+            }
+            speechRecognizer = null
+            listening = false
+            removeButton()
+            feedback.release()
+            initialized = false
+        }
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
+    /** Menu root that closes the menu on a touch outside the card. */
+    private inner class MenuRoot(context: Context) : LinearLayout(context) {
+        override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+            if (ev.action == MotionEvent.ACTION_OUTSIDE) {
+                hideMenu()
+                return true
+            }
+            return super.dispatchTouchEvent(ev)
+        }
+    }
+
+    companion object {
+        @Volatile
+        var instance: FloatingButtonService? = null
+            private set
+
+        private const val BUTTON_DP = 58f
+        private const val MENU_WIDTH_DP = 252f
+    }
+}

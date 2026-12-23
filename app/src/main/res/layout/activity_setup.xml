@@ -129,6 +129,81 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
             android:fontFamily="monospace"
+            android:text="EXTERNAL KEYBOARD FLOATING BUTTON"
+            android:textColor="@color/accent_teal"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="Shows a semi-transparent floating button when an external keyboard is connected. Tap it for Home, Back, voice typing, screenshot, app shortcuts and options. Turn on the MechBoard accessibility service to use it."
+            android:textColor="@color/ink_dim"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnFloatingAccessibility"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:fontFamily="monospace"
+            android:text="1. ENABLE FLOATING BUTTON (ACCESSIBILITY SETTINGS)" />
+
+        <CheckBox
+            android:id="@+id/floatingEnabledSwitch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="Show floating button when an external keyboard is connected" />
+
+        <Button
+            android:id="@+id/btnFloatingApp1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="FLOATING APP SHORTCUT 1: NOT SET" />
+
+        <Button
+            android:id="@+id/btnFloatingApp2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="FLOATING APP SHORTCUT 2: NOT SET" />
+
+        <Button
+            android:id="@+id/btnFloatingApp3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="FLOATING APP SHORTCUT 3: NOT SET" />
+
+        <Button
+            android:id="@+id/btnMicPermission"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="ALLOW MICROPHONE FOR VOICE TYPING" />
+
+        <TextView
+            android:id="@+id/floatingStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:textColor="@color/ink_dim"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="monospace"
             android:text="TEST FIELD"
             android:textColor="@color/accent_teal"
             android:textSize="12sp" />

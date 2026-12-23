@@ -81,6 +81,18 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   Light. You can also pick a photo as the app background. The app shrinks, blurs and
   stores it locally as a small frosted image, then adds a soft veil so text stays
   readable. CLEAR APP BACKGROUND IMAGE returns to the theme gradient.
+- External keyboard floating button: on a tablet or phone with a Bluetooth or NearLink
+  keyboard, a semi-transparent round button floats over other apps, like an assistive
+  touch button. Turn on the MechBoard floating button accessibility service and the
+  button shows when an external keyboard is connected. Drag it anywhere; the position is
+  saved. Tap it for a glass menu with HOME, BACK, VOICE typing, SHOT (screenshot), three
+  changeable app shortcuts and CLOSE. The menu also has Typing sounds (ON/OFF), Show
+  pressed keys (ON/OFF) and Hide button (also a switch in the app). Hardware typing plays
+  the chosen MechBoard switch sound. The pressed key shows on the button with a small
+  pushed scale animation, then fades. Voice typing needs the microphone permission; the
+  spoken text goes into the focused field at the cursor and is never stored by MechBoard.
+  App shortcuts are picked in the settings screen. No typed text is saved. Screen
+  recording is not included; SHOT takes a screenshot.
 - Keyboard glass effects: the classic theme setting plus Key surface choices (theme
   default, solid, frosted glass, liquid glass). Frosted glass adds translucent bright
   key faces, gloss bands and light glass edges. Liquid glass adds the same plus a soft
@@ -138,7 +150,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Rendering: one Canvas; `onDraw` allocates nothing. `onMeasure` sets height from the
   row count and key height, not a fixed dp value.
 
-Out of scope for now: glide typing and voice input.
+Out of scope for now: glide typing. Voice input is available from the external keyboard
+floating button.
 Input logic sits behind `EditorBridge`, including the optional offline suggestions and
 basic autocorrect.
 
@@ -237,7 +250,7 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.2.2 (versionCode 6)
+- App version 1.2.3 (versionCode 7)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
@@ -322,7 +335,13 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 
 ## Permissions and privacy
 
-- Only `VIBRATE` is requested (guide spec; used for haptics). There is no `INTERNET` permission.
+- `VIBRATE` is used for haptics. `RECORD_AUDIO` is optional and only used when you tap
+  the floating button VOICE shortcut; deny it and the rest still works. There is no
+  `INTERNET` permission.
+- The floating button is an Android accessibility service that you turn on yourself in
+  system accessibility settings. It reads hardware key events only to play sounds and
+  show the pressed key. Voice text goes only into the focused field and is never stored
+  or sent by MechBoard.
 - No typed text is logged, sent, or stored. `android:allowBackup="false"`.
 - Backspace reads up to 64 characters before the cursor to find the emoji boundary.
   Cursor caps mode is read on field start. The PASTE key reads the clipboard once when
@@ -340,6 +359,8 @@ app/src/main/java/com/mechboard/
   input/    InputLogic.kt, Suggestions.kt                       controller, shift, enter, layers, emoji, paste, local dictionary
   render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt, FloatingDragBar.kt, FloatingKeyboardPolicy.kt  Canvas view, popup, suggestion strip, top bar, floating drag handle and geometry
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
+  floating/ FloatingButtonService.kt, FloatingButtonView.kt,    external keyboard overlay, key sounds, shortcuts
+            FloatingKeyboardDetector.kt
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
   settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt, EditTextBridge.kt,
             AppUiTheme.kt, AppBackdropView.kt

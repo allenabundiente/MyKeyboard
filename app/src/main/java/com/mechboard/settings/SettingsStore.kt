@@ -44,7 +44,10 @@ class SettingsStore(context: Context) {
             tabKeyEnabled = readBool(KEY_TAB_KEY_ENABLED, false),
             surfaceStyle = SettingsLimits.normalizeSurfaceStyle(readString(KEY_SURFACE_STYLE)),
             keyFontId = SettingsLimits.normalizeKeyFont(readString(KEY_KEY_FONT)),
-            spaceSeekEnabled = readBool(KEY_SPACE_SEEK, true)
+            spaceSeekEnabled = readBool(KEY_SPACE_SEEK, true),
+            hardwareSoundEnabled = readBool(KEY_HARDWARE_SOUND, true),
+            showHardwareKeys = readBool(KEY_SHOW_HARDWARE_KEYS, true),
+            floatingButtonEnabled = readBool(KEY_FLOATING_ENABLED, true)
         )
     }
 
@@ -104,6 +107,9 @@ class SettingsStore(context: Context) {
             .putString(KEY_SURFACE_STYLE, shared.surfaceStyle)
             .putString(KEY_KEY_FONT, shared.keyFontId)
             .putBoolean(KEY_SPACE_SEEK, shared.spaceSeekEnabled)
+            .putBoolean(KEY_HARDWARE_SOUND, shared.hardwareSoundEnabled)
+            .putBoolean(KEY_SHOW_HARDWARE_KEYS, shared.showHardwareKeys)
+            .putBoolean(KEY_FLOATING_ENABLED, shared.floatingButtonEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -144,6 +150,56 @@ class SettingsStore(context: Context) {
     /** Space bar tap types a space and a slide moves the cursor. */
     fun saveSpaceSeekEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_SPACE_SEEK, enabled).apply()
+    }
+
+    /** Play MechBoard key sounds for an external keyboard. */
+    fun saveHardwareSoundEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_HARDWARE_SOUND, enabled).apply()
+    }
+
+    /** Show pressed external keyboard keys on the floating button. */
+    fun saveShowHardwareKeys(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_HARDWARE_KEYS, enabled).apply()
+    }
+
+    /** Show the floating button when an external keyboard is connected. */
+    fun saveFloatingButtonEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_FLOATING_ENABLED, enabled).apply()
+    }
+
+    /** Floating button position on screen in pixels, or null for the default spot. */
+    fun floatingButtonPosition(): Pair<Int, Int>? {
+        val x = readInt(KEY_FLOATING_BUTTON_X, Int.MIN_VALUE)
+        val y = readInt(KEY_FLOATING_BUTTON_Y, Int.MIN_VALUE)
+        if (x == Int.MIN_VALUE || y == Int.MIN_VALUE) return null
+        return x to y
+    }
+
+    fun saveFloatingButtonPosition(x: Int, y: Int) {
+        prefs.edit().putInt(KEY_FLOATING_BUTTON_X, x).putInt(KEY_FLOATING_BUTTON_Y, y).apply()
+    }
+
+    /** One of the three floating menu app shortcuts as (package, label), or null. */
+    fun floatingShortcut(index: Int): Pair<String, String>? {
+        if (index !in 1..3) return null
+        val pkg = readString("floating_app_${index}_package") ?: return null
+        if (pkg.length > 128 || !PACKAGE_PATTERN.matches(pkg)) return null
+        val label = readString("floating_app_${index}_label")?.trim()?.take(60)
+        return pkg to (if (label.isNullOrBlank()) pkg else label)
+    }
+
+    /** Saves or clears one floating menu app shortcut. Settings only, no typed text. */
+    fun saveFloatingShortcut(index: Int, packageName: String?, label: String?) {
+        if (index !in 1..3) return
+        val editor = prefs.edit()
+        if (packageName == null || packageName.length > 128 || !PACKAGE_PATTERN.matches(packageName)) {
+            editor.remove("floating_app_${index}_package").remove("floating_app_${index}_label")
+        } else {
+            val cleanLabel = (label ?: packageName).trim().take(60).ifBlank { packageName }
+            editor.putString("floating_app_${index}_package", packageName)
+                .putString("floating_app_${index}_label", cleanLabel)
+        }
+        editor.apply()
     }
 
     /** App look: builtin color and glass theme id for the settings screen. */
@@ -333,6 +389,12 @@ class SettingsStore(context: Context) {
         const val KEY_SURFACE_STYLE = "surface_style"
         const val KEY_KEY_FONT = "key_font"
         const val KEY_SPACE_SEEK = "space_seek"
+        const val KEY_HARDWARE_SOUND = "hardware_sound_enabled"
+        const val KEY_SHOW_HARDWARE_KEYS = "show_hardware_keys"
+        const val KEY_FLOATING_ENABLED = "floating_button_enabled"
+        const val KEY_FLOATING_BUTTON_X = "floating_button_x"
+        const val KEY_FLOATING_BUTTON_Y = "floating_button_y"
+        val PACKAGE_PATTERN = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
         const val KEY_UI_THEME = "ui_theme"
         const val KEY_UI_BACKGROUND = "ui_background"
         val APP_IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")

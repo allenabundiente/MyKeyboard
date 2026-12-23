@@ -1,7 +1,11 @@
 package com.mechboard.settings
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -27,6 +31,8 @@ import android.widget.TextView
 import com.mechboard.R
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
+import com.mechboard.floating.FloatingButtonService
+import com.mechboard.floating.FloatingKeyboardDetector
 import com.mechboard.ime.MechInputMethodService
 import com.mechboard.input.ImeActions
 import com.mechboard.input.InputController
@@ -161,6 +167,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var keyFontSpinner: Spinner
     private lateinit var surfaceSpinner: Spinner
     private lateinit var spaceSeekSwitch: CheckBox
+    private lateinit var floatingStatus: TextView
+    private lateinit var floatingEnabledSwitch: CheckBox
 
     private lateinit var orientationLabel: TextView
     private lateinit var themeSpinner: Spinner
@@ -312,6 +320,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         bindSettingsControls()
         bindPackControls()
         bindKeyEditorControls()
+        bindFloatingControls()
         keyCustomizations = store.keyCustomizations()
         loadActivePack()
         loadPackList()
@@ -330,6 +339,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         findViewById<Button>(R.id.btnSelect).setOnClickListener {
             getSystemService(InputMethodManager::class.java)?.showInputMethodPicker()
+        }
+        if (intent?.getBooleanExtra(EXTRA_REQUEST_MIC, false) == true) {
+            requestMicPermission()
         }
     }
 
@@ -1039,6 +1051,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         loadSettingsIntoControls()
         refreshEditorControls()
         refreshPackStatus()
+        FloatingButtonService.instance?.refreshAll()
+        refreshFloatingStatus()
+        refreshFloatingAppButtons()
         packStatus.text = "Settings imported."
     }
 
@@ -1125,6 +1140,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val surfaceIndex = surfaceChoices.indexOfFirst { it.second == shared.surfaceStyle }.let { if (it < 0) 0 else it }
         surfaceSpinner.setSelection(surfaceIndex)
         spaceSeekSwitch.isChecked = shared.spaceSeekEnabled
+        floatingEnabledSwitch.isChecked = shared.floatingButtonEnabled
         tabKeySwitch.isChecked = shared.tabKeyEnabled
         soundSeek.progress = (shared.soundVolume * 100f).roundToInt().coerceIn(0, 100)
         hapticSeek.progress = SettingsLimits.hapticPercentFromMs(shared.hapticMs)
@@ -1310,6 +1326,14 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        refreshFloatingStatus()
+        refreshFloatingAppButtons()
+        FloatingButtonService.instance?.refreshAll()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_MIC) refreshFloatingStatus()
     }
 
     override fun onKeyDown(key: KeySpec) {
@@ -1602,6 +1626,121 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
     }
 
+    private fun bindFloatingControls() {
+        floatingStatus = findViewById(R.id.floatingStatus)
+        floatingEnabledSwitch = findViewById(R.id.floatingEnabledSwitch)
+        findViewById<Button>(R.id.btnFloatingAccessibility).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+        floatingEnabledSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveFloatingButtonEnabled(checked)
+            FloatingButtonService.instance?.refreshAll()
+            refreshFloatingStatus()
+        }
+        findViewById<Button>(R.id.btnFloatingApp1).setOnClickListener { showAppPicker(1) }
+        findViewById<Button>(R.id.btnFloatingApp2).setOnClickListener { showAppPicker(2) }
+        findViewById<Button>(R.id.btnFloatingApp3).setOnClickListener { showAppPicker(3) }
+        findViewById<Button>(R.id.btnMicPermission).setOnClickListener { requestMicPermission() }
+        refreshFloatingAppButtons()
+        refreshFloatingStatus()
+    }
+
+    private fun isFloatingServiceEnabled(): Boolean {
+        val expected = ComponentName(this, FloatingButtonService::class.java)
+        val enabled = try {
+            Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return enabled.split(':').any { ComponentName.unflattenFromString(it.trim()) == expected }
+    }
+
+    private fun refreshFloatingStatus() {
+        if (!::floatingStatus.isInitialized) return
+        val serviceOn = isFloatingServiceEnabled()
+        val micOn = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val keyboardOn = FloatingKeyboardDetector.hasExternalKeyboard(this)
+        val enabled = store.keyboardSettings().floatingButtonEnabled
+        floatingStatus.text = buildString {
+            append(if (serviceOn) "Floating button service: ON" else "Floating button service: OFF. Press the button above and turn on MechBoard floating button.")
+            append('\n')
+            append(if (keyboardOn) "External keyboard: connected" else "External keyboard: not connected")
+            append('\n')
+            append(if (enabled) "Button setting: ON" else "Button setting: hidden (turn on the switch above)")
+            append('\n')
+            append(if (micOn) "Microphone: allowed (voice typing ready)" else "Microphone: not allowed (voice typing needs it)")
+        }
+        val micButton = findViewById<Button>(R.id.btnMicPermission)
+        micButton.isEnabled = !micOn
+        micButton.text = if (micOn) "MICROPHONE: ALLOWED" else "ALLOW MICROPHONE FOR VOICE TYPING"
+    }
+
+    private fun requestMicPermission() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            refreshFloatingStatus()
+            return
+        }
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_MIC)
+    }
+
+    private fun refreshFloatingAppButtons() {
+        if (!::floatingStatus.isInitialized) return
+        val buttons = listOf(
+            R.id.btnFloatingApp1 to 1,
+            R.id.btnFloatingApp2 to 2,
+            R.id.btnFloatingApp3 to 3
+        )
+        for ((id, index) in buttons) {
+            val shortcut = store.floatingShortcut(index)
+            val label = shortcut?.second?.takeIf { it.isNotBlank() } ?: shortcut?.first ?: "NOT SET"
+            findViewById<Button>(id).text = "FLOATING APP SHORTCUT $index: ${label.take(24)}"
+        }
+    }
+
+    private fun showAppPicker(index: Int) {
+        val resolved = try {
+            packageManager.queryIntentActivities(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                0
+            )
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val apps = LinkedHashMap<String, String>()
+        for (info in resolved) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (pkg == packageName) continue
+            if (!apps.containsKey(pkg)) {
+                val label = try {
+                    info.loadLabel(packageManager).toString()
+                } catch (_: Exception) {
+                    pkg
+                }
+                apps[pkg] = label
+            }
+        }
+        val sorted = apps.entries.sortedBy { it.value.lowercase() }
+        val labels = ArrayList<String>()
+        labels.add("No app (clear shortcut)")
+        for (entry in sorted) labels.add(entry.value)
+        AlertDialog.Builder(this)
+            .setTitle("Floating shortcut $index: pick an app")
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == 0) {
+                    store.saveFloatingShortcut(index, null, null)
+                } else {
+                    val entry = sorted.getOrNull(which - 1) ?: return@setItems
+                    store.saveFloatingShortcut(index, entry.key, entry.value)
+                }
+                refreshFloatingAppButtons()
+            }
+            .show()
+    }
+
     private fun refreshStatus() {
         val enabled = isImeEnabled()
         val selected = isImeSelected()
@@ -1623,7 +1762,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         return current == "$packageName/${MechInputMethodService::class.java.name}"
     }
 
-    private companion object {
+    companion object {
+        const val EXTRA_REQUEST_MIC = "request_mic"
+        const val REQUEST_MIC = 4007
         const val REQUEST_IMPORT_PACK = 4001
         const val REQUEST_EXPORT_SETTINGS = 4002
         const val REQUEST_IMPORT_SETTINGS = 4003

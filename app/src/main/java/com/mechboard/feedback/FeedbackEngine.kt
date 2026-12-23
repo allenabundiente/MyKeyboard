@@ -63,6 +63,26 @@ class FeedbackEngine(context: Context) {
 
     /** Plays the switch sound and haptic tick for a key press of [category]. */
     fun triggerPress(category: String) {
+        if (soundEnabled) playSound(category)
+        if (hapticsEnabled && hapticMs > 0L) {
+            val v = vibrator ?: return
+            if (!v.hasVibrator()) return
+            if (!systemHapticsEnabled()) return
+            try {
+                val amplitude = if (v.hasAmplitudeControl()) amplitudeFor(category) else VibrationEffect.DEFAULT_AMPLITUDE
+                v.vibrate(VibrationEffect.createOneShot(hapticMs, amplitude))
+            } catch (_: Exception) {
+                // Some devices reject vibration in special modes; ignore.
+            }
+        }
+    }
+
+    /** Plays only the key switch sound, for external keyboard key presses. */
+    fun triggerHardwarePress(category: String) {
+        playSound(category)
+    }
+
+    private fun playSound(category: String) {
         val id: Int
         val profileVolume: Float
         when (category) {
@@ -83,25 +103,12 @@ class FeedbackEngine(context: Context) {
                 profileVolume = 1.0f
             }
         }
-
-        if (soundEnabled && globalVolume > 0f && !isSilentOrVibrate()) {
+        if (globalVolume > 0f && !isSilentOrVibrate()) {
             // Each built-in key type has its own recorded sample, so play it at natural pitch.
             val jitter = Random.nextFloat() * 2f * pitchJitter - pitchJitter
             val rate = (basePitch + jitter).coerceIn(0.5f, 2.0f)
             val vol = (globalVolume * profileVolume).coerceIn(0f, 1f)
             if (vol > 0f) soundPool.play(id, vol, vol, 1, 0, rate)
-        }
-
-        if (hapticsEnabled && hapticMs > 0L) {
-            val v = vibrator ?: return
-            if (!v.hasVibrator()) return
-            if (!systemHapticsEnabled()) return
-            try {
-                val amplitude = if (v.hasAmplitudeControl()) amplitudeFor(category) else VibrationEffect.DEFAULT_AMPLITUDE
-                v.vibrate(VibrationEffect.createOneShot(hapticMs, amplitude))
-            } catch (_: Exception) {
-                // Some devices reject vibration in special modes; ignore.
-            }
         }
     }
 
