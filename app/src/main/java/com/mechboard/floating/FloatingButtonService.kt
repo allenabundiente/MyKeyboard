@@ -37,6 +37,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.pack.PackRepository
 import com.mechboard.settings.KeyboardSettings
@@ -74,6 +75,7 @@ class FloatingButtonService : AccessibilityService() {
     private var hasLoadedPack = false
     private var listening = false
     private var speechRecognizer: SpeechRecognizer? = null
+    private var lastMetaTapTime = 0L
 
     private var downRawX = 0f
     private var downRawY = 0f
@@ -148,7 +150,9 @@ class FloatingButtonService : AccessibilityService() {
     /** Called by the setup screen after a floating button setting changes. */
     fun refreshAll() {
         if (!initialized) return
-        keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
+        // Keep a keyboard that we already saw from a key event, even if the input
+        // device list does not name it (some NearLink keyboards).
+        if (!keyboardConnected) keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
         refreshVisibility()
     }
 
@@ -297,14 +301,33 @@ class FloatingButtonService : AccessibilityService() {
         if (!initialized) return false
         if (event.action != KeyEvent.ACTION_DOWN) return false
         if (event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return false
-        val label = keyLabel(event) ?: return false
         val shared = store.keyboardSettings()
-        if (!shared.floatingButtonEnabled) return false
-        // Fallback: a key event from the external keyboard also proves it is connected.
-        if (!keyboardConnected) {
-            keyboardConnected = true
-            showButton()
+        if (buttonView == null || !shared.floatingButtonEnabled) {
+            // Hidden button: double-press the Windows/Meta key to show it again.
+            if (event.keyCode == KeyEvent.KEYCODE_META_LEFT || event.keyCode == KeyEvent.KEYCODE_META_RIGHT) {
+                if (event.repeatCount == 0) {
+                    val previous = lastMetaTapTime
+                    lastMetaTapTime = event.eventTime
+                    if (previous != 0L && event.eventTime - previous <= DOUBLE_META_MS) {
+                        lastMetaTapTime = 0L
+                        store.saveFloatingButtonEnabled(true)
+                        keyboardConnected = true
+                        refreshVisibility()
+                        buttonView?.showKey("SHOWN")
+                    }
+                }
+                return false
+            }
+            lastMetaTapTime = 0L
+            if (!shared.floatingButtonEnabled) return false
         }
+        // Fallback: a key event from the external keyboard also proves it is connected.
+        keyboardConnected = true
+        if (buttonView == null) {
+            refreshVisibility()
+            if (buttonView == null) return false
+        }
+        val label = keyLabel(event) ?: return false
         if (shared.hardwareSoundEnabled) {
             refreshFeedback(shared)
             feedback.triggerHardwarePress(categoryFor(event))
@@ -571,6 +594,10 @@ class FloatingButtonService : AccessibilityService() {
     private fun hideButton() {
         store.saveFloatingButtonEnabled(false)
         removeButton()
+        try {
+            Toast.makeText(this, "Floating button hidden. Open MechBoard to show it again.", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+        }
     }
 
     private fun soundToggleLabel(on: Boolean): String = "Typing sounds: ${if (on) "ON" else "OFF"}"
@@ -787,5 +814,6 @@ class FloatingButtonService : AccessibilityService() {
 
         private const val BUTTON_DP = 58f
         private const val MENU_WIDTH_DP = 252f
+        private const val DOUBLE_META_MS = 700L
     }
 }

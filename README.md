@@ -87,7 +87,9 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   button shows when an external keyboard is connected. Drag it anywhere; the position is
   saved. Tap it for a glass menu with HOME, BACK, VOICE typing, SHOT (screenshot), three
   changeable app shortcuts and CLOSE. The menu also has Typing sounds (ON/OFF), Show
-  pressed keys (ON/OFF) and Hide button (also a switch in the app). Hardware typing plays
+  pressed keys (ON/OFF) and Hide button (also a switch in the app). To show a hidden button
+  again, turn on the switch in the app, or press the Windows/Meta key twice on the
+  external keyboard. Hardware typing plays
   the chosen MechBoard switch sound. The pressed key shows on the button with a small
   pushed scale animation, then fades. Voice typing needs the microphone permission; the
   spoken text goes into the focused field at the cursor and is never stored by MechBoard.
@@ -250,7 +252,7 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.2.3 (versionCode 7)
+- App version 1.2.4 (versionCode 8)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.

@@ -1326,9 +1326,21 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        syncFloatingEnabledSwitch()
         refreshFloatingStatus()
         refreshFloatingAppButtons()
         FloatingButtonService.instance?.refreshAll()
+    }
+
+    /** Keeps the switch in sync when Hide button was pressed on the floating menu. */
+    private fun syncFloatingEnabledSwitch() {
+        if (!::floatingEnabledSwitch.isInitialized) return
+        val enabled = store.keyboardSettings().floatingButtonEnabled
+        if (floatingEnabledSwitch.isChecked == enabled) return
+        val wasLoading = loadingControls
+        loadingControls = true
+        floatingEnabledSwitch.isChecked = enabled
+        loadingControls = wasLoading
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -1670,7 +1682,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             append('\n')
             append(if (keyboardOn) "External keyboard: connected" else "External keyboard: not connected")
             append('\n')
-            append(if (enabled) "Button setting: ON" else "Button setting: hidden (turn on the switch above)")
+            append(
+                if (enabled) "Button setting: ON"
+                else "Button setting: hidden (turn on the switch above, or press the Windows/Meta key twice on the keyboard)"
+            )
             append('\n')
             append(if (micOn) "Microphone: allowed (voice typing ready)" else "Microphone: not allowed (voice typing needs it)")
         }
