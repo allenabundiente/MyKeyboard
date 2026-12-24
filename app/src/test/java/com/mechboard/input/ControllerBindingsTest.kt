@@ -124,6 +124,57 @@ class ControllerBindingsTest {
     }
 
     @Test
+    fun comboFiresOnlyWhenBothButtonsGoDownTogether() {
+        val b = ControllerBindings.defaults()
+            .withChord(
+                ControllerAction.ASSISTIVE_TOUCH,
+                ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        val t = ControllerKeyTracker()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1000L))
+        assertEquals(ControllerAction.ASSISTIVE_TOUCH, t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1200L))
+        // A new press of one button while both are still held does not fire again.
+        t.release(b, ControllerAction.KEYCODE_BUTTON_R1)
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1300L))
+        t.release(b, ControllerAction.KEYCODE_BUTTON_L1)
+        t.release(b, ControllerAction.KEYCODE_BUTTON_R1)
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1400L))
+        assertEquals(ControllerAction.ASSISTIVE_TOUCH, t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1500L))
+    }
+
+    @Test
+    fun staleHeldButtonDoesNotCompleteACombo() {
+        val b = ControllerBindings.defaults()
+            .withChord(
+                ControllerAction.ASSISTIVE_TOUCH,
+                ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        val t = ControllerKeyTracker()
+        // L1 went down and its up event was lost.
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1000L))
+        // Long after, R1 alone must not trigger the combo.
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 5000L))
+        t.release(b, ControllerAction.KEYCODE_BUTTON_L1)
+        t.release(b, ControllerAction.KEYCODE_BUTTON_R1)
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 6000L))
+        assertEquals(ControllerAction.ASSISTIVE_TOUCH, t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 6100L))
+    }
+
+    @Test
+    fun singleActionStillFiresAndClearResetsHeldButtons() {
+        val b = ControllerBindings.defaults()
+            .withChord(
+                ControllerAction.ASSISTIVE_TOUCH,
+                ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        val t = ControllerKeyTracker()
+        assertEquals(ControllerAction.SEND, t.press(b, ControllerAction.KEYCODE_BUTTON_A, 1000L))
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1100L))
+        t.clear()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1200L))
+    }
+
+    @Test
     fun modeCycleGoesNormalSplitFloatingThenNormal() {
         assertEquals("split", com.mechboard.settings.SettingsLimits.nextMode("whole"))
         assertEquals("floating", com.mechboard.settings.SettingsLimits.nextMode("split"))

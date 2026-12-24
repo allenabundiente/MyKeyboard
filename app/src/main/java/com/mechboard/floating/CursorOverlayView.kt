@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
+import com.mechboard.input.ControllerKeyTracker
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -30,7 +31,8 @@ import kotlin.math.max
  * button again to stop without a click. Autoscroll speed and button binding can
  * be changed in MechBoard setup.
  *
- * A hardware keyboard key turns cursor mode off so typing starts again at once.
+ * A hardware keyboard key pauses cursor mode so typing starts again at once.
+ * Press a controller button, or close the keyboard, to get the cursor back.
  */
 class CursorOverlayView(
     context: Context,
@@ -93,7 +95,7 @@ class CursorOverlayView(
     private var scrollVY = 0f
     private var lastFrameTime = 0L
     private var framePosted = false
-    private val held = HashSet<Int>()
+    private val keys = ControllerKeyTracker()
     private val arrowPath = Path()
     private val scrollPath = Path()
     private val rect = RectF()
@@ -278,53 +280,55 @@ class CursorOverlayView(
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (!isControllerEvent(event)) {
-            // A hardware keyboard key: leave cursor mode and let typing work again.
+            // A hardware keyboard key: pause cursor mode so typing works at once.
             if (event.action == KeyEvent.ACTION_DOWN) callbacks.onExitCursorMode()
             return true
         }
         val code = event.keyCode
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
-                if (event.repeatCount == 0) held.add(code)
-                val bindings = callbacks.cursorBindings()
-                val action = bindings.actionForPress(code, held)
-                if (action == ControllerAction.ASSISTIVE_TOUCH) {
-                    if (event.repeatCount == 0) callbacks.onAssistiveTouchToggle()
-                    return true
-                }
-                if (action == ControllerAction.CURSOR_SCROLL) {
-                    if (event.repeatCount == 0) setAutoscroll(!autoscroll)
-                    return true
-                }
-                if (code == ControllerAction.KEYCODE_BUTTON_A) {
-                    if (event.repeatCount == 0) {
-                        // Click stops autoscroll, then clicks at the cursor.
-                        if (autoscroll) setAutoscroll(false)
-                        showLoading()
-                        callbacks.onCursorClick(cursorX, cursorY)
-                    }
-                    return true
-                }
-                if (code == ControllerAction.KEYCODE_BUTTON_B) {
-                    if (event.repeatCount == 0) {
-                        if (autoscroll) setAutoscroll(false) else callbacks.onCursorBack()
-                    }
-                    return true
-                }
+                if (event.repeatCount == 0) pressControllerButton(code)
                 return true
             }
             KeyEvent.ACTION_UP -> {
-                held.remove(code)
+                keys.release(callbacks.cursorBindings(), code)
                 return true
             }
         }
         return true
     }
 
+    /** Resolves a new controller button press. Combo members never act alone. */
+    private fun pressControllerButton(code: Int) {
+        val bindings = callbacks.cursorBindings()
+        val action = keys.press(bindings, code, SystemClock.uptimeMillis())
+        when (action) {
+            ControllerAction.ASSISTIVE_TOUCH -> {
+                callbacks.onAssistiveTouchToggle()
+                return
+            }
+            ControllerAction.CURSOR_SCROLL -> {
+                setAutoscroll(!autoscroll)
+                return
+            }
+            else -> {}
+        }
+        // A button that belongs to a combo waits for its partner and does nothing alone.
+        if (bindings.isComboMember(code)) return
+        if (code == ControllerAction.KEYCODE_BUTTON_A) {
+            // Click stops autoscroll, then clicks at the cursor.
+            if (autoscroll) setAutoscroll(false)
+            showLoading()
+            callbacks.onCursorClick(cursorX, cursorY)
+        } else if (code == ControllerAction.KEYCODE_BUTTON_B) {
+            if (autoscroll) setAutoscroll(false) else callbacks.onCursorBack()
+        }
+    }
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) {
-            held.clear()
+            keys.clear()
             targetVX = 0f
             targetVY = 0f
             scrollVX = 0f
@@ -353,6 +357,7 @@ class CursorOverlayView(
     }
 
     private fun isControllerEvent(event: KeyEvent): Boolean {
+        if (ControllerAction.isControllerButtonCode(event.keyCode)) return true
         val source = event.source
         return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
             (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
@@ -362,7 +367,8 @@ class CursorOverlayView(
     private fun isControllerEvent(event: MotionEvent): Boolean {
         val source = event.source
         return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
-            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+            (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -477,6 +483,7 @@ class CursorOverlayView(
         removeCallbacks(spinnerTick)
         removeCallbacks(frameTick)
         framePosted = false
+        keys.clear()
         super.onDetachedFromWindow()
     }
 

@@ -35,6 +35,14 @@ class EmojiGridView(context: Context) : View(context) {
         textAlign = Paint.Align.CENTER
         textSize = 13f * density
     }
+    private val highlightFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val highlightStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+    }
+    private val highlightRect = android.graphics.RectF()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var items: List<EmojiCatalog.Emoji> = emptyList()
     private var tone: Int = 0
@@ -47,6 +55,7 @@ class EmojiGridView(context: Context) : View(context) {
     private var lastY = 0f
     private var dragging = false
     private var downIndex = -1
+    private var selectedIndex = -1
 
     var gridBg: Int = 0xFF121210.toInt()
         set(value) {
@@ -61,13 +70,74 @@ class EmojiGridView(context: Context) : View(context) {
             invalidate()
         }
 
+    var gridAccent: Int = 0xFF1CA8A3.toInt()
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     fun setItems(list: List<EmojiCatalog.Emoji>, tone: Int, emptyText: String = "No emoji found") {
         items = list
         this.tone = tone.coerceIn(0, 5)
         this.emptyText = emptyText
+        selectedIndex = -1
         maxScroll = maxScrollFor(width, height)
         scrollYPos = scrollYPos.coerceIn(0f, maxScroll)
         invalidate()
+    }
+
+    /** True when a controller highlight is on an emoji cell. */
+    fun hasSelection(): Boolean = selectedIndex in items.indices
+
+    /** Removes the controller highlight. */
+    fun clearSelection() {
+        if (selectedIndex == -1) return
+        selectedIndex = -1
+        invalidate()
+    }
+
+    /**
+     * Moves the controller highlight one cell. The first call shows it on the
+     * first emoji. Keeps the highlighted row in view.
+     */
+    fun moveSelection(dx: Int, dy: Int): Boolean {
+        if (items.isEmpty()) return false
+        val cols = columns.coerceAtLeast(1)
+        selectedIndex = EmojiGridNavigation.move(selectedIndex, dx, dy, items.size, cols)
+        ensureSelectionVisible()
+        invalidate()
+        return true
+    }
+
+    /**
+     * Adds the highlighted emoji. Returns false when no emoji was highlighted;
+     * the first call then shows the highlight.
+     */
+    fun activateSelection(): Boolean {
+        if (items.isEmpty()) return false
+        if (selectedIndex !in items.indices) {
+            selectedIndex = 0
+            ensureSelectionVisible()
+            invalidate()
+            return false
+        }
+        val emoji = items[selectedIndex]
+        listener?.onTick()
+        listener?.onEmojiClicked(emoji, emoji.withTone(tone))
+        performClick()
+        return true
+    }
+
+    private fun ensureSelectionVisible() {
+        if (selectedIndex !in items.indices || height <= 0 || width <= 0) return
+        val cols = columns.coerceAtLeast(1)
+        val row = selectedIndex / cols
+        val top = row * cellSize
+        val bottom = top + cellSize
+        val viewH = height.toFloat()
+        if (top < scrollYPos) scrollYPos = top
+        else if (bottom > scrollYPos + viewH) scrollYPos = bottom - viewH
+        scrollYPos = scrollYPos.coerceIn(0f, maxScroll)
     }
 
     private fun maxScrollFor(w: Int, h: Int): Float {
@@ -121,6 +191,20 @@ class EmojiGridView(context: Context) : View(context) {
                 val cx = startX + (col + 0.5f) * cellSize
                 canvas.drawText(text, cx, baseline, emojiPaint)
             }
+        }
+        if (selectedIndex in items.indices) {
+            val row = selectedIndex / cols
+            val col = selectedIndex % cols
+            val inset = 3f * density
+            val left = startX + col * cellSize + inset
+            val top = row * rowH - scrollYPos + inset
+            highlightRect.set(left, top, left + cellSize - inset * 2f, top + cellSize - inset * 2f)
+            val accent = gridAccent
+            highlightFillPaint.color = (accent and 0x00FFFFFF) or 0x33000000
+            highlightStrokePaint.color = accent
+            val radius = 10f * density
+            canvas.drawRoundRect(highlightRect, radius, radius, highlightFillPaint)
+            canvas.drawRoundRect(highlightRect, radius, radius, highlightStrokePaint)
         }
     }
 

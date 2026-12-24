@@ -61,7 +61,9 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   (3,963 fully-qualified emoji, 1,952 base forms). It has category tabs (Smileys, People,
   Animals, Food, Travel, Activity, Objects, Symbols, Flags), a Recent tab, skin tones
   for five Fitzpatrick tones on supported emoji, and search by emoji name. Tap the
-  search box, type letters with the normal keys, then tap an emoji. Only emoji recents
+  search box, type letters with the normal keys, then tap an emoji. With a controller,
+  the left stick and D-pad move a highlight in the emoji grid and the Type selected key
+  button adds the highlighted emoji. Only emoji recents
   and the chosen tone are saved; typed search text is not stored. The PASTE key reads
   the clipboard once and commits its text. Nothing is stored.
 - Game controller: a gamepad, Joy-Con pair or D-pad controls the keyboard while it is
@@ -73,12 +75,15 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   R2 = cursor right, Start / Menu = hide keyboard, right stick click = cursor
   autoscroll (mouse mode). Change them in the GAME CONTROLLER
   section of the settings screen: tap a row to set one button, set a two-button combo
-  (both buttons held together), or remove the binding. A two-button combo triggers
-  only when both buttons are held; its buttons do nothing alone. If a button is already
+  (both buttons pressed together), or remove the binding. A two-button combo triggers
+  only when both buttons go down together (within 0.9 s) and both are held; its buttons
+  do nothing alone. After a combo fires it waits for both buttons to be released.
+  Lost focus or a keyboard change clears held buttons, so one button cannot trigger a
+  combo by itself. If a button is already
   used, the old binding moves to another binding or becomes unbound. Extra actions start
   as "not set" so you can add them: Number row on/off, Hide keyboard, Select all, Copy,
   Cut, Paste, Undo, Redo, Delete word, Tab and Toggle assistive touch. The assistive
-  touch toggle also works when the keyboard is closed: hold its combo (or single
+  touch toggle also works when the keyboard is closed: press its combo (or single
   button) to show or hide the floating button, and the controller use shows the
   floating button too. Other controller buttons still go to the app or game while the
   keyboard is closed. D-pad, left stick and right stick
@@ -135,8 +140,11 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   button (right stick click by default) to scroll like a mouse: the right stick then
   scrolls the page under the cursor, A stops scrolling and clicks there, and B stops
   without a click. Autoscroll uses the scrollable view under the cursor, or a swipe
-  gesture when the app has none. A hardware keyboard key turns cursor mode off so
-  typing starts again. Cursor speed (20% to 300%), size (16 to 96 dp) and autoscroll
+  gesture when the app has none. B goes back and never turns cursor mode off. Cursor
+  mode pauses while the MechBoard keyboard is shown, so the keyboard and controller
+  work normally; the cursor returns when the keyboard closes. A hardware keyboard key
+  also pauses the cursor until the next controller button or keyboard close.
+  Cursor speed (20% to 300%), size (16 to 96 dp) and autoscroll
   speed (20% to 300%) are settings. The main cursor, pointer cursor (over clickable
   items), loading cursor (while a click is sent) and autoscroll cursor can each use a
   custom transparent PNG saved under `cursor/` in app storage; without a PNG the

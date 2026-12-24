@@ -41,7 +41,7 @@ data class ControllerChord(val first: Int = 0, val second: Int = 0) {
  * The left stick and the D-pad always move the key highlight. The right stick
  * always seeks in the text. Every button action can be rebound to one button
  * or to a two-button combo. Actions without a default binding start as "not set".
- * Toggle assistive touch also works when the keyboard is closed: hold its combo
+ * Toggle assistive touch also works when the keyboard is closed: press its combo
  * (or single button) to show or hide the floating button. In cursor mode, cursor
  * autoscroll turns the right stick into a scroll control until a click or cancel.
  */
@@ -83,6 +83,10 @@ enum class ControllerAction(val prefKey: String, val label: String) {
         const val KEYCODE_BUTTON_START = 108
         const val KEYCODE_BUTTON_SELECT = 109
         const val KEYCODE_BUTTON_MODE = 110
+
+        /** True for controller button key codes (gamepad buttons and extra buttons). */
+        fun isControllerButtonCode(code: Int): Boolean =
+            code in KEYCODE_BUTTON_A..KEYCODE_BUTTON_MODE || code in 188..203
 
         /** D-pad codes that move the key highlight when they come from a controller. */
         val navigationKeyCodes: Set<Int> = setOf(
@@ -226,5 +230,71 @@ data class ControllerBindings(
 
     companion object {
         fun defaults(): ControllerBindings = ControllerBindings(ControllerAction.defaults)
+    }
+}
+
+/**
+ * Tracks controller buttons that are down and resolves new presses to actions.
+ *
+ * A two-button combo fires only when both buttons go down within [comboWindowMs]
+ * of each other and both are still down. A button that belongs to a combo does
+ * nothing alone. After a combo fires it waits until both buttons are released
+ * before it can fire again. A button whose up event was missed cannot complete a
+ * combo later because its down time is older than the window.
+ */
+class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
+    private val downAt = HashMap<Int, Long>()
+    private val latched = HashSet<ControllerAction>()
+
+    fun clear() {
+        downAt.clear()
+        latched.clear()
+    }
+
+    /** True when a button is down in this focus session. */
+    fun isHeld(keyCode: Int): Boolean = downAt.containsKey(keyCode)
+
+    /**
+     * Records a new button press (repeat count 0). Returns the action to run,
+     * or null when the button does nothing alone or waits for its combo partner.
+     */
+    fun press(bindings: ControllerBindings, keyCode: Int, nowMs: Long): ControllerAction? {
+        if (keyCode <= 0) return null
+        downAt[keyCode] = nowMs
+        for (action in ControllerAction.entries) {
+            val chord = bindings.chord(action)
+            if (!chord.isCombo || !chord.contains(keyCode)) continue
+            if (action in latched) continue
+            val partner = if (keyCode == chord.first) chord.second else chord.first
+            val partnerAt = downAt[partner] ?: continue
+            val gap = nowMs - partnerAt
+            if (gap < 0L || gap > comboWindowMs) continue
+            latched.add(action)
+            return action
+        }
+        return bindings.actionFor(keyCode)
+    }
+
+    /**
+     * Records a button release. A fired combo is unlocked when both of its
+     * buttons are up again.
+     */
+    fun release(bindings: ControllerBindings, keyCode: Int) {
+        downAt.remove(keyCode)
+        if (latched.isEmpty()) return
+        val done = ArrayList<ControllerAction>()
+        for (action in latched) {
+            val chord = bindings.chord(action)
+            var anyDown = false
+            for (code in chord.codes) {
+                if (downAt.containsKey(code)) anyDown = true
+            }
+            if (!anyDown) done.add(action)
+        }
+        latched.removeAll(done)
+    }
+
+    companion object {
+        const val COMBO_WINDOW_MS = 900L
     }
 }

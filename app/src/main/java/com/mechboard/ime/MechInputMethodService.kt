@@ -32,6 +32,7 @@ import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
 import com.mechboard.input.ControllerAction
+import com.mechboard.input.ControllerKeyTracker
 import com.mechboard.input.CtrlCommand
 import com.mechboard.input.EditorBridge
 import com.mechboard.input.InputController
@@ -105,7 +106,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var lastFocusMoveMs: Long = 0L
     private var seekStickX: Int = 0
     private var seekStickRepeatAt: Long = 0L
-    private val heldControllerKeys = HashSet<Int>()
+    private val controllerKeys = ControllerKeyTracker()
     // Controller sense: hints show only after a controller is used, and hide on touch.
     private var controllerHintsVisible: Boolean = false
 
@@ -320,9 +321,14 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     /** Never use the fullscreen extract view: the retro keyboard stays visible in landscape. */
     override fun onEvaluateFullscreenMode(): Boolean = false
 
+    private fun updateKeyboardShown(shown: Boolean) {
+        keyboardShown = shown
+        FloatingButtonService.instance?.onKeyboardVisibilityChanged(shown)
+    }
+
     override fun onWindowShown() {
         super.onWindowShown()
-        keyboardShown = true
+        updateKeyboardShown(true)
         val win = window?.window
         if (win != null) {
             makeWindowTransparent(win, win.findViewById(android.R.id.inputArea), rootView)
@@ -330,15 +336,16 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onWindowHidden() {
-        keyboardShown = false
+        updateKeyboardShown(false)
+        controllerKeys.clear()
         super.onWindowHidden()
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        keyboardShown = true
+        updateKeyboardShown(true)
         stopBackspaceRepeat()
-        heldControllerKeys.clear()
+        controllerKeys.clear()
         controllerHintsVisible = false
         navStickX = 0
         navStickY = 0
@@ -373,13 +380,14 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
-        keyboardShown = false
+        updateKeyboardShown(false)
         stopBackspaceRepeat()
         keyboardView?.clearKeyFocus()
+        emojiPanel?.clearSelection()
         navStickX = 0
         navStickY = 0
         seekStickX = 0
-        heldControllerKeys.clear()
+        controllerKeys.clear()
         super.onFinishInputView(finishingInput)
     }
 
@@ -414,6 +422,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     private fun isControllerEvent(event: KeyEvent): Boolean {
+        if (ControllerAction.isControllerButtonCode(event.keyCode)) return true
         val source = event.source
         return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
             (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
@@ -444,26 +453,33 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             navigateFocus(dx, dy, event.repeatCount > 0)
             return true
         }
-        if (event.repeatCount == 0) heldControllerKeys.add(keyCode)
         val bindings = settingsStore.controllerBindings()
-        val action = bindings.actionForPress(keyCode, heldControllerKeys)
-        if (action == null) {
+        if (event.repeatCount == 0) {
+            val action = controllerKeys.press(bindings, keyCode, SystemClock.uptimeMillis())
+            if (action != null) {
+                handleControllerAction(action)
+                return true
+            }
             // A button that belongs to a two-button combo waits for its partner.
             if (bindings.isComboMember(keyCode)) return true
             return super.onKeyDown(keyCode, event)
         }
         // Guard holds on toggle and submit actions. Delete repeats while held.
-        if (action != ControllerAction.DELETE && event.repeatCount > 0) return true
-        handleControllerAction(action)
-        return true
+        val single = bindings.actionFor(keyCode)
+        if (single == ControllerAction.DELETE) {
+            handleControllerAction(single)
+            return true
+        }
+        if (single != null || bindings.isComboMember(keyCode)) return true
+        return super.onKeyDown(keyCode, event)
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val bindings = settingsStore.controllerBindings()
+        if (isControllerEvent(event)) controllerKeys.release(bindings, keyCode)
         if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyUp(keyCode, event)
-        heldControllerKeys.remove(keyCode)
         // Consume the key up for handled buttons so the app below does not get it.
         if (keyCode in ControllerAction.navigationKeyCodes) return true
-        val bindings = settingsStore.controllerBindings()
         if (bindings.actionFor(keyCode) != null || bindings.isComboMember(keyCode)) return true
         return super.onKeyUp(keyCode, event)
     }
@@ -544,7 +560,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val minGap = if (repeated) FOCUS_REPEAT_MIN_MS else FOCUS_MOVE_MIN_MS
         if (now - lastFocusMoveMs < minGap) return
         lastFocusMoveMs = now
-        keyboardView?.moveFocus(dx, dy)
+        if (controller.layer == Layer.EMOJI && !emojiSearchMode) {
+            emojiPanel?.moveSelection(dx, dy)
+        } else {
+            keyboardView?.moveFocus(dx, dy)
+        }
         feedback?.triggerPopupTick()
     }
 
@@ -553,6 +573,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val now = SystemClock.uptimeMillis()
         if (controller.layer == Layer.EMOJI && emojiSearchMode) {
             when (action) {
+                ControllerAction.NAV_PRESS -> {
+                    keyboardView?.activateFocusedKey()
+                    return
+                }
                 ControllerAction.DELETE -> {
                     emojiPanel?.deleteSearch()
                     return
@@ -579,7 +603,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 feedback?.triggerPress("accent")
             }
             ControllerAction.NAV_PRESS -> {
-                keyboardView?.activateFocusedKey()
+                if (controller.layer == Layer.EMOJI && emojiPanel != null && !emojiSearchMode) {
+                    emojiPanel?.activateSelection()
+                } else {
+                    keyboardView?.activateFocusedKey()
+                }
             }
             ControllerAction.MODE_SELECT -> {
                 cycleKeyboardMode()
@@ -1203,7 +1231,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onDestroy() {
-        keyboardShown = false
+        updateKeyboardShown(false)
         stopBackspaceRepeat()
         keyboardView = null
         suggestionBar = null

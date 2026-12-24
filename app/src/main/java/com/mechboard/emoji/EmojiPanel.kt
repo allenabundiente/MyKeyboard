@@ -164,6 +164,26 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
         visibility = VISIBLE
     }
 
+    /** Moves the controller highlight in the emoji grid. */
+    fun moveSelection(dx: Int, dy: Int): Boolean {
+        if (searchActive) return false
+        return grid.moveSelection(dx, dy)
+    }
+
+    /**
+     * Adds the highlighted emoji. Returns false when the first press only showed
+     * the highlight.
+     */
+    fun activateSelection(): Boolean {
+        if (searchActive) return false
+        return grid.activateSelection()
+    }
+
+    /** Removes the controller highlight from the grid. */
+    fun clearSelection() {
+        grid.clearSelection()
+    }
+
     /** Typed search characters from the host keyboard. */
     fun appendSearch(text: String) {
         if (!searchActive) enterSearch()
@@ -212,6 +232,7 @@ class EmojiPanel(context: Context) : LinearLayout(context) {
         setBackgroundColor(bgColor)
         grid.gridBg = bgColor
         grid.gridText = textColor
+        grid.gridAccent = accentBg
         refreshSearchBar()
         refreshTabs()
         refreshToneButton()

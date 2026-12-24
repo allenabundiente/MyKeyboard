@@ -49,6 +49,7 @@ import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.ime.MechInputMethodService
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
+import com.mechboard.input.ControllerKeyTracker
 import com.mechboard.pack.PackRepository
 import com.mechboard.settings.KeyboardSettings
 import com.mechboard.settings.SettingsStore
@@ -90,8 +91,9 @@ class FloatingButtonService : AccessibilityService() {
     private var lastCursorY = -1f
     private var lastScrollAt = 0L
     private var scrollGestureBusy = false
-    private val heldControllerKeys = HashSet<Int>()
-    private val suppressedControllerKeys = HashSet<Int>()
+    private var imeKeyboardShown = false
+    private var typingPaused = false
+    private val controllerKeys = ControllerKeyTracker()
     private var loadedPackId: String? = null
     private var hasLoadedPack = false
     private var listening = false
@@ -110,8 +112,15 @@ class FloatingButtonService : AccessibilityService() {
 
     private val inputDeviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = refreshKeyboardState()
-        override fun onInputDeviceRemoved(deviceId: Int) = refreshKeyboardState()
-        override fun onInputDeviceChanged(deviceId: Int) = refreshKeyboardState()
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            controllerKeys.clear()
+            refreshKeyboardState()
+        }
+
+        override fun onInputDeviceChanged(deviceId: Int) {
+            controllerKeys.clear()
+            refreshKeyboardState()
+        }
     }
 
     private val recognitionListener = object : RecognitionListener {
@@ -167,6 +176,7 @@ class FloatingButtonService : AccessibilityService() {
         inputManager.registerInputDeviceListener(inputDeviceListener, mainHandler)
         keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
         controllerConnected = FloatingKeyboardDetector.hasController(this)
+        imeKeyboardShown = MechInputMethodService.keyboardShown
     }
 
     /** Called by the setup screen after a floating button setting changes. */
@@ -184,6 +194,22 @@ class FloatingButtonService : AccessibilityService() {
         keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
         controllerConnected = controllerConnected || FloatingKeyboardDetector.hasController(this)
         refreshVisibility()
+    }
+
+    /**
+     * Called by the IME when its window opens or closes. Cursor mode pauses
+     * while the keyboard is shown, so keys and controller bindings work normally.
+     * The cursor returns when the keyboard closes.
+     */
+    fun onKeyboardVisibilityChanged(shown: Boolean) {
+        if (!initialized) return
+        if (imeKeyboardShown == shown) return
+        imeKeyboardShown = shown
+        controllerKeys.clear()
+        typingPaused = false
+        if (!cursorMode) return
+        syncCursorOverlay()
+        buttonView?.showKey(if (cursorView != null) "CURSOR ON" else "CURSOR PAUSED")
     }
 
     private fun refreshVisibility() {
@@ -267,6 +293,7 @@ class FloatingButtonService : AccessibilityService() {
         hideMenu()
         if (cursorMode) {
             cursorMode = false
+            typingPaused = false
             removeCursorOverlay()
         }
         val view = buttonView ?: return
@@ -394,6 +421,7 @@ class FloatingButtonService : AccessibilityService() {
     }
 
     private fun isControllerEvent(event: KeyEvent): Boolean {
+        if (ControllerAction.isControllerButtonCode(event.keyCode)) return true
         val source = event.source
         return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
             (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
@@ -410,34 +438,47 @@ class FloatingButtonService : AccessibilityService() {
         val down = event.action == KeyEvent.ACTION_DOWN
         val up = event.action == KeyEvent.ACTION_UP
         if (!down && !up) return false
-        if (down) {
-            if (event.repeatCount == 0) heldControllerKeys.add(code)
-        } else {
-            heldControllerKeys.remove(code)
-        }
+        val bindings = store.controllerBindings()
+        val freshPress = down && event.repeatCount == 0
+        val action = if (freshPress) controllerKeys.press(bindings, code, SystemClock.uptimeMillis()) else null
+        if (up) controllerKeys.release(bindings, code)
         if (MechInputMethodService.keyboardShown) return false
-        if (cursorMode) return false
+        if (cursorMode) {
+            // A controller button brings the cursor back after hardware keyboard typing.
+            if (typingPaused && freshPress) {
+                typingPaused = false
+                syncCursorOverlay()
+                if (cursorView != null) buttonView?.showKey("CURSOR ON")
+                return true
+            }
+            return false
+        }
         if (!controllerConnected) {
             controllerConnected = true
             refreshVisibility()
         }
-        if (code in suppressedControllerKeys) {
-            if (up) suppressedControllerKeys.remove(code)
-            return true
-        }
         if (down) {
-            val bindings = store.controllerBindings()
-            val action = bindings.actionForPress(code, heldControllerKeys)
             if (action == ControllerAction.ASSISTIVE_TOUCH) {
-                if (event.repeatCount == 0) {
-                    val chord = bindings.chord(action)
-                    if (chord.isCombo) suppressedControllerKeys.addAll(chord.codes)
-                    toggleAssistiveTouch()
-                }
+                toggleAssistiveTouch()
                 return true
             }
+            // Combo members wait for their partner and never reach the app alone.
+            return bindings.isComboMember(code)
         }
-        return false
+        // Key up: consume keys that belong to a combo or to the assistive touch button.
+        return bindings.isComboMember(code) || bindings.actionFor(code) == ControllerAction.ASSISTIVE_TOUCH
+    }
+
+    /** True while cursor mode is on but paused for a keyboard. */
+    private fun cursorPaused(): Boolean = imeKeyboardShown || typingPaused
+
+    private fun syncCursorOverlay() {
+        if (cursorMode && !cursorPaused()) {
+            if (cursorView == null) showCursorOverlay()
+        } else {
+            if (cursorView != null) removeCursorOverlay()
+        }
+        cursorToggle?.text = cursorModeLabel(cursorMode)
     }
 
     private fun setCursorMode(enabled: Boolean) {
@@ -446,16 +487,29 @@ class FloatingButtonService : AccessibilityService() {
             return
         }
         cursorMode = enabled
-        if (enabled) showCursorOverlay() else removeCursorOverlay()
-        cursorToggle?.text = cursorModeLabel(enabled)
-        buttonView?.showKey(if (enabled) "CURSOR ON" else "CURSOR OFF")
+        if (enabled) {
+            typingPaused = false
+            imeKeyboardShown = MechInputMethodService.keyboardShown
+        } else {
+            typingPaused = false
+        }
+        syncCursorOverlay()
+        if (enabled) {
+            buttonView?.showKey(if (cursorView != null) "CURSOR ON" else "CURSOR PAUSED")
+        } else {
+            buttonView?.showKey("CURSOR OFF")
+        }
     }
 
     private fun toggleCursorMode() {
         setCursorMode(!cursorMode)
     }
 
-    private fun cursorModeLabel(on: Boolean): String = "Cursor mode: ${if (on) "ON" else "OFF"}"
+    private fun cursorModeLabel(on: Boolean): String = "Cursor mode: " + when {
+        !on -> "OFF"
+        cursorPaused() -> "ON (paused)"
+        else -> "ON"
+    }
 
     private fun showCursorOverlay() {
         if (cursorView != null) return
@@ -491,8 +545,7 @@ class FloatingButtonService : AccessibilityService() {
             return
         }
         cursorView = view
-        heldControllerKeys.clear()
-        suppressedControllerKeys.clear()
+        controllerKeys.clear()
     }
 
     private fun removeCursorOverlay() {
@@ -507,8 +560,7 @@ class FloatingButtonService : AccessibilityService() {
             windowManager.removeView(view)
         } catch (_: Exception) {
         }
-        heldControllerKeys.clear()
-        suppressedControllerKeys.clear()
+        controllerKeys.clear()
         lastScrollAt = 0L
         scrollGestureBusy = false
     }
@@ -735,7 +787,14 @@ class FloatingButtonService : AccessibilityService() {
 
         override fun onExitCursorMode() {
             if (!cursorMode) return
-            mainHandler.post { if (cursorMode) setCursorMode(false) }
+            mainHandler.post {
+                if (!cursorMode) return@post
+                // A hardware keyboard key pauses the cursor. The next controller
+                // button, or closing the keyboard, brings it back.
+                typingPaused = true
+                syncCursorOverlay()
+                buttonView?.showKey("CURSOR PAUSED")
+            }
         }
 
         override fun onAssistiveTouchToggle() {
