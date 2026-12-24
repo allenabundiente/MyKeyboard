@@ -13,6 +13,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
@@ -193,6 +195,15 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var controllerRows: LinearLayout
     private lateinit var controllerHintsSwitch: CheckBox
     private lateinit var cursorStatus: TextView
+    private lateinit var diagnosticsText: TextView
+    private val diagnosticsHandler = Handler(Looper.getMainLooper())
+    private val diagnosticsRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing) return
+            refreshDiagnostics()
+            diagnosticsHandler.postDelayed(this, 500L)
+        }
+    }
     private lateinit var cursorSensitivityLabel: TextView
     private lateinit var cursorSensitivitySeek: SeekBar
     private lateinit var cursorSizeLabel: TextView
@@ -359,6 +370,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         bindControllerControls()
         bindCursorControls()
         bindChangelogControls()
+        bindDiagnosticsControls()
         keyCustomizations = store.keyCustomizations()
         loadActivePack()
         loadPackList()
@@ -1386,6 +1398,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         if (controllerListening == null) refreshControllerButtons()
         refreshCursorModeButton()
         refreshCursorLabels()
+        if (currentSection == R.id.sectionDiagnostics) startDiagnosticsUpdates()
         FloatingButtonService.instance?.refreshAll()
     }
 
@@ -1406,7 +1419,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             NavSection(R.id.sectionPreview, "▣", "Preview", "Live preview"),
             NavSection(R.id.sectionSettings, "☰", "Keyboard", "Keyboard settings"),
             NavSection(R.id.sectionPacks, "⇄", "Packs", "Packs and backup"),
-            NavSection(R.id.sectionChangelog, "▤", "Changelog", "Changelog")
+            NavSection(R.id.sectionChangelog, "▤", "Changelog", "Changelog"),
+            NavSection(R.id.sectionDiagnostics, "✚", "Diagnostics", "Diagnostics")
         )
         val density = resources.displayMetrics.density
         navList.removeAllViews()
@@ -1474,6 +1488,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         sectionTexts[id]?.let { sectionTitle.text = it }
         refreshNavStyles()
+        if (id == R.id.sectionDiagnostics) startDiagnosticsUpdates() else stopDiagnosticsUpdates()
         findViewById<ScrollView>(R.id.setupScroll)?.scrollTo(0, 0)
     }
 
@@ -1588,10 +1603,12 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     override fun onPause() {
         if (controllerListening != null) cancelControllerRebind("")
+        stopDiagnosticsUpdates()
         super.onPause()
     }
 
     override fun onDestroy() {
+        stopDiagnosticsUpdates()
         endControllerCapture()
         feedback?.release()
         feedback = null
@@ -2028,6 +2045,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             isChecked = shared.mouseWheelEnabled
             setOnCheckedChangeListener { _, checked -> store.saveMouseWheelEnabled(checked) }
         }
+        findViewById<CheckBox>(R.id.mouseRightMenuSwitch).apply {
+            isChecked = shared.mouseRightMenu
+            setOnCheckedChangeListener { _, checked -> store.saveMouseRightMenu(checked) }
+        }
         cursorSensitivitySeek.max = CURSOR_SENSITIVITY_STEPS
         cursorSensitivitySeek.progress = ((shared.cursorSensitivity - SettingsLimits.MIN_CURSOR_SENSITIVITY) / CURSOR_SENSITIVITY_STEP).roundToInt()
         cursorSizeSeek.max = (SettingsLimits.MAX_CURSOR_SIZE_DP - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
@@ -2110,6 +2131,66 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 }
                 list.addView(item)
             }
+        }
+    }
+
+    /** Builds the diagnostics screen with live service state and shortcut help. */
+    private fun bindDiagnosticsControls() {
+        diagnosticsText = findViewById(R.id.diagnosticsText)
+        findViewById<Button>(R.id.btnDiagAccessibility).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+        findViewById<Button>(R.id.btnDiagKeyboard).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+            } catch (_: Exception) {
+            }
+        }
+        findViewById<Button>(R.id.btnDiagRefresh).setOnClickListener { refreshDiagnostics() }
+        refreshDiagnostics()
+    }
+
+    private fun startDiagnosticsUpdates() {
+        if (!::diagnosticsText.isInitialized) return
+        stopDiagnosticsUpdates()
+        refreshDiagnostics()
+        diagnosticsHandler.postDelayed(diagnosticsRunnable, 500L)
+    }
+
+    private fun stopDiagnosticsUpdates() {
+        diagnosticsHandler.removeCallbacksAndMessages(null)
+    }
+
+    private fun refreshDiagnostics() {
+        if (!::diagnosticsText.isInitialized) return
+        val service = FloatingButtonService.instance
+        diagnosticsText.text = buildString {
+            append("Setup input: ")
+            append(if (ControllerKeyCapture.active) "waiting for controller button (other triggers paused)" else "normal")
+            append('\n')
+            append("MechBoard keyboard shown: ").append(if (MechInputMethodService.keyboardShown) "yes" else "no").append('\n')
+            if (service == null) {
+                append("Floating button service: off\n")
+                append("Cursor mode and controller triggers need the accessibility service.")
+            } else {
+                append(service.diagnosticsText())
+            }
+            append("\n\nHardware keyboard shortcuts (Meta + Alt)\n")
+            append("C: toggle cursor mode\n")
+            append("A: toggle assistive touch\n")
+            append("B: Back\n")
+            append("H: Home\n")
+            append("R: recent apps\n")
+            append("S: screenshot\n")
+            append("\nController mouse cursor\n")
+            append("Hold left click 0.35 s to drag; release to drop.\n")
+            append("Two quick left clicks make a double click.\n")
+            append("Right click: Back, or a context menu when enabled in Cursor.\n")
+            append("Scroll wheel click: Home.\n")
+            append("Autoscroll button: scroll with the right stick.")
         }
     }
 

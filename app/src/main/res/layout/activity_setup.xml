@@ -418,7 +418,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="monospace"
-                                android:text="Right click (back)" />
+                                android:text="Right click" />
+
+                            <CheckBox
+                                android:id="@+id/mouseRightMenuSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Right click opens menu (instead of Back)" />
 
                             <CheckBox
                                 android:id="@+id/mouseWheelSwitch"
@@ -1015,6 +1022,49 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:orientation="vertical" />
+
+                        </LinearLayout>
+
+                        <!-- SECTION: Diagnostics -->
+                        <LinearLayout
+                            android:id="@+id/sectionDiagnostics"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/diagnosticsText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:lineSpacingMultiplier="1.15"
+                                android:textColor="@color/ink_dim"
+                                android:textSize="13sp" />
+
+                            <Button
+                                android:id="@+id/btnDiagAccessibility"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:fontFamily="monospace"
+                                android:text="OPEN ACCESSIBILITY SETTINGS" />
+
+                            <Button
+                                android:id="@+id/btnDiagKeyboard"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:fontFamily="monospace"
+                                android:text="OPEN KEYBOARD SETTINGS" />
+
+                            <Button
+                                android:id="@+id/btnDiagRefresh"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:fontFamily="monospace"
+                                android:text="REFRESH" />
 
                         </LinearLayout>
 

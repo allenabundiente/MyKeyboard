@@ -44,9 +44,15 @@ class CursorOverlayView(
 ) : View(context) {
 
     interface Callbacks {
-        fun onCursorClick(x: Float, y: Float)
+        fun onCursorClick(x: Float, y: Float, count: Int)
         fun onCursorBack()
         fun onCursorHome()
+        fun onCursorMenu(x: Float, y: Float)
+        fun onCursorDragStart(x: Float, y: Float)
+        fun onCursorDragMove(x: Float, y: Float)
+        fun onCursorDragEnd(x: Float, y: Float)
+        fun onCursorDragCancel()
+        fun onCursorActivity(label: String)
         fun onExitCursorMode()
         fun onAssistiveTouchToggle()
         fun onOpenRecentApps()
@@ -56,6 +62,7 @@ class CursorOverlayView(
         fun isMouseLeftEnabled(): Boolean
         fun isMouseRightEnabled(): Boolean
         fun isMouseWheelEnabled(): Boolean
+        fun isMouseRightMenu(): Boolean
         fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int)
         fun onAutoscrollChanged(active: Boolean)
     }
@@ -105,10 +112,17 @@ class CursorOverlayView(
     private var scrollVY = 0f
     private var lastFrameTime = 0L
     private var framePosted = false
+    private var leftDown = false
+    private var leftCode = 0
+    private var dragging = false
+    private var lastClickAt = 0L
+    private var lastClickX = 0f
+    private var lastClickY = 0f
+    private val dragHoldRunnable = Runnable { startDragIfHeld() }
     private val keys = ControllerKeyTracker()
     private val keyFlush = Runnable {
         for (single in keys.flushPendingSingles(SystemClock.uptimeMillis())) {
-            handleSingleAction(single.keyCode, single.action)
+            handleSingleAction(single.keyCode, single.action, held = true)
         }
     }
     private val arrowPath = Path()
@@ -150,6 +164,7 @@ class CursorOverlayView(
                 cursorX = (cursorX + velocityX * dt).coerceIn(0f, maxX)
                 cursorY = (cursorY + velocityY * dt).coerceIn(0f, maxY)
                 updateHover(force = false)
+                if (dragging) callbacks.onCursorDragMove(cursorX, cursorY)
                 invalidate()
             }
             if (targetVX != 0f || targetVY != 0f || velocityX != 0f || velocityY != 0f) {
@@ -279,6 +294,7 @@ class CursorOverlayView(
 
     private fun setAutoscroll(active: Boolean) {
         if (autoscroll == active) return
+        if (active) cancelLeftHold()
         autoscroll = active
         targetVX = 0f
         targetVY = 0f
@@ -305,7 +321,8 @@ class CursorOverlayView(
             }
             KeyEvent.ACTION_UP -> {
                 val released = keys.release(callbacks.cursorBindings(), code)
-                if (released != null) handleSingleAction(code, released)
+                if (released != null) handleSingleAction(code, released, held = false)
+                if (leftDown && (leftCode == code || leftCode == 0)) endLeftPress()
                 return true
             }
         }
@@ -349,7 +366,13 @@ class CursorOverlayView(
     private fun pressControllerButton(code: Int) {
         val bindings = callbacks.cursorBindings()
         val action = keys.press(bindings, code, SystemClock.uptimeMillis(), ControllerAction.outsidePreference)
-        if (action != null && runAction(action)) return
+        if (action != null) {
+            if (action == ControllerAction.MOUSE_LEFT) {
+                leftPress(code)
+                return
+            }
+            if (runAction(action)) return
+        }
         if (action == null && keys.hasPending()) {
             removeCallbacks(keyFlush)
             postDelayed(keyFlush, ControllerKeyTracker.COMBO_WINDOW_MS)
@@ -361,10 +384,14 @@ class CursorOverlayView(
 
     /**
      * Runs the single action of a button that was pressed alone and did not
-     * start a combo. A and B keep their left click and right click (back)
-     * behavior on release, the same way they act on press.
+     * start a combo. [held] is true when the combo window ended while the button
+     * was still down. A left mouse press waits for release to click or drag.
      */
-    private fun handleSingleAction(code: Int, action: ControllerAction) {
+    private fun handleSingleAction(code: Int, action: ControllerAction, held: Boolean) {
+        if (action == ControllerAction.MOUSE_LEFT) {
+            if (held) leftPress(code) else clickAtCursor()
+            return
+        }
         if (runAction(action)) return
         runRawCursorAction(code)
     }
@@ -372,23 +399,88 @@ class CursorOverlayView(
     /** Default mouse buttons for the shared controller buttons A and B. */
     private fun runRawCursorAction(code: Int) {
         when (code) {
-            ControllerAction.KEYCODE_BUTTON_A -> leftClick()
+            ControllerAction.KEYCODE_BUTTON_A -> leftPress(code)
             ControllerAction.KEYCODE_BUTTON_B -> rightClick()
         }
     }
 
-    /** Left click: tap at the cursor and stop autoscroll. */
-    private fun leftClick() {
+    /** Starts a left click hold. A short press clicks; a long hold starts a drag. */
+    private fun leftPress(code: Int) {
         if (!callbacks.isMouseLeftEnabled()) return
-        if (autoscroll) setAutoscroll(false)
-        showLoading()
-        callbacks.onCursorClick(cursorX, cursorY)
+        if (autoscroll) {
+            setAutoscroll(false)
+            clickAtCursor()
+            return
+        }
+        leftDown = true
+        leftCode = code
+        removeCallbacks(dragHoldRunnable)
+        postDelayed(dragHoldRunnable, DRAG_HOLD_MS)
     }
 
-    /** Right click: stop autoscroll, or go back like an Android mouse right click. */
+    private fun startDragIfHeld() {
+        if (!leftDown || dragging || autoscroll) return
+        dragging = true
+        lastClickAt = 0L
+        callbacks.onCursorDragStart(cursorX, cursorY)
+        callbacks.onCursorActivity("Left drag")
+        invalidate()
+    }
+
+    /** Ends a left click hold: a click on a short press, a drop after a drag. */
+    private fun endLeftPress() {
+        if (!leftDown) return
+        leftDown = false
+        leftCode = 0
+        removeCallbacks(dragHoldRunnable)
+        if (dragging) {
+            dragging = false
+            callbacks.onCursorDragEnd(cursorX, cursorY)
+            callbacks.onCursorActivity("Left drop")
+            lastHoverCheck = 0L
+            updateHover(force = true)
+            invalidate()
+        } else {
+            clickAtCursor()
+        }
+    }
+
+    /** Clicks at the cursor. A second click in the window becomes a double click. */
+    private fun clickAtCursor() {
+        val now = SystemClock.uptimeMillis()
+        val near = abs(cursorX - lastClickX) <= DOUBLE_CLICK_SLOP_DP * density &&
+            abs(cursorY - lastClickY) <= DOUBLE_CLICK_SLOP_DP * density
+        val double = lastClickAt != 0L && now - lastClickAt <= DOUBLE_CLICK_MS && near
+        if (double) {
+            lastClickAt = 0L
+            showLoading()
+            callbacks.onCursorClick(cursorX, cursorY, 2)
+            callbacks.onCursorActivity("Double click")
+        } else {
+            lastClickAt = now
+            lastClickX = cursorX
+            lastClickY = cursorY
+            showLoading()
+            callbacks.onCursorClick(cursorX, cursorY, 1)
+            callbacks.onCursorActivity("Left click")
+        }
+    }
+
+    /** Right click: stop autoscroll, open a context menu, or go back. */
     private fun rightClick() {
         if (!callbacks.isMouseRightEnabled()) return
-        if (autoscroll) setAutoscroll(false) else callbacks.onCursorBack()
+        if (autoscroll) {
+            setAutoscroll(false)
+            return
+        }
+        if (callbacks.isMouseRightMenu()) {
+            showLoading()
+            callbacks.onCursorMenu(cursorX, cursorY)
+            callbacks.onCursorActivity("Context menu")
+        } else {
+            callbacks.onCursorBack()
+            callbacks.onCursorActivity("Right click (back)")
+        }
     }
 
     /** Scroll wheel click: stop autoscroll and go to the home screen. */
@@ -396,6 +488,19 @@ class CursorOverlayView(
         if (!callbacks.isMouseWheelEnabled()) return
         if (autoscroll) setAutoscroll(false)
         callbacks.onCursorHome()
+        callbacks.onCursorActivity("Wheel click (home)")
+    }
+
+    /** Drops a held left press or drag and tells the service to cancel it. */
+    private fun cancelLeftHold() {
+        removeCallbacks(dragHoldRunnable)
+        leftDown = false
+        leftCode = 0
+        if (dragging) {
+            dragging = false
+            callbacks.onCursorDragCancel()
+            invalidate()
+        }
     }
 
     /** Runs cursor actions that need the service. True when handled. */
@@ -416,10 +521,6 @@ class CursorOverlayView(
             callbacks.onToggleCursorMode()
             true
         }
-        ControllerAction.MOUSE_LEFT -> {
-            leftClick()
-            true
-        }
         ControllerAction.MOUSE_RIGHT -> {
             rightClick()
             true
@@ -436,6 +537,8 @@ class CursorOverlayView(
         if (!hasWindowFocus) {
             removeCallbacks(keyFlush)
             keys.clear()
+            cancelLeftHold()
+            lastClickAt = 0L
             targetVX = 0f
             targetVY = 0f
             scrollVX = 0f
@@ -444,7 +547,7 @@ class CursorOverlayView(
     }
 
     private fun updateHover(force: Boolean) {
-        if (look == Look.LOADING || autoscroll) return
+        if (look == Look.LOADING || autoscroll || dragging) return
         if (cursorX < 0f) return
         val now = SystemClock.uptimeMillis()
         if (!force && now - lastHoverCheck < HOVER_INTERVAL_MS) return
@@ -480,7 +583,8 @@ class CursorOverlayView(
 
     override fun onDraw(canvas: Canvas) {
         if (cursorX < 0f || cursorY < 0f) return
-        val bitmap = when (look) {
+        val drawLook = if (dragging) Look.POINTER else look
+        val bitmap = when (drawLook) {
             Look.MAIN -> mainBitmap
             Look.POINTER -> pointerBitmap
             Look.LOADING -> loadingBitmap
@@ -489,7 +593,7 @@ class CursorOverlayView(
         if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
             drawBitmapCursor(canvas, bitmap)
         } else {
-            when (look) {
+            when (drawLook) {
                 Look.MAIN -> drawArrow(canvas, cursorX, cursorY, sizePx, 1f)
                 Look.POINTER -> drawPointerHand(canvas, cursorX, cursorY, sizePx)
                 Look.LOADING -> drawLoading(canvas, cursorX, cursorY, sizePx)
@@ -590,7 +694,11 @@ class CursorOverlayView(
         removeCallbacks(keyFlush)
         removeCallbacks(spinnerTick)
         removeCallbacks(frameTick)
+        removeCallbacks(dragHoldRunnable)
         framePosted = false
+        leftDown = false
+        leftCode = 0
+        dragging = false
         keys.clear()
         super.onDetachedFromWindow()
     }
@@ -602,5 +710,8 @@ class CursorOverlayView(
         const val STOP_SPEED = 8f
         const val HOVER_INTERVAL_MS = 160L
         const val SPIN_INTERVAL_MS = 16L
+        const val DRAG_HOLD_MS = 350L
+        const val DOUBLE_CLICK_MS = 320L
+        const val DOUBLE_CLICK_SLOP_DP = 24f
     }
 }

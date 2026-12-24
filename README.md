@@ -102,7 +102,7 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   Button up events for handled buttons are consumed too, so the app underneath does not
   get them. Touch typing still works when the controller is off or disconnected.
   Controller bindings and the hint switch are kept in device-protected storage and are
-  not part of the settings backup file. Button icons are from the supplied button icon
+  included in the settings backup file. Button icons are from the supplied button icon
   pack in `app/src/main/res/drawable-nodpi/ctrl_*.png`. The left stick click types the
   highlighted key; the first press shows the highlight if none.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
@@ -112,10 +112,11 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   (FR4 + Kailh Cocoa)" pack by Laika/Raika. See Sound credits below.
   `tools/generate_sounds.py` is an old placeholder generator; running it overwrites
   the current built-in sounds with synthetic samples.
-- Settings screen: a sidebar navigation with ten sections (Setup, App look, Assistive
-  touch, Controller, Cursor, Test fields, Preview, Keyboard, Packs, Changelog) and a
-  content panel on the right. Changelog lists every release from the first build
-  (0.1.0) to now. The active row has a colored pill outline. Setup has enable/select
+- Settings screen: a sidebar navigation with eleven sections (Setup, App look, Assistive
+  touch, Controller, Cursor, Test fields, Preview, Keyboard, Packs, Changelog,
+  Diagnostics) and a content panel on the right. Changelog lists every release from the
+  first build (0.1.0) to now. Diagnostics shows live service, cursor, controller and
+  keyboard state, shortcut help, and buttons to open system settings. The active row has a colored pill outline. Setup has enable/select
   buttons and status, App look has app look and keyboard theme (13 built-in themes plus
   imported themes), key font style, key glass effect, legend color, space bar seek
   switch and optional TAB key, Assistive touch has the floating button, Controller has
@@ -161,6 +162,14 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   touch combo still toggles the floating button. Rebind them in the Controller list.
   Each mouse button has its own switch in the Cursor section. Device Back, Home and
   recent apps never close the cursor: it stays on screen like a mouse pointer.
+  Hold the left click for 0.35 s and move the cursor to drag; release to drop. Two
+  quick left clicks make a double click. The Cursor section can make the right click
+  open a context menu (long press at the cursor) instead of going Back. Cursor mode
+  is remembered after the accessibility service restarts or the device reboots, and
+  comes back when the keyboard closes. With an external hardware keyboard, Meta + Alt
+  + C toggles cursor mode, A toggles assistive touch, B is Back, H is Home, R opens
+  recent apps and S takes a screenshot. These shortcuts work even when the floating
+  button is hidden.
   Press the autoscroll button (right stick click by default) to scroll like a mouse:
   the right stick then scrolls the page under the cursor, the left click stops
   scrolling and clicks there, and the right click stops without a click. Autoscroll

@@ -57,7 +57,8 @@ class SettingsStore(context: Context) {
             cursorScrollSpeed = SettingsLimits.cursorScrollSpeed(readFloat(KEY_CURSOR_SCROLL_SPEED, SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED)),
             mouseLeftEnabled = readBool(KEY_MOUSE_LEFT, true),
             mouseRightEnabled = readBool(KEY_MOUSE_RIGHT, true),
-            mouseWheelEnabled = readBool(KEY_MOUSE_WHEEL, true)
+            mouseWheelEnabled = readBool(KEY_MOUSE_WHEEL, true),
+            mouseRightMenu = readBool(KEY_MOUSE_RIGHT_MENU, false)
         )
     }
 
@@ -98,7 +99,8 @@ class SettingsStore(context: Context) {
         orientationSettings(ScreenOrientation.PORTRAIT),
         orientationSettings(ScreenOrientation.LANDSCAPE),
         activePackId(),
-        keyCustomizations()
+        keyCustomizations(),
+        controllerBindings()
     )
 
     fun importBackup(text: String): Boolean {
@@ -127,11 +129,13 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MOUSE_LEFT, shared.mouseLeftEnabled)
             .putBoolean(KEY_MOUSE_RIGHT, shared.mouseRightEnabled)
             .putBoolean(KEY_MOUSE_WHEEL, shared.mouseWheelEnabled)
+            .putBoolean(KEY_MOUSE_RIGHT_MENU, shared.mouseRightMenu)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
         saveActivePack(backup.activePackId)
         saveKeyCustomizations(backup.keyCustomizations)
+        backup.controllerBindings?.let { saveControllerBindings(it) }
         return true
     }
 
@@ -215,6 +219,18 @@ class SettingsStore(context: Context) {
 
     fun saveMouseWheelEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MOUSE_WHEEL, enabled).apply()
+    }
+
+    /** Right click opens a context menu instead of Back. */
+    fun saveMouseRightMenu(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_RIGHT_MENU, enabled).apply()
+    }
+
+    /** Cursor mode is remembered across service restarts and reboots. */
+    fun cursorModeOn(): Boolean = readBool(KEY_CURSOR_ON, false)
+
+    fun saveCursorModeOn(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CURSOR_ON, enabled).apply()
     }
 
     /** Custom transparent PNG name for a cursor state: main, pointer, loading or scroll. */
@@ -506,6 +522,8 @@ class SettingsStore(context: Context) {
         const val KEY_MOUSE_LEFT = "mouse_left_enabled"
         const val KEY_MOUSE_RIGHT = "mouse_right_enabled"
         const val KEY_MOUSE_WHEEL = "mouse_wheel_enabled"
+        const val KEY_MOUSE_RIGHT_MENU = "mouse_right_menu"
+        const val KEY_CURSOR_ON = "cursor_mode_on"
         val CURSOR_SLOTS = setOf("main", "pointer", "loading", "scroll")
         val CURSOR_IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")
         const val KEY_FLOATING_BUTTON_X = "floating_button_x"

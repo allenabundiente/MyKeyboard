@@ -92,6 +92,17 @@ class FloatingButtonService : AccessibilityService() {
     private var lastCursorY = -1f
     private var lastScrollAt = 0L
     private var scrollGestureBusy = false
+    private var dragStroke: GestureDescription.StrokeDescription? = null
+    private var dragLastX = 0f
+    private var dragLastY = 0f
+    private var dragTargetX = 0f
+    private var dragTargetY = 0f
+    private var dragActive = false
+    private var dragEnding = false
+    private var dragFinalSent = false
+    private var lastControllerActivity = ""
+    private var lastControllerAt = 0L
+    private val shortcutKeysHeld = HashSet<Int>()
     private var imeKeyboardShown = false
     private var typingPaused = false
     private var keymapCapture = false
@@ -165,6 +176,13 @@ class FloatingButtonService : AccessibilityService() {
         initialize()
         instance = this
         refreshKeyboardState()
+        if (cursorMode) {
+            mainHandler.post {
+                if (!cursorMode) return@post
+                syncCursorOverlay()
+                buttonView?.showKey(if (cursorView != null) "CURSOR ON" else "CURSOR PAUSED")
+            }
+        }
     }
 
     private fun initialize() {
@@ -180,6 +198,8 @@ class FloatingButtonService : AccessibilityService() {
         keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
         controllerConnected = FloatingKeyboardDetector.hasController(this)
         imeKeyboardShown = MechInputMethodService.keyboardShown
+        // Remember cursor mode across accessibility service restarts and reboots.
+        cursorMode = store.cursorModeOn()
     }
 
     /** Called by the setup screen after a floating button setting changes. */
@@ -383,8 +403,10 @@ class FloatingButtonService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (!initialized) return false
         if (isControllerEvent(event)) return handleControllerKey(event)
+        if (event.action == KeyEvent.ACTION_UP && shortcutKeysHeld.remove(event.keyCode)) return true
         if (event.action != KeyEvent.ACTION_DOWN) return false
         if (event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+        if (handleKeyboardShortcut(event)) return true
         val shared = store.keyboardSettings()
         if (buttonView == null || !shared.floatingButtonEnabled) {
             // Hidden button: double-press the Windows/Meta key to show it again.
@@ -435,6 +457,45 @@ class FloatingButtonService : AccessibilityService() {
     }
 
     /**
+     * Global shortcuts on an external hardware keyboard. They work even when
+     * the floating button is hidden. Meta + Alt + letter is rarely used as text.
+     */
+    private fun handleKeyboardShortcut(event: KeyEvent): Boolean {
+        if (!event.isMetaPressed || !event.isAltPressed) return false
+        val label = when (event.keyCode) {
+            KeyEvent.KEYCODE_A -> "ASSIST"
+            KeyEvent.KEYCODE_C -> "CURSOR"
+            KeyEvent.KEYCODE_B -> "BACK"
+            KeyEvent.KEYCODE_H -> "HOME"
+            KeyEvent.KEYCODE_R -> "RECENTS"
+            KeyEvent.KEYCODE_S -> "SHOT"
+            else -> return false
+        }
+        if (event.repeatCount > 0) return true
+        shortcutKeysHeld.add(event.keyCode)
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_A -> toggleAssistiveTouch()
+            KeyEvent.KEYCODE_C -> {
+                toggleCursorMode()
+                buttonView?.showKey(if (cursorMode) "CURSOR ON" else "CURSOR OFF")
+                recordActivity("Keyboard: cursor mode ${if (cursorMode) "on" else "off"}")
+                return true
+            }
+            KeyEvent.KEYCODE_B -> performGlobalAction(GLOBAL_ACTION_BACK)
+            KeyEvent.KEYCODE_H -> performGlobalAction(GLOBAL_ACTION_HOME)
+            KeyEvent.KEYCODE_R -> openRecentApps()
+            KeyEvent.KEYCODE_S -> takeScreenshot()
+        }
+        recordActivity("Keyboard: $label")
+        return true
+    }
+
+    private fun recordActivity(label: String) {
+        lastControllerActivity = label
+        lastControllerAt = SystemClock.uptimeMillis()
+    }
+
+    /**
      * Controller keys outside the keyboard: controller use shows the assistive
      * touch, and the outside trigger bindings (assistive touch, cursor mode and
      * recent apps) work even when the assistive touch button is hidden. Keyboard
@@ -471,14 +532,20 @@ class FloatingButtonService : AccessibilityService() {
         }
         if (up) {
             val released = controllerKeys.release(bindings, code)
-            if (released != null) runOutsideAction(released)
+            if (released != null) {
+                recordActivity("Button ${keyCodeName(code)}: ${released.label}")
+                runOutsideAction(released)
+            }
         }
         if (!controllerConnected) {
             controllerConnected = true
             refreshVisibility()
         }
         if (down) {
-            if (action != null && runOutsideAction(action)) return true
+            if (action != null) {
+                recordActivity("Button ${keyCodeName(code)}: ${action.label}")
+                if (runOutsideAction(action)) return true
+            }
             // Combo members wait for their partner and never reach the app alone.
             return bindings.isComboMember(code)
         }
@@ -565,6 +632,7 @@ class FloatingButtonService : AccessibilityService() {
             return
         }
         cursorMode = enabled
+        store.saveCursorModeOn(enabled)
         if (enabled) {
             typingPaused = false
             imeKeyboardShown = MechInputMethodService.keyboardShown
@@ -620,6 +688,7 @@ class FloatingButtonService : AccessibilityService() {
             windowManager.addView(view, lp)
         } catch (_: Exception) {
             cursorMode = false
+            store.saveCursorModeOn(false)
             return
         }
         cursorView = view
@@ -628,6 +697,7 @@ class FloatingButtonService : AccessibilityService() {
 
     private fun removeCursorOverlay() {
         val view = cursorView ?: return
+        cancelCursorDrag()
         cursorView = null
         val pos = view.position()
         if (pos.first >= 0f && pos.second >= 0f) {
@@ -653,10 +723,42 @@ class FloatingButtonService : AccessibilityService() {
         }
     }
 
-    private fun dispatchCursorClick(x: Float, y: Float) {
+    /** Sends one tap, or two taps for a double click. */
+    private fun dispatchCursorClicks(x: Float, y: Float, count: Int) {
+        dispatchTap(x, y, count.coerceIn(1, 2))
+    }
+
+    private fun dispatchTap(x: Float, y: Float, remaining: Int) {
         val path = Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, CURSOR_CLICK_MS))
+            .build()
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                if (remaining > 1) {
+                    mainHandler.postDelayed({ dispatchTap(x, y, remaining - 1) }, DOUBLE_TAP_GAP_MS)
+                } else {
+                    cursorView?.finishLoading()
+                }
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                cursorView?.finishLoading()
+            }
+        }
+        val sent = try {
+            dispatchGesture(gesture, callback, mainHandler)
+        } catch (_: Exception) {
+            false
+        }
+        if (!sent) cursorView?.finishLoading()
+    }
+
+    /** Long press at the cursor opens the context menu under it. */
+    private fun dispatchCursorMenu(x: Float, y: Float) {
+        val path = Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, LONG_PRESS_MS))
             .build()
         val callback = object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
@@ -673,6 +775,137 @@ class FloatingButtonService : AccessibilityService() {
             false
         }
         if (!sent) cursorView?.finishLoading()
+    }
+
+    /**
+     * Drag gesture: dispatch a down stroke and keep it alive with continued
+     * strokes until the left click is released. Each segment follows the cursor.
+     */
+    private fun startCursorDrag(x: Float, y: Float) {
+        if (dragActive) cancelCursorDrag()
+        dragActive = true
+        dragEnding = false
+        dragFinalSent = false
+        dragLastX = x
+        dragLastY = y
+        dragTargetX = x
+        dragTargetY = y
+        val path = Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, DRAG_SEGMENT_MS, true)
+        dragStroke = stroke
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val sent = try {
+            dispatchGesture(gesture, dragCallback, mainHandler)
+        } catch (_: Exception) {
+            false
+        }
+        if (!sent) {
+            dragActive = false
+            dragStroke = null
+        }
+    }
+
+    private val dragCallback = object : GestureResultCallback() {
+        override fun onCompleted(gestureDescription: GestureDescription?) {
+            if (!dragActive) return
+            if (dragEnding) {
+                if (dragFinalSent) {
+                    finishCursorDrag()
+                } else {
+                    dragFinalSent = true
+                    if (!dispatchDragSegment(true)) finishCursorDrag()
+                }
+                return
+            }
+            if (!dispatchDragSegment(false)) finishCursorDrag()
+        }
+
+        override fun onCancelled(gestureDescription: GestureDescription?) {
+            finishCursorDrag()
+        }
+    }
+
+    private fun dispatchDragSegment(ending: Boolean): Boolean {
+        val base = dragStroke ?: return false
+        val still = abs(dragTargetX - dragLastX) < 0.01f && abs(dragTargetY - dragLastY) < 0.01f
+        // A tiny move keeps the continued stroke valid while the cursor is still.
+        val endX = if (still) dragTargetX + 0.05f else dragTargetX
+        val endY = dragTargetY
+        val path = Path().apply {
+            moveTo(dragLastX, dragLastY)
+            lineTo(endX, endY)
+        }
+        val next = try {
+            base.continueStroke(path, 0L, if (ending) DRAG_END_MS else DRAG_SEGMENT_MS, !ending)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        dragStroke = next
+        dragLastX = endX
+        dragLastY = endY
+        val gesture = GestureDescription.Builder().addStroke(next).build()
+        return try {
+            dispatchGesture(gesture, dragCallback, mainHandler)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun updateCursorDrag(x: Float, y: Float) {
+        dragTargetX = x
+        dragTargetY = y
+    }
+
+    private fun endCursorDrag(x: Float, y: Float) {
+        dragTargetX = x
+        dragTargetY = y
+        if (dragActive) dragEnding = true
+    }
+
+    private fun finishCursorDrag() {
+        dragActive = false
+        dragEnding = false
+        dragFinalSent = false
+        dragStroke = null
+        cursorView?.finishLoading()
+    }
+
+    private fun cancelCursorDrag() {
+        dragActive = false
+        dragEnding = false
+        dragFinalSent = false
+        dragStroke = null
+    }
+
+    private fun cursorScreenPoint(x: Float, y: Float): Pair<Float, Float> {
+        val location = IntArray(2)
+        cursorView?.getLocationOnScreen(location)
+        return (location[0] + x) to (location[1] + y)
+    }
+
+    /** Text for the in-app diagnostics screen. */
+    fun diagnosticsText(): String {
+        val last = if (lastControllerActivity.isEmpty()) {
+            "none yet"
+        } else {
+            val seconds = ((SystemClock.uptimeMillis() - lastControllerAt) / 1000L).coerceAtLeast(0L)
+            "$lastControllerActivity (${seconds}s ago)"
+        }
+        val pause = when {
+            imeKeyboardShown -> "keyboard shown"
+            typingPaused -> "hardware typing"
+            keymapCapture || ControllerKeyCapture.active -> "keymap setup"
+            else -> "none"
+        }
+        return buildString {
+            append("Floating button service: on\n")
+            append("Cursor mode: ").append(cursorModeLabel(cursorMode)).append('\n')
+            append("Cursor overlay: ").append(if (cursorView != null) "shown" else "hidden").append('\n')
+            append("Cursor pause: ").append(pause).append('\n')
+            append("Controller connected: ").append(if (controllerConnected) "yes" else "no").append('\n')
+            append("External keyboard connected: ").append(if (keyboardConnected) "yes" else "no").append('\n')
+            append("Last controller or shortcut action: ").append(last)
+        }
     }
 
     /**
@@ -853,10 +1086,37 @@ class FloatingButtonService : AccessibilityService() {
     }
 
     private val cursorCallbacks = object : CursorOverlayView.Callbacks {
-        override fun onCursorClick(x: Float, y: Float) {
-            val location = IntArray(2)
-            cursorView?.getLocationOnScreen(location)
-            dispatchCursorClick(location[0] + x, location[1] + y)
+        override fun onCursorClick(x: Float, y: Float, count: Int) {
+            val point = cursorScreenPoint(x, y)
+            dispatchCursorClicks(point.first, point.second, count)
+        }
+
+        override fun onCursorMenu(x: Float, y: Float) {
+            val point = cursorScreenPoint(x, y)
+            dispatchCursorMenu(point.first, point.second)
+        }
+
+        override fun onCursorDragStart(x: Float, y: Float) {
+            val point = cursorScreenPoint(x, y)
+            startCursorDrag(point.first, point.second)
+        }
+
+        override fun onCursorDragMove(x: Float, y: Float) {
+            val point = cursorScreenPoint(x, y)
+            updateCursorDrag(point.first, point.second)
+        }
+
+        override fun onCursorDragEnd(x: Float, y: Float) {
+            val point = cursorScreenPoint(x, y)
+            endCursorDrag(point.first, point.second)
+        }
+
+        override fun onCursorDragCancel() {
+            cancelCursorDrag()
+        }
+
+        override fun onCursorActivity(label: String) {
+            recordActivity(label)
         }
 
         override fun onCursorBack() {
@@ -873,6 +1133,7 @@ class FloatingButtonService : AccessibilityService() {
                 if (!cursorMode) return@post
                 // A hardware keyboard key pauses the cursor. The next controller
                 // button, or closing the keyboard, brings it back.
+                cancelCursorDrag()
                 typingPaused = true
                 syncCursorOverlay()
                 buttonView?.showKey("CURSOR PAUSED")
@@ -905,6 +1166,8 @@ class FloatingButtonService : AccessibilityService() {
 
         override fun isMouseWheelEnabled(): Boolean = store.keyboardSettings().mouseWheelEnabled
 
+        override fun isMouseRightMenu(): Boolean = store.keyboardSettings().mouseRightMenu
+
         override fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int) {
             scrollAtCursor(vertical, horizontal, x, y)
         }
@@ -913,6 +1176,24 @@ class FloatingButtonService : AccessibilityService() {
             lastScrollAt = 0L
             buttonView?.showKey(if (active) "SCROLL ON" else "SCROLL OFF")
         }
+    }
+
+    /** Friendly name for a controller button code, for diagnostics. */
+    private fun keyCodeName(code: Int): String = when (code) {
+        ControllerAction.KEYCODE_BUTTON_A -> "A"
+        ControllerAction.KEYCODE_BUTTON_B -> "B"
+        ControllerAction.KEYCODE_BUTTON_X -> "X"
+        ControllerAction.KEYCODE_BUTTON_Y -> "Y"
+        ControllerAction.KEYCODE_BUTTON_L1 -> "L1"
+        ControllerAction.KEYCODE_BUTTON_R1 -> "R1"
+        ControllerAction.KEYCODE_BUTTON_L2 -> "L2"
+        ControllerAction.KEYCODE_BUTTON_R2 -> "R2"
+        ControllerAction.KEYCODE_BUTTON_THUMBL -> "L3"
+        ControllerAction.KEYCODE_BUTTON_THUMBR -> "R3"
+        ControllerAction.KEYCODE_BUTTON_START -> "START"
+        ControllerAction.KEYCODE_BUTTON_SELECT -> "SELECT"
+        ControllerAction.KEYCODE_BUTTON_MODE -> "MODE"
+        else -> "KEY $code"
     }
 
     private fun keyLabel(event: KeyEvent): String? {
@@ -1402,6 +1683,10 @@ class FloatingButtonService : AccessibilityService() {
         private const val CURSOR_SLOT_LOADING = "loading"
         private const val CURSOR_SLOT_SCROLL = "scroll"
         private const val CURSOR_CLICK_MS = 60L
+        private const val DOUBLE_TAP_GAP_MS = 80L
+        private const val LONG_PRESS_MS = 650L
+        private const val DRAG_SEGMENT_MS = 140L
+        private const val DRAG_END_MS = 50L
         private const val SCROLL_THRESHOLD = 0.2f
         private const val SCROLL_INTERVAL_MS = 220f
         private const val SCROLL_MIN_INTERVAL_MS = 55L

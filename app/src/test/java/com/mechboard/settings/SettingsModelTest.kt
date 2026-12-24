@@ -1,5 +1,8 @@
 package com.mechboard.settings
 
+import com.mechboard.input.ControllerAction
+import com.mechboard.input.ControllerBindings
+import com.mechboard.input.ControllerChord
 import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyStyle
@@ -329,6 +332,45 @@ class SettingsModelTest {
         assertEquals(SettingsLimits.DEFAULT_KEY_FONT, SettingsLimits.normalizeKeyFont("comic"))
         assertEquals("liquid", SettingsLimits.normalizeSurfaceStyle("liquid"))
         assertEquals("serif", SettingsLimits.normalizeKeyFont("serif"))
+    }
+
+    @Test
+    fun backupRoundTripsControllerBindingsAndRightClickMenu() {
+        val shared = KeyboardSettings(mouseRightMenu = true)
+        val bindings = ControllerBindings.defaults()
+            .withoutBinding(ControllerAction.MOUSE_WHEEL)
+            .withChord(
+                ControllerAction.CURSOR_TOGGLE,
+                ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        val text = SettingsBackup.encode(
+            shared,
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null,
+            KeyCustomizations(),
+            bindings
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        org.junit.Assert.assertTrue(decoded.shared.mouseRightMenu)
+        assertEquals(bindings, decoded.controllerBindings)
+        org.junit.Assert.assertFalse(decoded.controllerBindings!!.chord(ControllerAction.MOUSE_WHEEL).isBound)
+        assertEquals(
+            ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1),
+            decoded.controllerBindings!!.chord(ControllerAction.CURSOR_TOGGLE)
+        )
+        // Old backups keep defaults and the old right-click behavior.
+        val old = SettingsBackup.decode("""{"version":1}""", 400)!!
+        org.junit.Assert.assertFalse(old.shared.mouseRightMenu)
+        org.junit.Assert.assertNull(old.controllerBindings)
+        // Bad codes are ignored; unbound actions stay unbound.
+        val bad = SettingsBackup.decode(
+            """{"version":1,"controllerBindings":{"ctrl_send":[999,999],"ctrl_mouse_left":[0,0]}}""",
+            400
+        )!!
+        val recovered = bad.controllerBindings!!
+        assertEquals(ControllerAction.KEYCODE_BUTTON_A, recovered.keyCode(ControllerAction.SEND))
+        org.junit.Assert.assertFalse(recovered.chord(ControllerAction.MOUSE_LEFT).isBound)
     }
 
     @Test

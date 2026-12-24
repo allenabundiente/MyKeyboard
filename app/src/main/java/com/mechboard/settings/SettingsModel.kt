@@ -6,6 +6,9 @@ import com.mechboard.layout.KeyRemap
 import com.mechboard.layout.KeyStyle
 import com.mechboard.layout.Layer
 import com.mechboard.layout.LayerCustomization
+import com.mechboard.input.ControllerAction
+import com.mechboard.input.ControllerBindings
+import com.mechboard.input.ControllerChord
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.Json
 import com.mechboard.pack.JsonParseException
@@ -66,7 +69,9 @@ data class KeyboardSettings(
     /** Controller mouse right click (back) in cursor mode. */
     val mouseRightEnabled: Boolean = true,
     /** Controller scroll wheel click (home) in cursor mode. */
-    val mouseWheelEnabled: Boolean = true
+    val mouseWheelEnabled: Boolean = true,
+    /** Right click opens a context menu instead of going back. */
+    val mouseRightMenu: Boolean = false
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -337,7 +342,8 @@ object SettingsBackup {
         val portrait: OrientationSettings,
         val landscape: OrientationSettings,
         val activePackId: String?,
-        val keyCustomizations: KeyCustomizations = KeyCustomizations()
+        val keyCustomizations: KeyCustomizations = KeyCustomizations(),
+        val controllerBindings: ControllerBindings? = null
     )
 
     fun encode(
@@ -345,7 +351,8 @@ object SettingsBackup {
         portrait: OrientationSettings,
         landscape: OrientationSettings,
         activePackId: String?,
-        keyCustomizations: KeyCustomizations = KeyCustomizations()
+        keyCustomizations: KeyCustomizations = KeyCustomizations(),
+        controllerBindings: ControllerBindings = ControllerBindings.defaults()
     ): String {
         val root = LinkedHashMap<String, Any?>()
         root["version"] = VERSION
@@ -370,12 +377,46 @@ object SettingsBackup {
         root["mouseLeftEnabled"] = shared.mouseLeftEnabled
         root["mouseRightEnabled"] = shared.mouseRightEnabled
         root["mouseWheelEnabled"] = shared.mouseWheelEnabled
+        root["mouseRightMenu"] = shared.mouseRightMenu
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
         root["landscape"] = orientationMap(landscape)
         root["keyCustomizations"] = KeyCustomizationCodec.encode(keyCustomizations)
+        root["controllerBindings"] = bindingsMap(controllerBindings)
         return Json.write(root)
+    }
+
+    private fun bindingsMap(bindings: ControllerBindings): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for (action in ControllerAction.entries) {
+            val chord = bindings.chord(action)
+            out[action.prefKey] = listOf(chord.first, chord.second)
+        }
+        return out
+    }
+
+    /** Reads saved controller bindings. Missing actions keep their defaults. */
+    private fun decodeBindings(value: Any?): ControllerBindings? {
+        val obj = value as? Map<*, *> ?: return null
+        val byPref = ControllerAction.entries.associateBy { it.prefKey }
+        val parsed = LinkedHashMap<ControllerAction, ControllerChord>()
+        for ((rawKey, rawChord) in obj) {
+            val key = rawKey as? String ?: continue
+            val action = byPref[key] ?: continue
+            val pair = rawChord as? List<*> ?: continue
+            val first = (pair.getOrNull(0) as? Double)?.toInt() ?: 0
+            val second = (pair.getOrNull(1) as? Double)?.toInt() ?: 0
+            if (first < 0 || second < 0 || first > 300 || second > 300) continue
+            parsed[action] = if (first <= 0) ControllerChord.NONE else ControllerChord.combo(first, second)
+        }
+        if (parsed.isEmpty()) return null
+        val merged = LinkedHashMap<ControllerAction, ControllerChord>()
+        for (action in ControllerAction.entries) {
+            merged[action] = parsed[action] ?: ControllerAction.defaults[action] ?: ControllerChord.NONE
+        }
+        val bindings = ControllerBindings(merged)
+        return if (bindings.isValid()) bindings else null
     }
 
     private fun colorHex(color: Int): String {
@@ -433,6 +474,7 @@ object SettingsBackup {
         val mouseLeftEnabled = obj["mouseLeftEnabled"] as? Boolean ?: true
         val mouseRightEnabled = obj["mouseRightEnabled"] as? Boolean ?: true
         val mouseWheelEnabled = obj["mouseWheelEnabled"] as? Boolean ?: true
+        val mouseRightMenu = obj["mouseRightMenu"] as? Boolean ?: false
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -458,7 +500,8 @@ object SettingsBackup {
             cursorScrollSpeed,
             mouseLeftEnabled,
             mouseRightEnabled,
-            mouseWheelEnabled
+            mouseWheelEnabled,
+            mouseRightMenu
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(
@@ -473,7 +516,8 @@ object SettingsBackup {
                 splitGapDp = SettingsLimits.DEFAULT_SPLIT_GAP_DP
             )
         val keyCustomizations = KeyCustomizationCodec.decode(obj["keyCustomizations"])
-        return Backup(shared, portrait, landscape, activePack, keyCustomizations)
+        val controllerBindings = decodeBindings(obj["controllerBindings"])
+        return Backup(shared, portrait, landscape, activePack, keyCustomizations, controllerBindings)
     }
 
     private fun decodeOrientation(value: Any?, orientation: ScreenOrientation, smallestWidthDp: Int): OrientationSettings? {
