@@ -20,6 +20,7 @@ object Changelog {
                 "Controller combos: press two buttons together for one action.",
                 "Buttons can be reused: a combo keeps the single-button actions.",
                 "Cursor mode: the right stick moves a mouse cursor on the screen.",
+                "Cursor mode: a left click on a text field (password, search, email and more) opens the keyboard. The cursor hides while the keyboard is open and returns when it closes.",
                 "Cursor setting: use the left joystick instead of the right joystick to move the cursor and scroll.",
                 "Fixed mouse left click, double click, menu and drag gestures not reaching the app.",
                 "Fixed right click Back not reaching the app below the cursor.",

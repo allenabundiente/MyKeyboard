@@ -2282,6 +2282,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             append("Two quick left clicks make a double click.\n")
             append("Right click: Back, or a context menu when enabled in Cursor.\n")
             append("Scroll wheel click: Home.\n")
+            append("Left click on a text field opens the keyboard; the cursor hides while the keyboard is open.\n")
             val stick = if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick"
             append("Cursor stick: ").append(stick).append(".\n")
             append("Autoscroll button: scroll with the cursor stick.")

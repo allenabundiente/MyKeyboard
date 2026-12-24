@@ -771,12 +771,12 @@ class FloatingButtonService : AccessibilityService() {
         }
     }
 
-    /** Sends one tap, or two taps for a double click. */
-    private fun dispatchCursorClicks(x: Float, y: Float, count: Int) {
-        dispatchTap(x, y, count.coerceIn(1, 2))
+    /** Sends one tap, or two taps for a double click. [showKeyboard] opens the keyboard on a text field. */
+    private fun dispatchCursorClicks(x: Float, y: Float, count: Int, showKeyboard: Boolean = false) {
+        dispatchTap(x, y, count.coerceIn(1, 2), showKeyboard)
     }
 
-    private fun dispatchTap(x: Float, y: Float, remaining: Int) {
+    private fun dispatchTap(x: Float, y: Float, remaining: Int, showKeyboard: Boolean) {
         val path = Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, CURSOR_CLICK_MS))
@@ -784,9 +784,10 @@ class FloatingButtonService : AccessibilityService() {
         val callback = object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 if (remaining > 1) {
-                    mainHandler.postDelayed({ dispatchTap(x, y, remaining - 1) }, DOUBLE_TAP_GAP_MS)
+                    mainHandler.postDelayed({ dispatchTap(x, y, remaining - 1, showKeyboard) }, DOUBLE_TAP_GAP_MS)
                 } else {
                     cursorView?.finishLoading()
+                    if (showKeyboard) showKeyboardAfterTextFieldClick()
                 }
             }
 
@@ -800,6 +801,65 @@ class FloatingButtonService : AccessibilityService() {
             false
         }
         if (!sent) cursorView?.finishLoading()
+    }
+
+    /** True when the screen point is on a text input: password, search, email and so on. */
+    private fun isEditableAtScreen(x: Int, y: Int): Boolean {
+        val root = activeAppRoot() ?: return false
+        return hasEditableNode(root, x, y, 0)
+    }
+
+    private fun hasEditableNode(node: AccessibilityNodeInfo, x: Int, y: Int, depth: Int): Boolean {
+        if (depth > 24) return false
+        val bounds = Rect()
+        try {
+            node.getBoundsInScreen(bounds)
+        } catch (_: Exception) {
+            return false
+        }
+        if (!bounds.contains(x, y)) return false
+        if (isEditableNode(node)) return true
+        val count = try {
+            node.childCount
+        } catch (_: Exception) {
+            0
+        }
+        for (i in 0 until count) {
+            val child = try {
+                node.getChild(i)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (hasEditableNode(child, x, y, depth + 1)) return true
+        }
+        return false
+    }
+
+    /** Text inputs report isEditable; some custom fields only show EditText in the class name. */
+    private fun isEditableNode(node: AccessibilityNodeInfo): Boolean {
+        return try {
+            if (node.isEditable) return true
+            val name = node.className?.toString() ?: return false
+            name.contains("EditText") || name.contains("AutoCompleteTextView") || name.contains("SearchAutoComplete")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Lets MechBoard show the keyboard when the clicked text field gets focus. */
+    private fun prepareKeyboardForTextField() {
+        try {
+            MechInputMethodService.instance?.prepareKeyboardFromCursor()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Shows MechBoard after the cursor clicked a text field. */
+    private fun showKeyboardAfterTextFieldClick() {
+        mainHandler.postDelayed({
+            val ime = MechInputMethodService.instance ?: return@postDelayed
+            if (ime.showKeyboardFromCursor()) recordActivity("Keyboard shown for text field")
+        }, TEXT_FIELD_KEYBOARD_DELAY_MS)
     }
 
     /** Long press at the cursor opens the context menu under it. */
@@ -1180,7 +1240,9 @@ class FloatingButtonService : AccessibilityService() {
     private val cursorCallbacks = object : CursorOverlayView.Callbacks {
         override fun onCursorClick(x: Float, y: Float, count: Int) {
             val point = cursorScreenPoint(x, y)
-            dispatchCursorClicks(point.first, point.second, count)
+            val textField = count == 1 && isEditableAtScreen(point.first.toInt(), point.second.toInt())
+            if (textField) prepareKeyboardForTextField()
+            dispatchCursorClicks(point.first, point.second, count, textField)
         }
 
         override fun onCursorMenu(x: Float, y: Float) {
@@ -1780,6 +1842,7 @@ class FloatingButtonService : AccessibilityService() {
         private const val CURSOR_SLOT_SCROLL = "scroll"
         private const val CURSOR_CLICK_MS = 60L
         private const val DOUBLE_TAP_GAP_MS = 80L
+        private const val TEXT_FIELD_KEYBOARD_DELAY_MS = 120L
         private const val BACK_FOCUS_RELEASE_MS = 90L
         private const val BACK_FOCUS_RESTORE_MS = 220L
         private const val LONG_PRESS_MS = 650L

@@ -75,6 +75,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var emojiPanel: EmojiPanel? = null
     private var emojiSearchMode: Boolean = false
     private var pendingShortcut: PendingShortcut? = null
+    private var showForCursor: Boolean = false
+    private val cursorShowTimeout = Runnable { if (!isInputViewShown) showForCursor = false }
 
     private enum class PendingShortcut { EMOJI, KEYBOARD_MODE }
     private var tabKeyEnabled: Boolean = false
@@ -350,6 +352,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onWindowHidden() {
         updateKeyboardShown(false)
+        showForCursor = false
+        repeatHandler.removeCallbacks(cursorShowTimeout)
         controllerKeys.clear()
         super.onWindowHidden()
     }
@@ -391,6 +395,34 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     /** Switches keyboard mode (normal, split, floating) from a hardware shortcut. */
     fun switchKeyboardModeFromShortcut(): Boolean = runShortcutAction(PendingShortcut.KEYBOARD_MODE)
+
+    /**
+     * Tells MechBoard that the cursor clicked a text field. The keyboard may
+     * then show even when an external hardware keyboard is connected.
+     */
+    fun prepareKeyboardFromCursor() {
+        if (!::controller.isInitialized) return
+        showForCursor = true
+        repeatHandler.removeCallbacks(cursorShowTimeout)
+        repeatHandler.postDelayed(cursorShowTimeout, CURSOR_SHOW_TIMEOUT_MS)
+    }
+
+    /** Shows the keyboard after the cursor clicked a text field. */
+    fun showKeyboardFromCursor(): Boolean {
+        if (!::controller.isInitialized) return false
+        prepareKeyboardFromCursor()
+        if (isInputViewShown) return true
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) requestShowSelf(0)
+            showWindow(true)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** With a hardware keyboard the soft keyboard can stay hidden; a cursor field click allows it. */
+    override fun onEvaluateInputViewShown(): Boolean = showForCursor || super.onEvaluateInputViewShown()
 
     private fun runShortcutAction(action: PendingShortcut): Boolean {
         if (!::controller.isInitialized) return false
@@ -455,6 +487,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         updateKeyboardShown(false)
+        showForCursor = false
         stopBackspaceRepeat()
         keyboardView?.clearKeyFocus()
         emojiPanel?.clearSelection()
@@ -1335,6 +1368,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onDestroy() {
         updateKeyboardShown(false)
+        showForCursor = false
+        repeatHandler.removeCallbacks(cursorShowTimeout)
         stopBackspaceRepeat()
         pendingShortcut = null
         if (instance === this) instance = null
@@ -1363,6 +1398,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             private set
 
         private const val SHORTCUT_SHOW_TIMEOUT_MS = 1500L
+        private const val CURSOR_SHOW_TIMEOUT_MS = 2500L
 
         private const val STICK_THRESHOLD = 0.6f
         private const val HAT_THRESHOLD = 0.5f

@@ -186,7 +186,9 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   uses the scrollable view under the cursor, or a swipe gesture when the app has
   none. The Cursor section can swap the cursor control to the left joystick; the
   same stick scrolls during autoscroll. Right click goes back and never turns
-  cursor mode off. Cursor mode pauses
+  cursor mode off. A left click on a text field (password, search, email and
+  more) opens the MechBoard keyboard, even with a hardware keyboard connected.
+  Cursor mode pauses
   while the MechBoard keyboard is shown, so the keyboard and controller work
   normally; the cursor returns when the keyboard closes. A hardware keyboard typing
   key also pauses the cursor until the next controller button or keyboard close.
