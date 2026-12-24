@@ -58,7 +58,9 @@ data class KeyboardSettings(
     /** Controller mouse cursor speed multiplier (0.2 to 3.0). */
     val cursorSensitivity: Float = SettingsLimits.DEFAULT_CURSOR_SENSITIVITY,
     /** Controller mouse cursor size in dp (16 to 96). */
-    val cursorSizeDp: Float = SettingsLimits.DEFAULT_CURSOR_SIZE_DP
+    val cursorSizeDp: Float = SettingsLimits.DEFAULT_CURSOR_SIZE_DP,
+    /** Controller cursor autoscroll speed multiplier (0.2 to 3.0). */
+    val cursorScrollSpeed: Float = SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -104,6 +106,9 @@ object SettingsLimits {
     const val MIN_CURSOR_SIZE_DP = 16f
     const val MAX_CURSOR_SIZE_DP = 96f
     const val DEFAULT_CURSOR_SIZE_DP = 40f
+    const val MIN_CURSOR_SCROLL_SPEED = 0.2f
+    const val MAX_CURSOR_SCROLL_SPEED = 3.0f
+    const val DEFAULT_CURSOR_SCROLL_SPEED = 1.0f
 
     /** Controller cursor speed multiplier, clamped to 0.2..3.0. */
     fun cursorSensitivity(raw: Float): Float {
@@ -115,6 +120,12 @@ object SettingsLimits {
     fun cursorSizeDp(raw: Float): Float {
         if (raw.isNaN()) return DEFAULT_CURSOR_SIZE_DP
         return raw.coerceIn(MIN_CURSOR_SIZE_DP, MAX_CURSOR_SIZE_DP)
+    }
+
+    /** Controller autoscroll speed multiplier, clamped to 0.2..3.0. */
+    fun cursorScrollSpeed(raw: Float): Float {
+        if (raw.isNaN()) return DEFAULT_CURSOR_SCROLL_SPEED
+        return raw.coerceIn(MIN_CURSOR_SCROLL_SPEED, MAX_CURSOR_SCROLL_SPEED)
     }
 
     /** Floating panel position fraction, clamped to 0..1. */
@@ -349,6 +360,7 @@ object SettingsBackup {
         root["controllerHintsEnabled"] = shared.controllerHintsEnabled
         root["cursorSensitivity"] = shared.cursorSensitivity
         root["cursorSizeDp"] = shared.cursorSizeDp
+        root["cursorScrollSpeed"] = shared.cursorScrollSpeed
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -406,6 +418,9 @@ object SettingsBackup {
         val cursorSizeDp = SettingsLimits.cursorSizeDp(
             (obj["cursorSizeDp"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_CURSOR_SIZE_DP
         )
+        val cursorScrollSpeed = SettingsLimits.cursorScrollSpeed(
+            (obj["cursorScrollSpeed"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED
+        )
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -427,7 +442,8 @@ object SettingsBackup {
             floatingButtonEnabled,
             controllerHintsEnabled,
             cursorSensitivity,
-            cursorSizeDp
+            cursorSizeDp,
+            cursorScrollSpeed
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

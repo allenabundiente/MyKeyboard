@@ -14,13 +14,21 @@ import android.view.View
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 
 /**
  * Full-screen transparent accessibility overlay that draws the controller mouse
  * cursor. It takes key focus (so the right stick reaches it) but lets touches
- * pass through to the app below. Right stick moves the cursor, A clicks, B goes
- * back, and the assistive touch combo still toggles the floating button.
+ * pass through to the app below. Right stick moves the cursor with a smooth
+ * speed curve, A clicks, B goes back, and the assistive touch combo still toggles
+ * the floating button.
+ *
+ * Autoscroll works like a mouse: press the autoscroll button (right stick click
+ * by default) to turn it on. The right stick then scrolls the page under the
+ * cursor. Press A to stop scrolling and click there. Press B or the autoscroll
+ * button again to stop without a click. Autoscroll speed and button binding can
+ * be changed in MechBoard setup.
  *
  * A hardware keyboard key turns cursor mode off so typing starts again at once.
  */
@@ -36,9 +44,11 @@ class CursorOverlayView(
         fun onAssistiveTouchToggle()
         fun isClickableAt(x: Int, y: Int): Boolean
         fun cursorBindings(): ControllerBindings
+        fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int)
+        fun onAutoscrollChanged(active: Boolean)
     }
 
-    enum class Look { MAIN, POINTER, LOADING }
+    enum class Look { MAIN, POINTER, LOADING, SCROLL }
 
     private val density = resources.displayMetrics.density
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
@@ -54,6 +64,11 @@ class CursorOverlayView(
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
+    private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     private var cursorX = -1f
@@ -65,12 +80,22 @@ class CursorOverlayView(
     private var mainBitmap: Bitmap? = null
     private var pointerBitmap: Bitmap? = null
     private var loadingBitmap: Bitmap? = null
+    private var scrollBitmap: Bitmap? = null
     private var look = Look.MAIN
-    private var lastMoveTime = 0L
     private var lastHoverCheck = 0L
     private var spinDegrees = 0f
+    private var autoscroll = false
+    private var targetVX = 0f
+    private var targetVY = 0f
+    private var velocityX = 0f
+    private var velocityY = 0f
+    private var scrollVX = 0f
+    private var scrollVY = 0f
+    private var lastFrameTime = 0L
+    private var framePosted = false
     private val held = HashSet<Int>()
     private val arrowPath = Path()
+    private val scrollPath = Path()
     private val rect = RectF()
 
     private val spinnerTick = object : Runnable {
@@ -80,6 +105,46 @@ class CursorOverlayView(
             invalidate()
             postDelayed(this, SPIN_INTERVAL_MS)
         }
+    }
+
+    /** Moves the cursor every display frame with smooth speed, or sends scroll input. */
+    private val frameTick = object : Runnable {
+        override fun run() {
+            framePosted = false
+            if (width <= 0 || height <= 0) return
+            val now = SystemClock.uptimeMillis()
+            val dt = ((now - lastFrameTime) / 1000f).coerceIn(0.001f, 0.05f)
+            lastFrameTime = now
+            if (autoscroll) {
+                if (scrollVX != 0f || scrollVY != 0f) {
+                    callbacks.onCursorScroll(scrollVY, scrollVX, cursorX.toInt(), cursorY.toInt())
+                    scheduleFrame()
+                }
+                return
+            }
+            val blend = 1f - exp(-dt / SMOOTH_TIME_S)
+            velocityX += (targetVX - velocityX) * blend
+            velocityY += (targetVY - velocityY) * blend
+            if (targetVX == 0f && abs(velocityX) < STOP_SPEED) velocityX = 0f
+            if (targetVY == 0f && abs(velocityY) < STOP_SPEED) velocityY = 0f
+            if (velocityX != 0f || velocityY != 0f) {
+                val maxX = (width - 1).coerceAtLeast(0).toFloat()
+                val maxY = (height - 1).coerceAtLeast(0).toFloat()
+                cursorX = (cursorX + velocityX * dt).coerceIn(0f, maxX)
+                cursorY = (cursorY + velocityY * dt).coerceIn(0f, maxY)
+                updateHover(force = false)
+                invalidate()
+            }
+            if (targetVX != 0f || targetVY != 0f || velocityX != 0f || velocityY != 0f) {
+                scheduleFrame()
+            }
+        }
+    }
+
+    private fun scheduleFrame() {
+        if (framePosted) return
+        framePosted = true
+        postOnAnimation(frameTick)
     }
 
     /**
@@ -92,6 +157,7 @@ class CursorOverlayView(
         main: Bitmap?,
         pointer: Bitmap?,
         loading: Bitmap?,
+        scroll: Bitmap? = null,
         startX: Float = -1f,
         startY: Float = -1f
     ) {
@@ -100,6 +166,7 @@ class CursorOverlayView(
         mainBitmap = main
         pointerBitmap = pointer
         loadingBitmap = loading
+        scrollBitmap = scroll
         wantedX = startX
         wantedY = startY
         if (width > 0 && height > 0) placeInitial()
@@ -108,6 +175,9 @@ class CursorOverlayView(
 
     /** Current cursor position in view pixels. */
     fun position(): Pair<Float, Float> = cursorX to cursorY
+
+    /** True while autoscroll is on. */
+    fun isAutoscrolling(): Boolean = autoscroll
 
     /** Shows the loading cursor while a click is sent to the app. */
     fun showLoading() {
@@ -122,7 +192,7 @@ class CursorOverlayView(
     fun finishLoading() {
         if (look != Look.LOADING) return
         removeCallbacks(spinnerTick)
-        look = Look.MAIN
+        look = if (autoscroll) Look.SCROLL else Look.MAIN
         lastHoverCheck = 0L
         updateHover(force = true)
         invalidate()
@@ -150,23 +220,60 @@ class CursorOverlayView(
         if (!isControllerEvent(event)) return super.onGenericMotionEvent(event)
         if (event.action != MotionEvent.ACTION_MOVE) return true
         if (width <= 0 || height <= 0) return true
-        val horizontal = curve(axisValue(event, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX))
-        val vertical = curve(axisValue(event, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RY))
-        if (horizontal == 0f && vertical == 0f) {
-            lastMoveTime = 0L
+        val sx = axisValue(event, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX)
+        val sy = axisValue(event, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RY)
+        val curve = stickCurve(sx, sy)
+        val dx = curve.first
+        val dy = curve.second
+        if (autoscroll) {
+            // Autoscroll: the stick scrolls the page, the cursor stays in place.
+            targetVX = 0f
+            targetVY = 0f
+            velocityX = 0f
+            velocityY = 0f
+            scrollVX = dx
+            scrollVY = dy
+            if (dx != 0f || dy != 0f) ensureFrames()
             return true
         }
-        val now = event.eventTime
-        val dt = if (lastMoveTime == 0L) DEFAULT_FRAME_S else ((now - lastMoveTime) / 1000f).coerceIn(0.001f, 0.05f)
-        lastMoveTime = now
-        val baseSpeed = max(width, height) * BASE_SPEED_FRACTION
-        val speed = baseSpeed * sensitivity
-        cursorX += horizontal * speed * dt
-        cursorY += vertical * speed * dt
-        clampCursor()
-        updateHover(force = false)
-        invalidate()
+        scrollVX = 0f
+        scrollVY = 0f
+        val speed = max(width, height) * BASE_SPEED_FRACTION * sensitivity
+        targetVX = dx * speed
+        targetVY = dy * speed
+        ensureFrames()
         return true
+    }
+
+    private fun ensureFrames() {
+        if (framePosted) return
+        lastFrameTime = SystemClock.uptimeMillis()
+        scheduleFrame()
+    }
+
+    /** Radial deadzone and a fine-control curve: slow near center, fast at the edge. */
+    private fun stickCurve(x: Float, y: Float): Pair<Float, Float> {
+        val magnitude = kotlin.math.sqrt(x * x + y * y)
+        if (magnitude < DEADZONE) return 0f to 0f
+        val scaled = ((magnitude - DEADZONE) / (1f - DEADZONE)).coerceIn(0f, 1f)
+        val curved = scaled * scaled
+        return (x / magnitude * curved) to (y / magnitude * curved)
+    }
+
+    private fun setAutoscroll(active: Boolean) {
+        if (autoscroll == active) return
+        autoscroll = active
+        targetVX = 0f
+        targetVY = 0f
+        velocityX = 0f
+        velocityY = 0f
+        scrollVX = 0f
+        scrollVY = 0f
+        look = if (active) Look.SCROLL else Look.MAIN
+        lastHoverCheck = 0L
+        if (!active) updateHover(force = true)
+        invalidate()
+        callbacks.onAutoscrollChanged(active)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -185,15 +292,23 @@ class CursorOverlayView(
                     if (event.repeatCount == 0) callbacks.onAssistiveTouchToggle()
                     return true
                 }
+                if (action == ControllerAction.CURSOR_SCROLL) {
+                    if (event.repeatCount == 0) setAutoscroll(!autoscroll)
+                    return true
+                }
                 if (code == ControllerAction.KEYCODE_BUTTON_A) {
                     if (event.repeatCount == 0) {
+                        // Click stops autoscroll, then clicks at the cursor.
+                        if (autoscroll) setAutoscroll(false)
                         showLoading()
                         callbacks.onCursorClick(cursorX, cursorY)
                     }
                     return true
                 }
                 if (code == ControllerAction.KEYCODE_BUTTON_B) {
-                    if (event.repeatCount == 0) callbacks.onCursorBack()
+                    if (event.repeatCount == 0) {
+                        if (autoscroll) setAutoscroll(false) else callbacks.onCursorBack()
+                    }
                     return true
                 }
                 return true
@@ -208,11 +323,17 @@ class CursorOverlayView(
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) held.clear()
+        if (!hasWindowFocus) {
+            held.clear()
+            targetVX = 0f
+            targetVY = 0f
+            scrollVX = 0f
+            scrollVY = 0f
+        }
     }
 
     private fun updateHover(force: Boolean) {
-        if (look == Look.LOADING) return
+        if (look == Look.LOADING || autoscroll) return
         if (cursorX < 0f) return
         val now = SystemClock.uptimeMillis()
         if (!force && now - lastHoverCheck < HOVER_INTERVAL_MS) return
@@ -229,13 +350,6 @@ class CursorOverlayView(
         val first = event.getAxisValue(firstAxis)
         val second = event.getAxisValue(secondAxis)
         return if (abs(second) > abs(first)) second else first
-    }
-
-    private fun curve(value: Float): Float {
-        val magnitude = abs(value)
-        if (magnitude < DEADZONE) return 0f
-        val scaled = ((magnitude - DEADZONE) / (1f - DEADZONE)).coerceIn(0f, 1f)
-        return (if (value > 0f) 1f else -1f) * scaled * scaled
     }
 
     private fun isControllerEvent(event: KeyEvent): Boolean {
@@ -257,6 +371,7 @@ class CursorOverlayView(
             Look.MAIN -> mainBitmap
             Look.POINTER -> pointerBitmap
             Look.LOADING -> loadingBitmap
+            Look.SCROLL -> scrollBitmap
         }
         if (bitmap != null && !bitmap.isRecycled && bitmap.width > 0 && bitmap.height > 0) {
             drawBitmapCursor(canvas, bitmap)
@@ -265,6 +380,7 @@ class CursorOverlayView(
                 Look.MAIN -> drawArrow(canvas, cursorX, cursorY, sizePx, 1f)
                 Look.POINTER -> drawPointerHand(canvas, cursorX, cursorY, sizePx)
                 Look.LOADING -> drawLoading(canvas, cursorX, cursorY, sizePx)
+                Look.SCROLL -> drawAutoscroll(canvas, cursorX, cursorY, sizePx)
             }
         }
     }
@@ -335,15 +451,40 @@ class CursorOverlayView(
         canvas.drawArc(cx - r, cy - r, cx + r, cy + r, spinDegrees, 270f, false, arcPaint)
     }
 
+    /** Fallback autoscroll icon: an up chevron and a down chevron, white with a dark edge. */
+    private fun drawAutoscroll(canvas: Canvas, x: Float, y: Float, s: Float) {
+        val cx = x + s * 0.5f
+        val half = s * 0.28f
+        val drop = s * 0.22f
+        val top = y + s * 0.22f
+        val bottom = y + s * 0.78f
+        scrollPath.reset()
+        scrollPath.moveTo(cx - half, top + drop)
+        scrollPath.lineTo(cx, top)
+        scrollPath.lineTo(cx + half, top + drop)
+        scrollPath.moveTo(cx - half, bottom - drop)
+        scrollPath.lineTo(cx, bottom)
+        scrollPath.lineTo(cx + half, bottom - drop)
+        chevronPaint.strokeWidth = s * 0.14f + 2.4f * density
+        chevronPaint.color = 0xCC111318.toInt()
+        canvas.drawPath(scrollPath, chevronPaint)
+        chevronPaint.strokeWidth = s * 0.14f
+        chevronPaint.color = 0xFFFFFFFF.toInt()
+        canvas.drawPath(scrollPath, chevronPaint)
+    }
+
     override fun onDetachedFromWindow() {
         removeCallbacks(spinnerTick)
+        removeCallbacks(frameTick)
+        framePosted = false
         super.onDetachedFromWindow()
     }
 
     private companion object {
         const val DEADZONE = 0.16f
         const val BASE_SPEED_FRACTION = 0.45f
-        const val DEFAULT_FRAME_S = 0.016f
+        const val SMOOTH_TIME_S = 0.045f
+        const val STOP_SPEED = 8f
         const val HOVER_INTERVAL_MS = 160L
         const val SPIN_INTERVAL_MS = 16L
     }

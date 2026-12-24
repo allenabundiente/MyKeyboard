@@ -24,6 +24,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -87,6 +88,8 @@ class FloatingButtonService : AccessibilityService() {
     private var cursorView: CursorOverlayView? = null
     private var lastCursorX = -1f
     private var lastCursorY = -1f
+    private var lastScrollAt = 0L
+    private var scrollGestureBusy = false
     private val heldControllerKeys = HashSet<Int>()
     private val suppressedControllerKeys = HashSet<Int>()
     private var loadedPackId: String? = null
@@ -464,6 +467,7 @@ class FloatingButtonService : AccessibilityService() {
             main = loadCursorBitmap(CURSOR_SLOT_MAIN),
             pointer = loadCursorBitmap(CURSOR_SLOT_POINTER),
             loading = loadCursorBitmap(CURSOR_SLOT_LOADING),
+            scroll = loadCursorBitmap(CURSOR_SLOT_SCROLL),
             startX = lastCursorX,
             startY = lastCursorY
         )
@@ -505,6 +509,8 @@ class FloatingButtonService : AccessibilityService() {
         }
         heldControllerKeys.clear()
         suppressedControllerKeys.clear()
+        lastScrollAt = 0L
+        scrollGestureBusy = false
     }
 
     private fun loadCursorBitmap(slot: String): Bitmap? {
@@ -537,6 +543,142 @@ class FloatingButtonService : AccessibilityService() {
             false
         }
         if (!sent) cursorView?.finishLoading()
+    }
+
+    /**
+     * Autoscroll step from the cursor overlay. Tries the scrollable view under
+     * the cursor first, then falls back to a swipe gesture. The rate follows the
+     * autoscroll speed setting.
+     */
+    private fun scrollAtCursor(vertical: Float, horizontal: Float, x: Int, y: Int) {
+        val vDir = if (abs(vertical) >= SCROLL_THRESHOLD) (if (vertical > 0f) 1 else -1) else 0
+        val hDir = if (abs(horizontal) >= SCROLL_THRESHOLD) (if (horizontal > 0f) 1 else -1) else 0
+        if (vDir == 0 && hDir == 0) return
+        val now = SystemClock.uptimeMillis()
+        val speed = store.keyboardSettings().cursorScrollSpeed
+        val interval = (SCROLL_INTERVAL_MS / speed).toLong().coerceIn(SCROLL_MIN_INTERVAL_MS, SCROLL_MAX_INTERVAL_MS)
+        if (now - lastScrollAt < interval) return
+        lastScrollAt = now
+        val location = IntArray(2)
+        cursorView?.getLocationOnScreen(location)
+        val sx = location[0] + x
+        val sy = location[1] + y
+        if (scrollByAccessibility(sx, sy, vDir, hDir)) return
+        swipeScroll(sx, sy, vDir, hDir)
+    }
+
+    /** Uses the scroll actions of the scrollable view under the cursor, if one exists. */
+    private fun scrollByAccessibility(x: Int, y: Int, vDir: Int, hDir: Int): Boolean {
+        val node = scrollableNodeAt(x, y) ?: return false
+        var did = false
+        try {
+            if (vDir != 0) {
+                val action = if (vDir > 0) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                if (node.performAction(action)) did = true
+            }
+            if (hDir != 0) {
+                val action = if (hDir > 0) {
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
+                } else {
+                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
+                }
+                if (node.performAction(action)) did = true
+            }
+        } catch (_: Exception) {
+        }
+        return did
+    }
+
+    private fun scrollableNodeAt(x: Int, y: Int): AccessibilityNodeInfo? {
+        val root = activeAppRoot() ?: return null
+        return findScrollableNode(root, x, y, 0)
+    }
+
+    /** Deepest scrollable view under the point, or null. */
+    private fun findScrollableNode(node: AccessibilityNodeInfo, x: Int, y: Int, depth: Int): AccessibilityNodeInfo? {
+        if (depth > 24) return null
+        val bounds = Rect()
+        try {
+            node.getBoundsInScreen(bounds)
+        } catch (_: Exception) {
+            return null
+        }
+        if (!bounds.contains(x, y)) return null
+        val count = try {
+            node.childCount
+        } catch (_: Exception) {
+            0
+        }
+        for (i in 0 until count) {
+            val child = try {
+                node.getChild(i)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            val found = findScrollableNode(child, x, y, depth + 1)
+            if (found != null) return found
+        }
+        return try {
+            if (node.isScrollable) node else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Fallback autoscroll for apps without scrollable accessibility views: a swipe. */
+    private fun swipeScroll(x: Int, y: Int, vDir: Int, hDir: Int) {
+        if (scrollGestureBusy) return
+        val view = cursorView ?: return
+        val w = view.width
+        val h = view.height
+        if (w <= 0 || h <= 0) return
+        if (vDir != 0) {
+            val travel = h * SCROLL_SWIPE_FRACTION
+            val half = travel / 2f
+            val cx = x.toFloat().coerceIn(w * 0.05f, w * 0.95f)
+            // Scroll down (vDir > 0): swipe the finger up. Scroll up: swipe down.
+            val startY = (if (vDir > 0) y + half else y - half).coerceIn(h * 0.10f, h * 0.90f)
+            val endY = (if (vDir > 0) y - half else y + half).coerceIn(h * 0.10f, h * 0.90f)
+            if (abs(endY - startY) < h * 0.05f) return
+            sendScrollSwipe(cx, startY, cx, endY)
+            return
+        }
+        if (hDir != 0) {
+            val travel = w * SCROLL_SWIPE_FRACTION
+            val half = travel / 2f
+            val cy = y.toFloat().coerceIn(h * 0.05f, h * 0.95f)
+            // Scroll right (hDir > 0): swipe the finger left. Scroll left: swipe right.
+            val startX = (if (hDir > 0) x + half else x - half).coerceIn(w * 0.10f, w * 0.90f)
+            val endX = (if (hDir > 0) x - half else x + half).coerceIn(w * 0.10f, w * 0.90f)
+            if (abs(endX - startX) < w * 0.05f) return
+            sendScrollSwipe(startX, cy, endX, cy)
+        }
+    }
+
+    private fun sendScrollSwipe(x1: Float, y1: Float, x2: Float, y2: Float) {
+        val path = Path().apply {
+            moveTo(x1, y1)
+            lineTo(x2, y2)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, SCROLL_SWIPE_MS))
+            .build()
+        scrollGestureBusy = true
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                scrollGestureBusy = false
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                scrollGestureBusy = false
+            }
+        }
+        val sent = try {
+            dispatchGesture(gesture, callback, mainHandler)
+        } catch (_: Exception) {
+            false
+        }
+        if (!sent) scrollGestureBusy = false
     }
 
     private fun isClickableAtScreen(x: Int, y: Int): Boolean {
@@ -607,6 +749,15 @@ class FloatingButtonService : AccessibilityService() {
         }
 
         override fun cursorBindings(): ControllerBindings = store.controllerBindings()
+
+        override fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int) {
+            scrollAtCursor(vertical, horizontal, x, y)
+        }
+
+        override fun onAutoscrollChanged(active: Boolean) {
+            lastScrollAt = 0L
+            buttonView?.showKey(if (active) "SCROLL ON" else "SCROLL OFF")
+        }
     }
 
     private fun keyLabel(event: KeyEvent): String? {
@@ -1094,6 +1245,13 @@ class FloatingButtonService : AccessibilityService() {
         private const val CURSOR_SLOT_MAIN = "main"
         private const val CURSOR_SLOT_POINTER = "pointer"
         private const val CURSOR_SLOT_LOADING = "loading"
+        private const val CURSOR_SLOT_SCROLL = "scroll"
         private const val CURSOR_CLICK_MS = 60L
+        private const val SCROLL_THRESHOLD = 0.2f
+        private const val SCROLL_INTERVAL_MS = 220f
+        private const val SCROLL_MIN_INTERVAL_MS = 55L
+        private const val SCROLL_MAX_INTERVAL_MS = 900L
+        private const val SCROLL_SWIPE_FRACTION = 0.28f
+        private const val SCROLL_SWIPE_MS = 140L
     }
 }

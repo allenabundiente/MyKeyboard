@@ -53,7 +53,8 @@ class SettingsStore(context: Context) {
             floatingButtonEnabled = readBool(KEY_FLOATING_ENABLED, true),
             controllerHintsEnabled = readBool(KEY_CONTROLLER_HINTS, true),
             cursorSensitivity = SettingsLimits.cursorSensitivity(readFloat(KEY_CURSOR_SENSITIVITY, SettingsLimits.DEFAULT_CURSOR_SENSITIVITY)),
-            cursorSizeDp = SettingsLimits.cursorSizeDp(readFloat(KEY_CURSOR_SIZE_DP, SettingsLimits.DEFAULT_CURSOR_SIZE_DP))
+            cursorSizeDp = SettingsLimits.cursorSizeDp(readFloat(KEY_CURSOR_SIZE_DP, SettingsLimits.DEFAULT_CURSOR_SIZE_DP)),
+            cursorScrollSpeed = SettingsLimits.cursorScrollSpeed(readFloat(KEY_CURSOR_SCROLL_SPEED, SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED))
         )
     }
 
@@ -119,6 +120,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_CONTROLLER_HINTS, shared.controllerHintsEnabled)
             .putFloat(KEY_CURSOR_SENSITIVITY, shared.cursorSensitivity)
             .putFloat(KEY_CURSOR_SIZE_DP, shared.cursorSizeDp)
+            .putFloat(KEY_CURSOR_SCROLL_SPEED, shared.cursorScrollSpeed)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -191,7 +193,12 @@ class SettingsStore(context: Context) {
         prefs.edit().putFloat(KEY_CURSOR_SIZE_DP, SettingsLimits.cursorSizeDp(value)).apply()
     }
 
-    /** Custom transparent PNG name for a cursor state: main, pointer or loading. */
+    /** Controller autoscroll speed multiplier (0.2 to 3.0). */
+    fun saveCursorScrollSpeed(value: Float) {
+        prefs.edit().putFloat(KEY_CURSOR_SCROLL_SPEED, SettingsLimits.cursorScrollSpeed(value)).apply()
+    }
+
+    /** Custom transparent PNG name for a cursor state: main, pointer, loading or scroll. */
     fun cursorImage(slot: String): String? {
         if (slot !in CURSOR_SLOTS) return null
         val name = readString("cursor_image_$slot") ?: return null
@@ -476,7 +483,8 @@ class SettingsStore(context: Context) {
         const val KEY_CONTROLLER_HINTS = "controller_hints_enabled"
         const val KEY_CURSOR_SENSITIVITY = "cursor_sensitivity"
         const val KEY_CURSOR_SIZE_DP = "cursor_size_dp"
-        val CURSOR_SLOTS = setOf("main", "pointer", "loading")
+        const val KEY_CURSOR_SCROLL_SPEED = "cursor_scroll_speed"
+        val CURSOR_SLOTS = setOf("main", "pointer", "loading", "scroll")
         val CURSOR_IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")
         const val KEY_FLOATING_BUTTON_X = "floating_button_x"
         const val KEY_FLOATING_BUTTON_Y = "floating_button_y"

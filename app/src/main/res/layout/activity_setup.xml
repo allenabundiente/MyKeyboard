@@ -265,7 +265,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
-            android:text="Turn on Cursor mode from the floating button menu (the assistive touch). The right stick moves a mouse cursor, A clicks and B goes back. A hardware keyboard key turns cursor mode off so typing starts again. Set the cursor speed and size here, and pick transparent PNG files for the main cursor, the pointer cursor (over buttons) and the loading cursor (while a click is sent)."
+            android:text="Turn on Cursor mode from the floating button menu (the assistive touch). The right stick moves a mouse cursor with smooth speed. A clicks and B goes back. Hold or press the autoscroll button (right stick click by default) to scroll like a mouse: the right stick then scrolls the page under the cursor. Press A to stop and click there, or B to stop. Change the autoscroll button in the controller list above. A hardware keyboard key turns cursor mode off so typing starts again. Set the cursor speed, size and autoscroll speed here, and pick transparent PNG files for the main cursor, the pointer cursor (over buttons), the loading cursor (while a click is sent) and the autoscroll cursor."
             android:textColor="@color/ink_dim"
             android:textSize="12sp" />
 
@@ -301,6 +301,22 @@
             android:layout_height="wrap_content"
             android:max="80" />
 
+        <TextView
+            android:id="@+id/cursorScrollLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="Autoscroll speed: 100%"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/cursorScrollSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="28" />
+
         <Button
             android:id="@+id/btnCursorMain"
             android:layout_width="match_parent"
@@ -324,6 +340,14 @@
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
             android:text="SET LOADING CURSOR PNG" />
+
+        <Button
+            android:id="@+id/btnCursorScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="SET AUTOSCROLL CURSOR PNG" />
 
         <Button
             android:id="@+id/btnCursorClear"

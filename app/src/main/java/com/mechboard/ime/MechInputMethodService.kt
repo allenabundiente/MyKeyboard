@@ -669,6 +669,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 feedback?.triggerPress("modifier")
                 return
             }
+            ControllerAction.CURSOR_SCROLL -> {
+                // Autoscroll works only in cursor mode; the cursor overlay handles it.
+                return
+            }
         }
         syncView(forceLayer = action == ControllerAction.EMOJI)
     }

@@ -28,7 +28,7 @@ class ControllerBindingsTest {
         assertFalse(b.chord(ControllerAction.PASTE).isBound)
         assertEquals(ControllerAction.SEND, b.actionFor(ControllerAction.KEYCODE_BUTTON_A))
         assertEquals(ControllerAction.MODE_SELECT, b.actionFor(ControllerAction.KEYCODE_BUTTON_SELECT))
-        assertNull(b.actionFor(ControllerAction.KEYCODE_BUTTON_THUMBR))
+        assertEquals(ControllerAction.CURSOR_SCROLL, b.actionFor(ControllerAction.KEYCODE_BUTTON_THUMBR))
         assertEquals(ControllerAction.defaults.size, b.assigned.size)
         assertTrue(b.isValid())
     }

@@ -70,7 +70,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   bindings are: A = Send / Enter, B = Numbers / letters layer, X = Delete, Y = Emoji
   panel, R1 = Space, L1 = Shift, left stick click = type the highlighted key,
   Select / View = switch keyboard mode (normal, split, floating), L2 = cursor left,
-  R2 = cursor right, Start / Menu = hide keyboard. Change them in the GAME CONTROLLER
+  R2 = cursor right, Start / Menu = hide keyboard, right stick click = cursor
+  autoscroll (mouse mode). Change them in the GAME CONTROLLER
   section of the settings screen: tap a row to set one button, set a two-button combo
   (both buttons held together), or remove the binding. A two-button combo triggers
   only when both buttons are held; its buttons do nothing alone. If a button is already
@@ -128,13 +129,18 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Controller mouse cursor: turn on Cursor mode from the floating button menu. A
   full-screen transparent accessibility overlay draws the cursor and takes key focus
   for the controller's right stick; touches still go to the app behind it. The right
-  stick moves the cursor, A clicks at the cursor position, B goes back, and the
-  assistive touch combo still toggles the floating button. A hardware keyboard key
-  turns cursor mode off so typing starts again. Cursor speed (20% to 300%) and size
-  (16 to 96 dp) are settings. The main cursor, pointer cursor (over clickable items)
-  and loading cursor (while a click is sent) can each use a custom transparent PNG
-  saved under `cursor/` in app storage; without a PNG the cursors are drawn by
-  MechBoard.
+  stick moves the cursor with a smooth speed curve (radial deadzone, slow near the
+  center, frame-smoothed motion), A clicks at the cursor position, B goes back, and
+  the assistive touch combo still toggles the floating button. Press the autoscroll
+  button (right stick click by default) to scroll like a mouse: the right stick then
+  scrolls the page under the cursor, A stops scrolling and clicks there, and B stops
+  without a click. Autoscroll uses the scrollable view under the cursor, or a swipe
+  gesture when the app has none. A hardware keyboard key turns cursor mode off so
+  typing starts again. Cursor speed (20% to 300%), size (16 to 96 dp) and autoscroll
+  speed (20% to 300%) are settings. The main cursor, pointer cursor (over clickable
+  items), loading cursor (while a click is sent) and autoscroll cursor can each use a
+  custom transparent PNG saved under `cursor/` in app storage; without a PNG the
+  cursors are drawn by MechBoard.
 - Keyboard glass effects: the classic theme setting plus Key surface choices (theme
   default, solid, frosted glass, liquid glass). Frosted glass adds translucent bright
   key faces, gloss bands and light glass edges. Liquid glass adds the same plus a soft

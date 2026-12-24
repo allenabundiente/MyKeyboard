@@ -42,7 +42,8 @@ data class ControllerChord(val first: Int = 0, val second: Int = 0) {
  * always seeks in the text. Every button action can be rebound to one button
  * or to a two-button combo. Actions without a default binding start as "not set".
  * Toggle assistive touch also works when the keyboard is closed: hold its combo
- * (or single button) to show or hide the floating button.
+ * (or single button) to show or hide the floating button. In cursor mode, cursor
+ * autoscroll turns the right stick into a scroll control until a click or cancel.
  */
 enum class ControllerAction(val prefKey: String, val label: String) {
     SEND("ctrl_send", "Send / Enter"),
@@ -65,7 +66,8 @@ enum class ControllerAction(val prefKey: String, val label: String) {
     REDO("ctrl_redo", "Redo"),
     DELETE_WORD("ctrl_delete_word", "Delete word"),
     TAB("ctrl_tab", "Tab"),
-    ASSISTIVE_TOUCH("ctrl_assistive_touch", "Toggle assistive touch (works outside keyboard)");
+    ASSISTIVE_TOUCH("ctrl_assistive_touch", "Toggle assistive touch (works outside keyboard)"),
+    CURSOR_SCROLL("ctrl_cursor_scroll", "Cursor autoscroll (mouse mode)");
 
     companion object {
         const val KEYCODE_BUTTON_A = 96
@@ -101,7 +103,8 @@ enum class ControllerAction(val prefKey: String, val label: String) {
             LAYER_SWITCH to ControllerChord.single(KEYCODE_BUTTON_B),
             CURSOR_LEFT to ControllerChord.single(KEYCODE_BUTTON_L2),
             CURSOR_RIGHT to ControllerChord.single(KEYCODE_BUTTON_R2),
-            EXIT_KEYBOARD to ControllerChord.single(KEYCODE_BUTTON_START)
+            EXIT_KEYBOARD to ControllerChord.single(KEYCODE_BUTTON_START),
+            CURSOR_SCROLL to ControllerChord.single(KEYCODE_BUTTON_THUMBR)
         )
     }
 }

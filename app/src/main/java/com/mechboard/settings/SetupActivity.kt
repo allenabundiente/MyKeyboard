@@ -184,6 +184,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var cursorSensitivitySeek: SeekBar
     private lateinit var cursorSizeLabel: TextView
     private lateinit var cursorSizeSeek: SeekBar
+    private lateinit var cursorScrollLabel: TextView
+    private lateinit var cursorScrollSeek: SeekBar
     private val controllerButtons = LinkedHashMap<ControllerAction, Button>()
     private var controllerListening: ControllerAction? = null
     private var controllerListeningCombo = false
@@ -967,6 +969,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             REQUEST_CURSOR_MAIN -> importCursorImage(CURSOR_SLOT_MAIN, uri)
             REQUEST_CURSOR_POINTER -> importCursorImage(CURSOR_SLOT_POINTER, uri)
             REQUEST_CURSOR_LOADING -> importCursorImage(CURSOR_SLOT_LOADING, uri)
+            REQUEST_CURSOR_SCROLL -> importCursorImage(CURSOR_SLOT_SCROLL, uri)
         }
     }
 
@@ -1829,7 +1832,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             controllerStatus.text = "Controller bindings reset to defaults."
         }
         refreshControllerButtons()
-        controllerStatus.text = "Tap a row to set one button, set a two-button combo or remove the binding. Unbound actions (number row, copy, paste, undo, assistive touch and more) start as not set. Left stick and D-pad move the key highlight. Right stick seeks in the text. The assistive touch combo works outside the keyboard too: hold it to show or hide the floating button. Open the floating button menu and turn Cursor mode on to use the right stick as a mouse. Touch typing still works when the controller is not connected."
+        controllerStatus.text = "Tap a row to set one button, set a two-button combo or remove the binding. Unbound actions (number row, copy, paste, undo, assistive touch and more) start as not set. Left stick and D-pad move the key highlight. Right stick seeks in the text. The assistive touch combo works outside the keyboard too: hold it to show or hide the floating button. Open the floating button menu and turn Cursor mode on to use the right stick as a mouse. In cursor mode, press the autoscroll button (right stick click by default) to scroll with the right stick, then press A to stop and click. Touch typing still works when the controller is not connected."
     }
 
     /** Controller mouse cursor: speed, size and custom transparent PNG looks. */
@@ -1839,11 +1842,15 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         cursorSensitivitySeek = findViewById(R.id.cursorSensitivitySeek)
         cursorSizeLabel = findViewById(R.id.cursorSizeLabel)
         cursorSizeSeek = findViewById(R.id.cursorSizeSeek)
+        cursorScrollLabel = findViewById(R.id.cursorScrollLabel)
+        cursorScrollSeek = findViewById(R.id.cursorScrollSeek)
         val shared = store.keyboardSettings()
         cursorSensitivitySeek.max = CURSOR_SENSITIVITY_STEPS
         cursorSensitivitySeek.progress = ((shared.cursorSensitivity - SettingsLimits.MIN_CURSOR_SENSITIVITY) / CURSOR_SENSITIVITY_STEP).roundToInt()
         cursorSizeSeek.max = (SettingsLimits.MAX_CURSOR_SIZE_DP - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
         cursorSizeSeek.progress = (shared.cursorSizeDp - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
+        cursorScrollSeek.max = CURSOR_SCROLL_STEPS
+        cursorScrollSeek.progress = ((shared.cursorScrollSpeed - SettingsLimits.MIN_CURSOR_SCROLL_SPEED) / CURSOR_SCROLL_STEP).roundToInt()
         cursorSensitivitySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
@@ -1866,9 +1873,21 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
         })
+        cursorScrollSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                store.saveCursorScrollSpeed(SettingsLimits.MIN_CURSOR_SCROLL_SPEED + progress * CURSOR_SCROLL_STEP)
+                refreshCursorLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
         findViewById<Button>(R.id.btnCursorMain).setOnClickListener { launchCursorPicker(REQUEST_CURSOR_MAIN) }
         findViewById<Button>(R.id.btnCursorPointer).setOnClickListener { launchCursorPicker(REQUEST_CURSOR_POINTER) }
         findViewById<Button>(R.id.btnCursorLoading).setOnClickListener { launchCursorPicker(REQUEST_CURSOR_LOADING) }
+        findViewById<Button>(R.id.btnCursorScroll).setOnClickListener { launchCursorPicker(REQUEST_CURSOR_SCROLL) }
         findViewById<Button>(R.id.btnCursorClear).setOnClickListener {
             for (slot in CURSOR_SLOTS) {
                 store.saveCursorImage(slot, null)
@@ -1887,10 +1906,12 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val shared = store.keyboardSettings()
         cursorSensitivityLabel.text = "Cursor speed: ${(shared.cursorSensitivity * 100f).roundToInt()}%"
         cursorSizeLabel.text = "Cursor size: ${shared.cursorSizeDp.roundToInt()} dp"
+        cursorScrollLabel.text = "Autoscroll speed: ${(shared.cursorScrollSpeed * 100f).roundToInt()}%"
         val main = if (store.cursorImage(CURSOR_SLOT_MAIN) != null) "custom PNG" else "built-in"
         val pointer = if (store.cursorImage(CURSOR_SLOT_POINTER) != null) "custom PNG" else "built-in"
         val loading = if (store.cursorImage(CURSOR_SLOT_LOADING) != null) "custom PNG" else "built-in"
-        cursorStatus.text = "Cursor look: main = $main, pointer = $pointer, loading = $loading. The built-in cursors are drawn by MechBoard. Custom cursors use transparent PNG files saved on this device."
+        val scroll = if (store.cursorImage(CURSOR_SLOT_SCROLL) != null) "custom PNG" else "built-in"
+        cursorStatus.text = "Cursor look: main = $main, pointer = $pointer, loading = $loading, autoscroll = $scroll. The built-in cursors are drawn by MechBoard. Custom cursors use transparent PNG files saved on this device."
     }
 
     private fun launchCursorPicker(requestCode: Int) {
@@ -2134,13 +2155,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         const val REQUEST_CURSOR_MAIN = 4008
         const val REQUEST_CURSOR_POINTER = 4009
         const val REQUEST_CURSOR_LOADING = 4010
+        const val REQUEST_CURSOR_SCROLL = 4011
         const val CURSOR_DIR = "cursor"
         const val CURSOR_SLOT_MAIN = "main"
         const val CURSOR_SLOT_POINTER = "pointer"
         const val CURSOR_SLOT_LOADING = "loading"
-        val CURSOR_SLOTS = listOf(CURSOR_SLOT_MAIN, CURSOR_SLOT_POINTER, CURSOR_SLOT_LOADING)
+        const val CURSOR_SLOT_SCROLL = "scroll"
+        val CURSOR_SLOTS = listOf(CURSOR_SLOT_MAIN, CURSOR_SLOT_POINTER, CURSOR_SLOT_LOADING, CURSOR_SLOT_SCROLL)
         const val CURSOR_SENSITIVITY_STEP = 0.1f
         const val CURSOR_SENSITIVITY_STEPS = 28
+        const val CURSOR_SCROLL_STEP = 0.1f
+        const val CURSOR_SCROLL_STEPS = 28
         const val APP_BACKGROUND_NAME = "app_background.png"
         const val MAX_SETTINGS_BACKUP_BYTES = 64 * 1024
         const val MAX_THEME_FILE_BYTES = 64 * 1024
