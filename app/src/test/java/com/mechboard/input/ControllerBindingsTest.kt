@@ -27,6 +27,12 @@ class ControllerBindingsTest {
         assertFalse(b.chord(ControllerAction.NUMBER_ROW).isBound)
         assertFalse(b.chord(ControllerAction.PASTE).isBound)
         assertFalse(b.chord(ControllerAction.RECENT_APPS).isBound)
+        assertFalse(b.chord(ControllerAction.CURSOR_TOGGLE).isBound)
+        assertEquals(
+            ControllerAction.CURSOR_TOGGLE,
+            b.withBinding(ControllerAction.CURSOR_TOGGLE, ControllerAction.KEYCODE_BUTTON_MODE)
+                .actionFor(ControllerAction.KEYCODE_BUTTON_MODE)
+        )
         assertEquals(
             ControllerAction.RECENT_APPS,
             b.withBinding(ControllerAction.RECENT_APPS, ControllerAction.KEYCODE_BUTTON_MODE)
@@ -49,17 +55,18 @@ class ControllerBindingsTest {
     }
 
     @Test
-    fun bindingAUsedButtonSwapsTheOtherAction() {
-        // Give B to Send. Delete had X. Bind X to Space: Delete gets R1, Space gets X.
+    fun bindingAUsedButtonKeepsTheOtherAction() {
+        // Buttons can be reused. Delete keeps X when Space also uses X.
         val start = ControllerBindings.defaults()
             .withBinding(ControllerAction.SEND, ControllerAction.KEYCODE_BUTTON_B)
-        val swapped = start.withBinding(ControllerAction.SPACE, ControllerAction.KEYCODE_BUTTON_X)
-        assertEquals(ControllerAction.KEYCODE_BUTTON_X, swapped.keyCode(ControllerAction.SPACE))
-        assertEquals(ControllerAction.KEYCODE_BUTTON_R1, swapped.keyCode(ControllerAction.DELETE))
-        assertEquals(ControllerAction.KEYCODE_BUTTON_B, swapped.keyCode(ControllerAction.SEND))
-        assertEquals(ControllerAction.KEYCODE_BUTTON_L1, swapped.keyCode(ControllerAction.SHIFT))
-        assertEquals(ControllerAction.KEYCODE_BUTTON_Y, swapped.keyCode(ControllerAction.EMOJI))
-        assertTrue(swapped.isValid())
+        val reused = start.withBinding(ControllerAction.SPACE, ControllerAction.KEYCODE_BUTTON_X)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_X, reused.keyCode(ControllerAction.SPACE))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_X, reused.keyCode(ControllerAction.DELETE))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_B, reused.keyCode(ControllerAction.SEND))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_B, reused.keyCode(ControllerAction.LAYER_SWITCH))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_L1, reused.keyCode(ControllerAction.SHIFT))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_Y, reused.keyCode(ControllerAction.EMOJI))
+        assertTrue(reused.isValid())
     }
 
     @Test
@@ -95,9 +102,17 @@ class ControllerBindingsTest {
         assertEquals(ControllerAction.KEYCODE_BUTTON_R1, b.chord(ControllerAction.EXIT_KEYBOARD).second)
         assertTrue(b.isComboMember(ControllerAction.KEYCODE_BUTTON_L1))
         assertTrue(b.isComboMember(ControllerAction.KEYCODE_BUTTON_R1))
-        assertNull(b.actionFor(ControllerAction.KEYCODE_BUTTON_L1))
-        assertNull(b.actionForPress(ControllerAction.KEYCODE_BUTTON_L1, setOf(ControllerAction.KEYCODE_BUTTON_L1)))
-        assertNull(b.actionForPress(ControllerAction.KEYCODE_BUTTON_R1, setOf(ControllerAction.KEYCODE_BUTTON_R1)))
+        // Reuse: Shift keeps L1 and Space keeps R1 while the combo uses both.
+        assertEquals(ControllerAction.SHIFT, b.actionFor(ControllerAction.KEYCODE_BUTTON_L1))
+        assertEquals(ControllerAction.SPACE, b.actionFor(ControllerAction.KEYCODE_BUTTON_R1))
+        assertEquals(
+            ControllerAction.SHIFT,
+            b.actionForPress(ControllerAction.KEYCODE_BUTTON_L1, setOf(ControllerAction.KEYCODE_BUTTON_L1))
+        )
+        assertEquals(
+            ControllerAction.SPACE,
+            b.actionForPress(ControllerAction.KEYCODE_BUTTON_R1, setOf(ControllerAction.KEYCODE_BUTTON_R1))
+        )
         assertEquals(
             ControllerAction.EXIT_KEYBOARD,
             b.actionForPress(
@@ -105,8 +120,8 @@ class ControllerBindingsTest {
                 setOf(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
             )
         )
-        // Shift and Space lost R1 and L1. The free A from Hide keyboard goes to the first.
-        assertFalse(b.chord(ControllerAction.SHIFT).isBound && b.chord(ControllerAction.SPACE).isBound)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_L1, b.keyCode(ControllerAction.SHIFT))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_R1, b.keyCode(ControllerAction.SPACE))
         assertTrue(b.isValid())
     }
 
@@ -119,14 +134,52 @@ class ControllerBindingsTest {
     }
 
     @Test
-    fun stolenComboButtonLeavesTheOtherButton() {
+    fun sharedComboButtonKeepsTheOtherBindings() {
         val start = ControllerBindings.defaults()
             .withChord(ControllerAction.UNDO, ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_MODE, ControllerAction.KEYCODE_BUTTON_START))
-        val stolen = start.withBinding(ControllerAction.REDO, ControllerAction.KEYCODE_BUTTON_START)
-        assertEquals(ControllerAction.KEYCODE_BUTTON_START, stolen.keyCode(ControllerAction.REDO))
-        assertEquals(ControllerAction.KEYCODE_BUTTON_MODE, stolen.keyCode(ControllerAction.UNDO))
-        assertFalse(stolen.chord(ControllerAction.UNDO).isCombo)
-        assertTrue(stolen.isValid())
+        val reused = start.withBinding(ControllerAction.REDO, ControllerAction.KEYCODE_BUTTON_START)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_START, reused.keyCode(ControllerAction.REDO))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_START, reused.keyCode(ControllerAction.EXIT_KEYBOARD))
+        assertTrue(reused.chord(ControllerAction.UNDO).isCombo)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_MODE, reused.chord(ControllerAction.UNDO).first)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_START, reused.chord(ControllerAction.UNDO).second)
+        assertTrue(reused.isValid())
+    }
+
+    @Test
+    fun comboButtonSingleActionRunsOnRelease() {
+        val b = ControllerBindings.defaults()
+            .withChord(ControllerAction.EXIT_KEYBOARD, ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1))
+        val t = ControllerKeyTracker()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1000L))
+        assertTrue(t.hasPending())
+        assertEquals(ControllerAction.SHIFT, t.release(b, ControllerAction.KEYCODE_BUTTON_L1))
+        assertFalse(t.hasPending())
+    }
+
+    @Test
+    fun comboButtonSingleActionFiresAfterWindow() {
+        val b = ControllerBindings.defaults()
+            .withChord(ControllerAction.EXIT_KEYBOARD, ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1))
+        val t = ControllerKeyTracker()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1000L))
+        assertTrue(t.flushPending(1500L).isEmpty())
+        assertEquals(listOf(ControllerAction.SHIFT), t.flushPending(1900L))
+        assertTrue(t.flushPending(2000L).isEmpty())
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_L1))
+    }
+
+    @Test
+    fun comboCancelsWaitingSingleAction() {
+        val b = ControllerBindings.defaults()
+            .withChord(ControllerAction.EXIT_KEYBOARD, ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1))
+        val t = ControllerKeyTracker()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1000L))
+        assertEquals(ControllerAction.EXIT_KEYBOARD, t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1200L))
+        assertFalse(t.hasPending())
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_L1))
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_R1))
+        assertTrue(t.flushPending(5000L).isEmpty())
     }
 
     @Test

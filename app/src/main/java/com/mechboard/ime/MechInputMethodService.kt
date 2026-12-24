@@ -107,6 +107,14 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var seekStickX: Int = 0
     private var seekStickRepeatAt: Long = 0L
     private val controllerKeys = ControllerKeyTracker()
+    private val controllerFlush = object : Runnable {
+        override fun run() {
+            if (!isInputViewShown) return
+            for (action in controllerKeys.flushPending(SystemClock.uptimeMillis())) {
+                handleControllerAction(action)
+            }
+        }
+    }
     // Controller sense: hints show only after a controller is used, and hide on touch.
     private var controllerHintsVisible: Boolean = false
 
@@ -388,6 +396,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         navStickY = 0
         seekStickX = 0
         controllerKeys.clear()
+        repeatHandler.removeCallbacks(controllerFlush)
         super.onFinishInputView(finishingInput)
     }
 
@@ -460,7 +469,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 handleControllerAction(action)
                 return true
             }
-            // A button that belongs to a two-button combo waits for its partner.
+            // The button waits for its combo partner or for its single action
+            // after the combo window. Release or the flush timer runs it.
+            if (controllerKeys.hasPending()) {
+                repeatHandler.removeCallbacks(controllerFlush)
+                repeatHandler.postDelayed(controllerFlush, ControllerKeyTracker.COMBO_WINDOW_MS)
+                return true
+            }
             if (bindings.isComboMember(keyCode)) return true
             return super.onKeyDown(keyCode, event)
         }
@@ -476,8 +491,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         val bindings = settingsStore.controllerBindings()
-        if (isControllerEvent(event)) controllerKeys.release(bindings, keyCode)
-        if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyUp(keyCode, event)
+        val controllerEvent = isControllerEvent(event)
+        if (controllerEvent) {
+            val released = controllerKeys.release(bindings, keyCode)
+            if (released != null && isInputViewShown) handleControllerAction(released)
+        }
+        if (!isInputViewShown || !controllerEvent) return super.onKeyUp(keyCode, event)
         // Consume the key up for handled buttons so the app below does not get it.
         if (keyCode in ControllerAction.navigationKeyCodes) return true
         if (bindings.actionFor(keyCode) != null || bindings.isComboMember(keyCode)) return true
@@ -704,6 +723,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             }
             ControllerAction.CURSOR_SCROLL -> {
                 // Autoscroll works only in cursor mode; the cursor overlay handles it.
+                return
+            }
+            ControllerAction.CURSOR_TOGGLE -> {
+                FloatingButtonService.instance?.toggleCursorModeExternal()
+                feedback?.triggerPress("modifier")
                 return
             }
         }

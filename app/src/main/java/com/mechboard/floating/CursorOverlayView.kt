@@ -45,6 +45,7 @@ class CursorOverlayView(
         fun onExitCursorMode()
         fun onAssistiveTouchToggle()
         fun onOpenRecentApps()
+        fun onToggleCursorMode()
         fun isClickableAt(x: Int, y: Int): Boolean
         fun cursorBindings(): ControllerBindings
         fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int)
@@ -97,6 +98,9 @@ class CursorOverlayView(
     private var lastFrameTime = 0L
     private var framePosted = false
     private val keys = ControllerKeyTracker()
+    private val keyFlush = Runnable {
+        keys.flushPending(SystemClock.uptimeMillis())
+    }
     private val arrowPath = Path()
     private val scrollPath = Path()
     private val rect = RectF()
@@ -292,31 +296,22 @@ class CursorOverlayView(
                 return true
             }
             KeyEvent.ACTION_UP -> {
-                keys.release(callbacks.cursorBindings(), code)
+                val released = keys.release(callbacks.cursorBindings(), code)
+                if (released != null) runAction(released)
                 return true
             }
         }
         return true
     }
 
-    /** Resolves a new controller button press. Combo members never act alone. */
+    /** Resolves a new controller button press. Combo members wait for their partner. */
     private fun pressControllerButton(code: Int) {
         val bindings = callbacks.cursorBindings()
         val action = keys.press(bindings, code, SystemClock.uptimeMillis())
-        when (action) {
-            ControllerAction.ASSISTIVE_TOUCH -> {
-                callbacks.onAssistiveTouchToggle()
-                return
-            }
-            ControllerAction.CURSOR_SCROLL -> {
-                setAutoscroll(!autoscroll)
-                return
-            }
-            ControllerAction.RECENT_APPS -> {
-                callbacks.onOpenRecentApps()
-                return
-            }
-            else -> {}
+        if (action != null && runAction(action)) return
+        if (action == null && keys.hasPending()) {
+            removeCallbacks(keyFlush)
+            postDelayed(keyFlush, ControllerKeyTracker.COMBO_WINDOW_MS)
         }
         // A button that belongs to a combo waits for its partner and does nothing alone.
         if (bindings.isComboMember(code)) return
@@ -328,6 +323,27 @@ class CursorOverlayView(
         } else if (code == ControllerAction.KEYCODE_BUTTON_B) {
             if (autoscroll) setAutoscroll(false) else callbacks.onCursorBack()
         }
+    }
+
+    /** Runs cursor actions that need the service. True when handled. */
+    private fun runAction(action: ControllerAction): Boolean = when (action) {
+        ControllerAction.ASSISTIVE_TOUCH -> {
+            callbacks.onAssistiveTouchToggle()
+            true
+        }
+        ControllerAction.CURSOR_SCROLL -> {
+            setAutoscroll(!autoscroll)
+            true
+        }
+        ControllerAction.RECENT_APPS -> {
+            callbacks.onOpenRecentApps()
+            true
+        }
+        ControllerAction.CURSOR_TOGGLE -> {
+            callbacks.onToggleCursorMode()
+            true
+        }
+        else -> false
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
@@ -485,6 +501,7 @@ class CursorOverlayView(
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(keyFlush)
         removeCallbacks(spinnerTick)
         removeCallbacks(frameTick)
         framePosted = false

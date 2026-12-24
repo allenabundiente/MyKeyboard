@@ -68,7 +68,8 @@ enum class ControllerAction(val prefKey: String, val label: String) {
     DELETE_WORD("ctrl_delete_word", "Delete word"),
     TAB("ctrl_tab", "Tab"),
     ASSISTIVE_TOUCH("ctrl_assistive_touch", "Toggle assistive touch (works outside keyboard)"),
-    CURSOR_SCROLL("ctrl_cursor_scroll", "Cursor autoscroll (mouse mode)");
+    CURSOR_SCROLL("ctrl_cursor_scroll", "Cursor autoscroll (mouse mode)"),
+    CURSOR_TOGGLE("ctrl_cursor_toggle", "Toggle cursor mode (works outside keyboard)");
 
     companion object {
         const val KEYCODE_BUTTON_A = 96
@@ -115,8 +116,9 @@ enum class ControllerAction(val prefKey: String, val label: String) {
 }
 
 /**
- * Button bindings for every action. No button is used twice: binding a button or
- * combo that is already used moves the old binding. Actions may be unbound.
+ * Button bindings for every action. A button may be used more than once, for
+ * example as a single action and as one part of a combo. Binding a combo never
+ * changes or disables the single-button actions. Actions may be unbound.
  */
 data class ControllerBindings(
     val assigned: Map<ControllerAction, ControllerChord> = ControllerAction.defaults
@@ -168,55 +170,26 @@ data class ControllerBindings(
     }
 
     /**
-     * Binds [chord] to [action]. An empty chord removes the binding. If another
-     * action uses one of the new buttons, that action loses the button. An action
-     * that loses its only button gets a released button from this action, or
-     * becomes unbound when there is none.
+     * Binds [chord] to [action]. An empty chord removes the binding. Buttons may
+     * be reused, so other actions keep their bindings. A button can be one part
+     * of a combo and also the single trigger of its own action.
      */
     fun withChord(action: ControllerAction, chord: ControllerChord): ControllerBindings {
         val clean = ControllerChord.combo(chord.first, chord.second)
-        val out = list(assigned)
-        if (!clean.isBound) {
-            out[action] = ControllerChord.NONE
-            return ControllerBindings(out)
-        }
         val previous = chord(action)
         if (previous == clean) return this
-        val released = previous.codes.filter { it !in clean.codes }
-        val displaced = ArrayList<ControllerAction>()
-        for (entry in ControllerAction.entries) {
-            if (entry == action) continue
-            val current = out.getValue(entry)
-            if (current.codes.none { it in clean.codes }) continue
-            val remaining = current.codes.filter { it !in clean.codes }
-            out[entry] = when (remaining.size) {
-                0 -> ControllerChord.NONE
-                1 -> ControllerChord.single(remaining[0])
-                else -> ControllerChord(remaining[0], remaining[1])
-            }
-            if (remaining.isEmpty()) displaced.add(entry)
-        }
+        val out = list(assigned)
         out[action] = clean
-        var next = 0
-        for (entry in displaced) {
-            out[entry] = if (next < released.size) {
-                ControllerChord.single(released[next++])
-            } else {
-                ControllerChord.NONE
-            }
-        }
         return ControllerBindings(out)
     }
 
-    /** True when every chord is well formed and no button is used twice. */
+    /** True when every chord is well formed. Buttons may be reused. */
     fun isValid(): Boolean {
-        val seen = HashSet<Int>()
         for (action in ControllerAction.entries) {
             val c = chord(action)
             if (c.first < 0 || c.second < 0) return false
             if (c.first == 0 && c.second != 0) return false
             if (c.second != 0 && c.second == c.first) return false
-            for (code in c.codes) if (!seen.add(code)) return false
         }
         return true
     }
@@ -238,26 +211,35 @@ data class ControllerBindings(
  * Tracks controller buttons that are down and resolves new presses to actions.
  *
  * A two-button combo fires only when both buttons go down within [comboWindowMs]
- * of each other and both are still down. A button that belongs to a combo does
- * nothing alone. After a combo fires it waits until both buttons are released
+ * of each other and both are still down. A button can also keep its own single
+ * action while it is part of a combo: the single action runs when the button is
+ * released alone before the window ends, or after [flushPending] when it is held
+ * alone for the full window. A combo cancels the waiting single actions of its
+ * two buttons. After a combo fires it waits until both buttons are released
  * before it can fire again. A button whose up event was missed cannot complete a
  * combo later because its down time is older than the window.
  */
 class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
     private val downAt = HashMap<Int, Long>()
     private val latched = HashSet<ControllerAction>()
+    private val pending = HashMap<Int, ControllerAction>()
 
     fun clear() {
         downAt.clear()
         latched.clear()
+        pending.clear()
     }
 
     /** True when a button is down in this focus session. */
     fun isHeld(keyCode: Int): Boolean = downAt.containsKey(keyCode)
 
+    /** True when a single action waits for its combo window or for key up. */
+    fun hasPending(): Boolean = pending.isNotEmpty()
+
     /**
-     * Records a new button press (repeat count 0). Returns the action to run,
-     * or null when the button does nothing alone or waits for its combo partner.
+     * Records a new button press (repeat count 0). Returns the action to run at
+     * once, or null when the button waits for its combo partner or for its
+     * single action to finish the combo window.
      */
     fun press(bindings: ControllerBindings, keyCode: Int, nowMs: Long): ControllerAction? {
         if (keyCode <= 0) return null
@@ -271,18 +253,27 @@ class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
             val gap = nowMs - partnerAt
             if (gap < 0L || gap > comboWindowMs) continue
             latched.add(action)
+            pending.remove(keyCode)
+            pending.remove(partner)
             return action
         }
-        return bindings.actionFor(keyCode)
+        val single = bindings.actionFor(keyCode) ?: return null
+        if (bindings.isComboMember(keyCode)) {
+            pending[keyCode] = single
+            return null
+        }
+        return single
     }
 
     /**
-     * Records a button release. A fired combo is unlocked when both of its
-     * buttons are up again.
+     * Records a button release. Returns a waiting single action when the button
+     * was released alone before its combo fired, or null. A fired combo unlocks
+     * when both of its buttons are up again.
      */
-    fun release(bindings: ControllerBindings, keyCode: Int) {
+    fun release(bindings: ControllerBindings, keyCode: Int): ControllerAction? {
         downAt.remove(keyCode)
-        if (latched.isEmpty()) return
+        val single = pending.remove(keyCode)
+        if (latched.isEmpty()) return single
         val done = ArrayList<ControllerAction>()
         for (action in latched) {
             val chord = bindings.chord(action)
@@ -293,6 +284,26 @@ class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
             if (!anyDown) done.add(action)
         }
         latched.removeAll(done)
+        return single
+    }
+
+    /**
+     * Returns the single actions of buttons held alone for the full combo
+     * window. Call it after [comboWindowMs] from a press that left [hasPending].
+     */
+    fun flushPending(nowMs: Long): List<ControllerAction> {
+        if (pending.isEmpty()) return emptyList()
+        val due = ArrayList<ControllerAction>()
+        val keys = ArrayList<Int>()
+        for ((code, action) in pending) {
+            val at = downAt[code] ?: continue
+            if (nowMs - at >= comboWindowMs) {
+                due.add(action)
+                keys.add(code)
+            }
+        }
+        for (key in keys) pending.remove(key)
+        return due
     }
 
     companion object {

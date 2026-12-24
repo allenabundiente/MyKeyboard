@@ -76,18 +76,21 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   autoscroll (mouse mode). Change them in the GAME CONTROLLER
   section of the settings screen: tap a row to set one button, set a two-button combo
   (both buttons pressed together), or remove the binding. A two-button combo triggers
-  only when both buttons go down together (within 0.9 s) and both are held; its buttons
-  do nothing alone. After a combo fires it waits for both buttons to be released.
-  Lost focus or a keyboard change clears held buttons, so one button cannot trigger a
-  combo by itself. If a button is already
-  used, the old binding moves to another binding or becomes unbound. Extra actions start
-  as "not set" so you can add them: Number row on/off, Hide keyboard, Select all, Copy,
-  Cut, Paste, Undo, Redo, Delete word, Tab, Open recent apps and Toggle assistive
-  touch. Open recent apps and the assistive touch toggle also work when the keyboard
-  is closed and in cursor mode: press the button (or combo) to open recent apps or
-  show or hide the floating button, and the controller use shows the
-  floating button too. Other controller buttons still go to the app or game while the
-  keyboard is closed. D-pad, left stick and right stick
+  only when both buttons go down together (within 0.9 s) and both are held. After a
+  combo fires it waits for both buttons to be released. Lost focus or a keyboard
+  change clears held buttons, so one button cannot trigger a combo by itself. Buttons
+  can be reused: binding a combo never disables or changes the single-button actions.
+  A button that is part of a combo keeps its own single action. When you press it
+  alone, that single action runs on release (or after the 0.9 s combo window if you
+  hold it). A combo cancels the waiting single actions of its two buttons. Extra
+  actions start as "not set" so you can add them: Number row on/off, Hide keyboard,
+  Select all, Copy, Cut, Paste, Undo, Redo, Delete word, Tab, Open recent apps, Toggle
+  assistive touch and Toggle cursor mode. Open recent apps, Toggle assistive touch and
+  Toggle cursor mode also work when the keyboard is closed and in cursor mode, even
+  when the floating assistive touch button is hidden: press the button (or combo) to
+  open recent apps, show or hide the floating button, or turn the mouse cursor on or
+  off. The controller use shows the floating button too. Other controller buttons
+  still go to the app or game while the keyboard is closed. D-pad, left stick and right stick
   navigation stay fixed. Controller sense: hints show small button icons on keys and
   in the toolbar only after you use a controller, and they hide again on touch typing.
   The controller hints switch turns this on or off. RESET CONTROLLER BINDINGS TO
@@ -105,14 +108,22 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   (FR4 + Kailh Cocoa)" pack by Laika/Raika. See Sound credits below.
   `tools/generate_sounds.py` is an old placeholder generator; running it overwrites
   the current built-in sounds with synthetic samples.
-- Settings screen: enable/select buttons, test field, live preview with the top bar,
-  app look, theme (13 built-in themes plus imported themes), key font style, key glass
-  effect, legend color, sound volume, haptic strength, key height, key mode (normal,
-  split, floating), split gap, optional TAB key, space bar seek switch and imported
-  packs/themes. Height, mode, gap and floating position save separately per orientation
-  in `SharedPreferences`. No typed text is saved.
-- App look: the main app screen has a static liquid glass backdrop with soft color
-  glows and translucent glass cards, buttons, inputs and spinners. Six app color themes:
+- Settings screen: a sidebar navigation with nine sections (Setup, App look, Assistive
+  touch, Controller, Cursor, Test fields, Preview, Keyboard, Packs) and a content panel
+  on the right. The active row has a colored pill outline. Setup has enable/select
+  buttons and status, App look has app look and keyboard theme (13 built-in themes plus
+  imported themes), key font style, key glass effect, legend color, space bar seek
+  switch and optional TAB key, Assistive touch has the floating button, Controller has
+  the keymap, Cursor has the cursor toggle and cursor looks, Test fields has the test
+  fields, Preview has the live preview and key editor, Keyboard has sound volume, haptic
+  strength, key height, key mode (normal, split, floating), split gap and one-handed
+  mode, and Packs has imported packs, themes and settings backup. Height, mode, gap and
+  floating position save separately per orientation in `SharedPreferences`. No typed
+  text is saved.
+- App look: the main app screen follows a desktop workspace arrangement with a left
+  sidebar and a right content panel inside one rounded glass window. It has a static
+  liquid glass backdrop with soft color glows and translucent glass cards, buttons,
+  inputs and spinners. Six app color themes:
   Midnight Glass, Ocean Glass, Sunset Glass, Forest Glass, Amethyst Glass and Frost
   Light. You can also pick a photo as the app background. The app shrinks, blurs and
   stores it locally as a small frosted image, then adds a soft veil so text stays
@@ -132,7 +143,10 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   App shortcuts are picked in the settings screen. No typed text is saved. Screen
   recording is not included; SHOT takes a screenshot. The button also shows when a
   game controller is connected or used. The menu has a Cursor mode switch.
-- Controller mouse cursor: turn on Cursor mode from the floating button menu. A
+- Controller mouse cursor: turn on Cursor mode from the setup screen Cursor section
+  button, from the floating button menu, or with the Toggle cursor mode controller
+  binding. Cursor mode works even when the assistive touch button is hidden; the
+  MechBoard floating button accessibility service must be on. A
   full-screen transparent accessibility overlay draws the cursor and takes key focus
   for the controller's right stick; touches still go to the app behind it. The right
   stick moves the cursor with a smooth speed curve (radial deadzone, slow near the

@@ -94,6 +94,7 @@ class FloatingButtonService : AccessibilityService() {
     private var imeKeyboardShown = false
     private var typingPaused = false
     private val controllerKeys = ControllerKeyTracker()
+    private val controllerFlush = Runnable { runControllerFlush() }
     private var loadedPackId: String? = null
     private var hasLoadedPack = false
     private var listening = false
@@ -298,11 +299,8 @@ class FloatingButtonService : AccessibilityService() {
 
     private fun removeButton() {
         hideMenu()
-        if (cursorMode) {
-            cursorMode = false
-            typingPaused = false
-            removeCursorOverlay()
-        }
+        // Cursor mode is separate from the assistive touch button. It stays on
+        // until the user turns it off, or the service stops.
         val view = buttonView ?: return
         buttonView = null
         buttonParams = null
@@ -436,10 +434,12 @@ class FloatingButtonService : AccessibilityService() {
 
     /**
      * Controller keys outside the keyboard: controller use shows the assistive
-     * touch, the assistive touch binding toggles it, and the recent apps binding
-     * opens recent apps. Other controller input still goes to the app or game.
-     * While the keyboard is shown the IME handles controller bindings; while
-     * cursor mode is on the cursor overlay does.
+     * touch, the assistive touch binding toggles it, the cursor mode binding
+     * toggles the mouse cursor and the recent apps binding opens recent apps.
+     * These actions work even when the assistive touch button is hidden. Other
+     * controller input still goes to the app or game. While the keyboard is shown
+     * the IME handles controller bindings; while cursor mode is on the cursor
+     * overlay does.
      */
     private fun handleControllerKey(event: KeyEvent): Boolean {
         val code = event.keyCode
@@ -448,8 +448,15 @@ class FloatingButtonService : AccessibilityService() {
         if (!down && !up) return false
         val bindings = store.controllerBindings()
         val freshPress = down && event.repeatCount == 0
-        val action = if (freshPress) controllerKeys.press(bindings, code, SystemClock.uptimeMillis()) else null
-        if (up) controllerKeys.release(bindings, code)
+        var action: ControllerAction? = null
+        if (freshPress) {
+            action = controllerKeys.press(bindings, code, SystemClock.uptimeMillis())
+            if (action == null && controllerKeys.hasPending()) scheduleControllerFlush()
+        }
+        if (up) {
+            val released = controllerKeys.release(bindings, code)
+            if (released != null) runOutsideAction(released)
+        }
         if (MechInputMethodService.keyboardShown) return false
         if (cursorMode) {
             // A controller button brings the cursor back after hardware keyboard typing.
@@ -466,20 +473,58 @@ class FloatingButtonService : AccessibilityService() {
             refreshVisibility()
         }
         if (down) {
-            if (action == ControllerAction.ASSISTIVE_TOUCH) {
-                toggleAssistiveTouch()
-                return true
-            }
-            if (action == ControllerAction.RECENT_APPS) {
-                openRecentApps()
-                return true
-            }
+            if (action != null && runOutsideAction(action)) return true
             // Combo members wait for their partner and never reach the app alone.
             return bindings.isComboMember(code)
         }
         // Key up: consume keys that belong to a combo or to a handled button.
-        return bindings.isComboMember(code) || bindings.actionFor(code) == ControllerAction.ASSISTIVE_TOUCH ||
-            bindings.actionFor(code) == ControllerAction.RECENT_APPS
+        return bindings.isComboMember(code) || isOutsideAction(bindings.actionFor(code))
+    }
+
+    /** Runs actions that also work when the keyboard is closed. True when handled. */
+    private fun runOutsideAction(action: ControllerAction?): Boolean = when (action) {
+        ControllerAction.ASSISTIVE_TOUCH -> {
+            toggleAssistiveTouch()
+            true
+        }
+        ControllerAction.RECENT_APPS -> {
+            openRecentApps()
+            true
+        }
+        ControllerAction.CURSOR_TOGGLE -> {
+            toggleCursorMode()
+            true
+        }
+        else -> false
+    }
+
+    private fun isOutsideAction(action: ControllerAction?): Boolean =
+        action == ControllerAction.ASSISTIVE_TOUCH || action == ControllerAction.RECENT_APPS ||
+            action == ControllerAction.CURSOR_TOGGLE
+
+    private fun scheduleControllerFlush() {
+        mainHandler.removeCallbacks(controllerFlush)
+        mainHandler.postDelayed(controllerFlush, ControllerKeyTracker.COMBO_WINDOW_MS)
+    }
+
+    private fun runControllerFlush() {
+        for (action in controllerKeys.flushPending(SystemClock.uptimeMillis())) {
+            if (!MechInputMethodService.keyboardShown) runOutsideAction(action)
+        }
+    }
+
+    /** True while cursor mode is on, even if the assistive touch button is hidden. */
+    fun isCursorModeOn(): Boolean = cursorMode
+
+    /**
+     * Turns cursor mode on or off from outside this service, for example from the
+     * setup screen or the keyboard. It does not need the assistive touch button.
+     * Returns false when the service is not running.
+     */
+    fun toggleCursorModeExternal(): Boolean {
+        if (!initialized) return false
+        toggleCursorMode()
+        return true
     }
 
     /** True while cursor mode is on but paused for a keyboard. */
@@ -816,6 +861,10 @@ class FloatingButtonService : AccessibilityService() {
 
         override fun onOpenRecentApps() {
             openRecentApps()
+        }
+
+        override fun onToggleCursorMode() {
+            toggleCursorMode()
         }
 
         override fun isClickableAt(x: Int, y: Int): Boolean {

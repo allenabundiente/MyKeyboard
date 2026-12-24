@@ -10,6 +10,7 @@ import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -166,6 +167,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private var keyImageTintChoices: List<Pair<String, Int?>> = listOf("Image color: original" to null)
 
     private lateinit var appBackdrop: AppBackdropView
+    private lateinit var appWindow: LinearLayout
+    private lateinit var sidebarBar: LinearLayout
+    private lateinit var navScroll: ScrollView
+    private lateinit var navList: LinearLayout
+    private lateinit var sectionTitle: TextView
+    private lateinit var sectionSubtitle: TextView
+    private val sectionPanels = LinkedHashMap<Int, LinearLayout>()
+    private val navItems = LinkedHashMap<Int, LinearLayout>()
+    private val sectionTexts = LinkedHashMap<Int, Pair<String, String>>()
+    private var currentSection = 0
+    private lateinit var btnCursorToggle: Button
     private lateinit var setupContent: LinearLayout
     private var appTheme: AppUiTheme = AppUiThemes.byId(null)
     private val originalTextColors = java.util.IdentityHashMap<TextView, Int>()
@@ -228,6 +240,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_setup)
         appBackdrop = findViewById(R.id.appBackdrop)
+        bindNavigation()
         setupContent = findViewById(R.id.setupContent)
         statusText = findViewById(R.id.statusText)
         findViewById<TextView>(R.id.versionText).text = appVersionLabel()
@@ -244,8 +257,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         previewToolbar = KeyboardToolbar(this)
         previewToolbar.listener = object : KeyboardToolbar.Listener {
             override fun onSettingsClicked() {
-                val target = findViewById<View>(R.id.themeLabel) ?: return
-                findViewById<ScrollView>(R.id.setupScroll)?.smoothScrollTo(0, target.top)
+                selectSection(R.id.sectionLook)
             }
 
             override fun onModeSelected(mode: String) {
@@ -1370,7 +1382,124 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         refreshFloatingStatus()
         refreshFloatingAppButtons()
         if (controllerListening == null) refreshControllerButtons()
+        refreshCursorModeButton()
+        refreshCursorLabels()
         FloatingButtonService.instance?.refreshAll()
+    }
+
+    /** Builds the left navigation rail. Each row switches the right content panel. */
+    private fun bindNavigation() {
+        appWindow = findViewById(R.id.appWindow)
+        sidebarBar = findViewById(R.id.sidebarBar)
+        navScroll = findViewById(R.id.navScroll)
+        navList = findViewById(R.id.navList)
+        sectionTitle = findViewById(R.id.sectionTitle)
+        sectionSubtitle = findViewById(R.id.sectionSubtitle)
+        val sections = listOf(
+            NavSection(R.id.sectionSetup, "⚙", "Setup", "MechBoard", "Enable and select the keyboard. Check the current status."),
+            NavSection(R.id.sectionLook, "◐", "App look", "App look", "Customize the visual style of your workspace."),
+            NavSection(R.id.sectionFloating, "◎", "Assistive touch", "Assistive touch", "Floating button and quick actions outside the keyboard."),
+            NavSection(R.id.sectionController, "✦", "Controller", "Controller keymap", "Set one button or a two-button combo for each action."),
+            NavSection(R.id.sectionCursor, "➤", "Cursor", "Cursor mode", "Mouse cursor, autoscroll and cursor looks."),
+            NavSection(R.id.sectionTest, "✎", "Test fields", "Test fields", "Tap a field to test the real keyboard and its field layout."),
+            NavSection(R.id.sectionPreview, "▣", "Preview", "Live preview", "Try the keys and edit key color, size, image or action."),
+            NavSection(R.id.sectionSettings, "☰", "Keyboard", "Keyboard settings", "Sound, haptics, height, mode and one-handed layout."),
+            NavSection(R.id.sectionPacks, "⇄", "Packs", "Packs and backup", "Import packs and themes, export or import settings.")
+        )
+        val density = resources.displayMetrics.density
+        navList.removeAllViews()
+        sectionPanels.clear()
+        navItems.clear()
+        sectionTexts.clear()
+        for (section in sections) {
+            val panel = findViewById<LinearLayout>(section.id)
+            sectionPanels[section.id] = panel
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((10 * density).toInt(), (9 * density).toInt(), (10 * density).toInt(), (9 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (3 * density).toInt() }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { selectSection(section.id) }
+            }
+            val icon = TextView(this).apply {
+                text = section.icon
+                textSize = 14f
+                typeface = Typeface.MONOSPACE
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams((26 * density).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+            val label = TextView(this).apply {
+                text = section.label
+                textSize = 13f
+                typeface = Typeface.MONOSPACE
+                maxLines = 1
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = (8 * density).toInt()
+                }
+            }
+            row.addView(icon)
+            row.addView(label)
+            navList.addView(row)
+            navItems[section.id] = row
+            sectionTexts[section.id] = section.title to section.subtitle
+        }
+        val compact = resources.configuration.screenWidthDp < 600
+        sidebarBar.layoutParams = (sidebarBar.layoutParams as LinearLayout.LayoutParams).apply {
+            width = ((if (compact) 132 else 184) * density).toInt()
+        }
+        if (compact) {
+            val lp = appWindow.layoutParams as FrameLayout.LayoutParams
+            val margin = (8 * density).toInt()
+            lp.setMargins(margin, margin, margin, margin)
+            appWindow.layoutParams = lp
+        }
+        selectSection(R.id.sectionSetup)
+    }
+
+    private data class NavSection(val id: Int, val icon: String, val label: String, val title: String, val subtitle: String)
+
+    /** Switches the content panel and highlights the active navigation row. */
+    private fun selectSection(id: Int) {
+        if (!sectionPanels.containsKey(id)) return
+        currentSection = id
+        for ((sectionId, panel) in sectionPanels) {
+            panel.visibility = if (sectionId == id) View.VISIBLE else View.GONE
+        }
+        val texts = sectionTexts[id]
+        if (texts != null) {
+            sectionTitle.text = texts.first
+            sectionSubtitle.text = texts.second
+        }
+        refreshNavStyles()
+        findViewById<ScrollView>(R.id.setupScroll)?.scrollTo(0, 0)
+    }
+
+    /** Applies the active pill outline and text colors from the app theme. */
+    private fun refreshNavStyles() {
+        if (navItems.isEmpty()) return
+        val density = resources.displayMetrics.density
+        for ((id, row) in navItems) {
+            val active = id == currentSection
+            row.background = if (active) {
+                GradientDrawable().apply {
+                    cornerRadius = 12f * density
+                    setColor(AppGlass.withAlpha(appTheme.accent, 52))
+                    setStroke((1.6f * density).toInt().coerceAtLeast(1), appTheme.accent)
+                }
+            } else {
+                null
+            }
+            val icon = row.getChildAt(0) as? TextView
+            val label = row.getChildAt(1) as? TextView
+            icon?.setTextColor(if (active) appTheme.accent else appTheme.muted)
+            label?.setTextColor(if (active) appTheme.text else appTheme.muted)
+            label?.setTypeface(Typeface.MONOSPACE, if (active) Typeface.BOLD else Typeface.NORMAL)
+        }
     }
 
     /** Keeps the switch in sync when Hide button was pressed on the floating menu. */
@@ -1534,6 +1663,21 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         } else {
             "App background: custom frosted image. It stays on this device."
         }
+        appWindow.background = AppGlass.panel(this, appTheme, 22f)
+        sidebarBar.background = GradientDrawable().apply {
+            orientation = GradientDrawable.Orientation.TOP_BOTTOM
+            colors = intArrayOf(
+                AppGlass.withAlpha(appTheme.bgTop, 170),
+                AppGlass.withAlpha(appTheme.bgBottom, 205)
+            )
+            val r = 22f * resources.displayMetrics.density
+            cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+        }
+        findViewById<TextView>(R.id.versionText).setTextColor(appTheme.muted)
+        sectionTitle.setTextColor(appTheme.text)
+        sectionSubtitle.setTextColor(appTheme.muted)
+        refreshNavStyles()
+        refreshCursorModeButton()
         refreshStatus()
     }
 
@@ -1832,12 +1976,23 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             controllerStatus.text = "Controller bindings reset to defaults."
         }
         refreshControllerButtons()
-        controllerStatus.text = "Tap a row to set one button, set a two-button combo or remove the binding. Unbound actions (number row, copy, paste, undo, assistive touch and more) start as not set. Left stick and D-pad move the key highlight, and also move a highlight in the emoji grid. Right stick seeks in the text. A two-button combo fires only when both buttons go down together and waits for release. The assistive touch and open recent apps bindings work outside the keyboard too. Open the floating button menu and turn Cursor mode on to use the right stick as a mouse. In cursor mode, press the autoscroll button (right stick click by default) to scroll with the right stick, then press A to stop and click. Cursor mode pauses while the keyboard is shown. Touch typing still works when the controller is not connected."
+        controllerStatus.text = "Tap a row to set one button, set a two-button combo or remove the binding. Buttons can be reused: a combo never disables or changes the single-button actions. Unbound actions (number row, copy, paste, undo, assistive touch, toggle cursor mode and more) start as not set. Left stick and D-pad move the key highlight, and also move a highlight in the emoji grid. Right stick seeks in the text. A two-button combo fires when both buttons go down together and both stay held. A single action on a combo button fires when you press it alone; a combo cancels it. The assistive touch, open recent apps and toggle cursor mode bindings work outside the keyboard too, even when the floating button is hidden. Turn on cursor mode with the Cursor section button, the floating button menu or the toggle cursor mode binding. In cursor mode, press the autoscroll button (right stick click by default) to scroll with the right stick, then press A to stop and click. Cursor mode pauses while the keyboard is shown. Touch typing still works when the controller is not connected."
     }
 
     /** Controller mouse cursor: speed, size and custom transparent PNG looks. */
     private fun bindCursorControls() {
         cursorStatus = findViewById(R.id.cursorStatus)
+        btnCursorToggle = findViewById(R.id.btnCursorToggle)
+        btnCursorToggle.setOnClickListener {
+            val service = FloatingButtonService.instance
+            if (service == null) {
+                cursorStatus.text = "Cursor mode needs the MechBoard floating button accessibility service. Turn it on in Assistive touch first."
+            } else {
+                service.toggleCursorModeExternal()
+            }
+            refreshCursorModeButton()
+            refreshCursorLabels()
+        }
         cursorSensitivityLabel = findViewById(R.id.cursorSensitivityLabel)
         cursorSensitivitySeek = findViewById(R.id.cursorSensitivitySeek)
         cursorSizeLabel = findViewById(R.id.cursorSizeLabel)
@@ -1899,6 +2054,18 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             refreshCursorLabels()
         }
         refreshCursorLabels()
+        refreshCursorModeButton()
+    }
+
+    /** Updates the cursor mode button. Cursor mode works with assistive touch hidden. */
+    private fun refreshCursorModeButton() {
+        if (!::btnCursorToggle.isInitialized) return
+        val on = FloatingButtonService.instance?.isCursorModeOn() == true
+        btnCursorToggle.text = if (on) {
+            "CURSOR MODE: ON (TAP TO TURN OFF)"
+        } else {
+            "CURSOR MODE: OFF (TAP TO TURN ON)"
+        }
     }
 
     private fun refreshCursorLabels() {
@@ -1911,7 +2078,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val pointer = if (store.cursorImage(CURSOR_SLOT_POINTER) != null) "custom PNG" else "built-in"
         val loading = if (store.cursorImage(CURSOR_SLOT_LOADING) != null) "custom PNG" else "built-in"
         val scroll = if (store.cursorImage(CURSOR_SLOT_SCROLL) != null) "custom PNG" else "built-in"
-        cursorStatus.text = "Cursor look: main = $main, pointer = $pointer, loading = $loading, autoscroll = $scroll. The built-in cursors are drawn by MechBoard. Custom cursors use transparent PNG files saved on this device."
+        val service = FloatingButtonService.instance
+        val modeText = when {
+            service == null -> "Cursor mode: needs the floating button accessibility service."
+            service.isCursorModeOn() -> "Cursor mode: ON. It works even when the assistive touch button is hidden."
+            else -> "Cursor mode: OFF."
+        }
+        cursorStatus.text = "$modeText Cursor look: main = $main, pointer = $pointer, loading = $loading, autoscroll = $scroll. The built-in cursors are drawn by MechBoard. Custom cursors use transparent PNG files saved on this device."
     }
 
     private fun launchCursorPicker(requestCode: Int) {
@@ -2070,14 +2243,14 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         refreshControllerButtons()
         applySharedToPreview()
         val message = "Bound ${action.label} to ${controllerChordName(updated.chord(action))}."
-        var swapNote = ""
+        var reuseNote = ""
         for (entry in ControllerAction.entries) {
             if (entry == action) continue
             if (before.chord(entry) == updated.chord(entry)) continue
-            swapNote = " ${entry.label} now uses ${controllerChordName(updated.chord(entry))}."
+            reuseNote = " ${entry.label} keeps its button."
             break
         }
-        controllerStatus.text = message + swapNote
+        controllerStatus.text = message + reuseNote
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
