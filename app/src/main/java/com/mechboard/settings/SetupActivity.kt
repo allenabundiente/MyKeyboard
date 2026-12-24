@@ -2285,7 +2285,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             append("Left click on a text field opens the keyboard; the cursor hides while the keyboard is open.\n")
             val stick = if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick"
             append("Cursor stick: ").append(stick).append(".\n")
-            append("Autoscroll button: scroll with the cursor stick.")
+            append("Autoscroll: press the autoscroll button, then push the cursor stick in the scroll direction. A larger tilt scrolls faster; the center stops.\n")
+            append("D-pad up and down scroll the app in cursor mode.")
         }
     }
 

@@ -91,8 +91,17 @@ class FloatingButtonService : AccessibilityService() {
     private var cursorView: CursorOverlayView? = null
     private var lastCursorX = -1f
     private var lastCursorY = -1f
-    private var lastScrollAt = 0L
-    private var scrollGestureBusy = false
+    private var scrollStroke: GestureDescription.StrokeDescription? = null
+    private var scrollStrokeActive = false
+    private var scrollStrokeEnding = false
+    private var scrollRestartAfterEnd = false
+    private var scrollLastX = 0f
+    private var scrollLastY = 0f
+    private var scrollFingerVX = 0f
+    private var scrollFingerVY = 0f
+    private var scrollInputAt = 0L
+    private var scrollCursorX = 0f
+    private var scrollCursorY = 0f
     private var dragStroke: GestureDescription.StrokeDescription? = null
     private var dragLastX = 0f
     private var dragLastY = 0f
@@ -746,6 +755,7 @@ class FloatingButtonService : AccessibilityService() {
     private fun removeCursorOverlay() {
         val view = cursorView ?: return
         cancelCursorDrag()
+        cancelScrollStroke()
         cursorView = null
         val pos = view.position()
         if (pos.first >= 0f && pos.second >= 0f) {
@@ -757,8 +767,6 @@ class FloatingButtonService : AccessibilityService() {
         } catch (_: Exception) {
         }
         controllerKeys.clear()
-        lastScrollAt = 0L
-        scrollGestureBusy = false
     }
 
     private fun loadCursorBitmap(slot: String): Bitmap? {
@@ -1061,139 +1069,217 @@ class FloatingButtonService : AccessibilityService() {
     }
 
     /**
-     * Autoscroll step from the cursor overlay. Tries the scrollable view under
-     * the cursor first, then falls back to a swipe gesture. The rate follows the
-     * autoscroll speed setting.
+     * Scroll input from the cursor overlay, like mouse middle-click autoscroll.
+     * [vertical] is -1 (up) to 1 (down) and [horizontal] is -1 (left) to 1
+     * (right). A bigger value scrolls faster and zero stops. The app scrolls
+     * under the cursor through one continuous touch drag.
      */
     private fun scrollAtCursor(vertical: Float, horizontal: Float, x: Int, y: Int) {
-        val vDir = if (abs(vertical) >= SCROLL_THRESHOLD) (if (vertical > 0f) 1 else -1) else 0
-        val hDir = if (abs(horizontal) >= SCROLL_THRESHOLD) (if (horizontal > 0f) 1 else -1) else 0
-        if (vDir == 0 && hDir == 0) return
-        val now = SystemClock.uptimeMillis()
-        val speed = store.keyboardSettings().cursorScrollSpeed
-        val interval = (SCROLL_INTERVAL_MS / speed).toLong().coerceIn(SCROLL_MIN_INTERVAL_MS, SCROLL_MAX_INTERVAL_MS)
-        if (now - lastScrollAt < interval) return
-        lastScrollAt = now
-        val location = IntArray(2)
-        cursorView?.getLocationOnScreen(location)
-        val sx = location[0] + x
-        val sy = location[1] + y
-        if (scrollByAccessibility(sx, sy, vDir, hDir)) return
-        swipeScroll(sx, sy, vDir, hDir)
-    }
-
-    /** Uses the scroll actions of the scrollable view under the cursor, if one exists. */
-    private fun scrollByAccessibility(x: Int, y: Int, vDir: Int, hDir: Int): Boolean {
-        val node = scrollableNodeAt(x, y) ?: return false
-        var did = false
-        try {
-            if (vDir != 0) {
-                val action = if (vDir > 0) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                if (node.performAction(action)) did = true
-            }
-            if (hDir != 0) {
-                val action = if (hDir > 0) {
-                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
-                } else {
-                    AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
-                }
-                if (node.performAction(action)) did = true
-            }
-        } catch (_: Exception) {
-        }
-        return did
-    }
-
-    private fun scrollableNodeAt(x: Int, y: Int): AccessibilityNodeInfo? {
-        val root = activeAppRoot() ?: return null
-        return findScrollableNode(root, x, y, 0)
-    }
-
-    /** Deepest scrollable view under the point, or null. */
-    private fun findScrollableNode(node: AccessibilityNodeInfo, x: Int, y: Int, depth: Int): AccessibilityNodeInfo? {
-        if (depth > 24) return null
-        val bounds = Rect()
-        try {
-            node.getBoundsInScreen(bounds)
-        } catch (_: Exception) {
-            return null
-        }
-        if (!bounds.contains(x, y)) return null
-        val count = try {
-            node.childCount
-        } catch (_: Exception) {
-            0
-        }
-        for (i in 0 until count) {
-            val child = try {
-                node.getChild(i)
-            } catch (_: Exception) {
-                null
-            } ?: continue
-            val found = findScrollableNode(child, x, y, depth + 1)
-            if (found != null) return found
-        }
-        return try {
-            if (node.isScrollable) node else null
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    /** Fallback autoscroll for apps without scrollable accessibility views: a swipe. */
-    private fun swipeScroll(x: Int, y: Int, vDir: Int, hDir: Int) {
-        if (scrollGestureBusy) return
-        val view = cursorView ?: return
-        val w = view.width
-        val h = view.height
-        if (w <= 0 || h <= 0) return
-        if (vDir != 0) {
-            val travel = h * SCROLL_SWIPE_FRACTION
-            val half = travel / 2f
-            val cx = x.toFloat().coerceIn(w * 0.05f, w * 0.95f)
-            // Scroll down (vDir > 0): swipe the finger up. Scroll up: swipe down.
-            val startY = (if (vDir > 0) y + half else y - half).coerceIn(h * 0.10f, h * 0.90f)
-            val endY = (if (vDir > 0) y - half else y + half).coerceIn(h * 0.10f, h * 0.90f)
-            if (abs(endY - startY) < h * 0.05f) return
-            sendScrollSwipe(cx, startY, cx, endY)
+        if (vertical == 0f && horizontal == 0f) {
+            stopScrollInput()
             return
         }
-        if (hDir != 0) {
-            val travel = w * SCROLL_SWIPE_FRACTION
-            val half = travel / 2f
-            val cy = y.toFloat().coerceIn(h * 0.05f, h * 0.95f)
-            // Scroll right (hDir > 0): swipe the finger left. Scroll left: swipe right.
-            val startX = (if (hDir > 0) x + half else x - half).coerceIn(w * 0.10f, w * 0.90f)
-            val endX = (if (hDir > 0) x - half else x + half).coerceIn(w * 0.10f, w * 0.90f)
-            if (abs(endX - startX) < w * 0.05f) return
-            sendScrollSwipe(startX, cy, endX, cy)
+        val view = cursorView ?: return
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val useVertical = abs(vertical) >= abs(horizontal)
+        val amount = (if (useVertical) abs(vertical) else abs(horizontal)).coerceIn(0f, 1f)
+        if (amount < SCROLL_INPUT_DEADZONE) {
+            stopScrollInput()
+            return
         }
+        val speedSetting = store.keyboardSettings().cursorScrollSpeed
+        val screenSize = if (useVertical) h else w
+        val speed = amount * speedSetting * SCROLL_BASE_FRACTION * screenSize
+        // The finger moves opposite to the scroll direction.
+        scrollFingerVX = if (useVertical) 0f else (if (horizontal > 0f) -speed else speed)
+        scrollFingerVY = if (useVertical) (if (vertical > 0f) -speed else speed) else 0f
+        scrollCursorX = x.toFloat()
+        scrollCursorY = y.toFloat()
+        scrollInputAt = SystemClock.uptimeMillis()
+        if (!scrollStrokeActive) startScrollStroke(restart = false)
     }
 
-    private fun sendScrollSwipe(x1: Float, y1: Float, x2: Float, y2: Float) {
-        val path = Path().apply {
-            moveTo(x1, y1)
-            lineTo(x2, y2)
-        }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, SCROLL_SWIPE_MS))
-            .build()
-        scrollGestureBusy = true
-        val callback = object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) {
-                scrollGestureBusy = false
-            }
+    /** True while the cursor overlay still sends a scroll input. */
+    private fun scrollInputActive(): Boolean =
+        scrollInputAt != 0L && SystemClock.uptimeMillis() - scrollInputAt <= SCROLL_IDLE_MS
 
-            override fun onCancelled(gestureDescription: GestureDescription?) {
-                scrollGestureBusy = false
-            }
+    /** Stops scrolling after the current touch segment. */
+    private fun stopScrollInput() {
+        scrollFingerVX = 0f
+        scrollFingerVY = 0f
+        scrollInputAt = 0L
+    }
+
+    /** Safe screen area for the scroll drag: away from the system bars and screen edges. */
+    private fun scrollSafeBounds(): FloatArray? {
+        val view = cursorView ?: return null
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
+        if (w <= 0f || h <= 0f) return null
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        return floatArrayOf(
+            location[0] + w * SCROLL_SAFE_MIN_FRACTION,
+            location[1] + h * SCROLL_SAFE_MIN_FRACTION,
+            location[0] + w * SCROLL_SAFE_MAX_FRACTION,
+            location[1] + h * SCROLL_SAFE_MAX_FRACTION
+        )
+    }
+
+    /** Starts the continuous drag that scrolls the app. [restart] starts at the far edge. */
+    private fun startScrollStroke(restart: Boolean) {
+        val bounds = scrollSafeBounds() ?: return
+        val cursor = cursorScreenPoint(scrollCursorX, scrollCursorY)
+        val cursorXIn = cursor.first.coerceIn(bounds[0], bounds[2])
+        val cursorYIn = cursor.second.coerceIn(bounds[1], bounds[3])
+        if (restart && abs(scrollFingerVY) >= abs(scrollFingerVX)) {
+            scrollLastX = cursorXIn
+            scrollLastY = if (scrollFingerVY < 0f) bounds[3] else bounds[1]
+        } else if (restart) {
+            scrollLastX = if (scrollFingerVX < 0f) bounds[2] else bounds[0]
+            scrollLastY = cursorYIn
+        } else {
+            scrollLastX = cursorXIn
+            scrollLastY = cursorYIn
         }
+        val path = Path().apply { moveTo(scrollLastX, scrollLastY) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, SCROLL_TOUCH_DOWN_MS, true)
+        scrollStroke = stroke
+        scrollStrokeActive = true
+        scrollStrokeEnding = false
+        scrollRestartAfterEnd = false
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
         val sent = try {
-            dispatchGesture(gesture, callback, mainHandler)
+            dispatchGesture(gesture, scrollCallback, mainHandler)
         } catch (_: Exception) {
             false
         }
-        if (!sent) scrollGestureBusy = false
+        if (!sent) resetScrollStrokeState()
+    }
+
+    private val scrollCallback = object : GestureResultCallback() {
+        override fun onCompleted(gestureDescription: GestureDescription?) {
+            if (!scrollStrokeActive) return
+            if (scrollStrokeEnding) {
+                val restart = scrollRestartAfterEnd
+                val active = scrollInputActive()
+                resetScrollStrokeState()
+                if (active) startScrollStroke(restart = restart)
+                return
+            }
+            if (!scrollInputActive()) {
+                endScrollStroke(restart = false)
+                return
+            }
+            if (scrollRestartAfterEnd) {
+                endScrollStroke(restart = true)
+                return
+            }
+            if (!dispatchScrollSegment()) resetScrollStrokeState()
+        }
+
+        override fun onCancelled(gestureDescription: GestureDescription?) {
+            resetScrollStrokeState()
+        }
+    }
+
+    /** Moves the scroll drag one segment. True when a gesture was sent or ended. */
+    private fun dispatchScrollSegment(): Boolean {
+        val base = scrollStroke ?: return false
+        val bounds = scrollSafeBounds() ?: return false
+        val step = SCROLL_SEGMENT_MS / 1000f
+        val rawX = scrollLastX + scrollFingerVX * step
+        val rawY = scrollLastY + scrollFingerVY * step
+        val nextX = rawX.coerceIn(bounds[0], bounds[2])
+        val nextY = rawY.coerceIn(bounds[1], bounds[3])
+        val hitEdge = nextX != rawX || nextY != rawY
+        if (abs(nextX - scrollLastX) < SCROLL_MIN_STEP_PX && abs(nextY - scrollLastY) < SCROLL_MIN_STEP_PX) {
+            // The finger is at the edge: lift and start again from the other side.
+            endScrollStroke(restart = hitEdge)
+            return true
+        }
+        val path = Path().apply {
+            moveTo(scrollLastX, scrollLastY)
+            lineTo(nextX, nextY)
+        }
+        val next = try {
+            base.continueStroke(path, 0L, SCROLL_SEGMENT_MS, true)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        scrollStroke = next
+        scrollLastX = nextX
+        scrollLastY = nextY
+        if (hitEdge) scrollRestartAfterEnd = true
+        val gesture = GestureDescription.Builder().addStroke(next).build()
+        return try {
+            dispatchGesture(gesture, scrollCallback, mainHandler)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Ends the scroll drag. A tiny last move stops the finger without a fling.
+     * [restart] starts a new drag from the other screen edge for a long scroll.
+     */
+    private fun endScrollStroke(restart: Boolean) {
+        scrollStrokeEnding = true
+        scrollRestartAfterEnd = restart
+        val base = scrollStroke
+        if (base == null) {
+            val active = scrollInputActive()
+            resetScrollStrokeState()
+            if (restart && active) startScrollStroke(restart = true)
+            return
+        }
+        val path = Path().apply {
+            moveTo(scrollLastX, scrollLastY)
+            lineTo(scrollLastX + SCROLL_MIN_STEP_PX, scrollLastY)
+        }
+        val last = try {
+            base.continueStroke(path, 0L, SCROLL_END_MS, false)
+        } catch (_: Exception) {
+            null
+        }
+        if (last == null) {
+            val active = scrollInputActive()
+            resetScrollStrokeState()
+            if (restart && active) startScrollStroke(restart = true)
+            return
+        }
+        scrollStroke = last
+        val gesture = GestureDescription.Builder().addStroke(last).build()
+        val sent = try {
+            dispatchGesture(gesture, scrollCallback, mainHandler)
+        } catch (_: Exception) {
+            false
+        }
+        if (!sent) {
+            val active = scrollInputActive()
+            resetScrollStrokeState()
+            if (restart && active) startScrollStroke(restart = true)
+        }
+    }
+
+    private fun resetScrollStrokeState() {
+        scrollStroke = null
+        scrollStrokeActive = false
+        scrollStrokeEnding = false
+        scrollRestartAfterEnd = false
+    }
+
+    /** Ends a scroll drag now, for example when the cursor overlay is removed. */
+    private fun cancelScrollStroke() {
+        stopScrollInput()
+        scrollRestartAfterEnd = false
+        if (scrollStrokeActive && !scrollStrokeEnding) {
+            endScrollStroke(restart = false)
+        } else if (!scrollStrokeActive) {
+            resetScrollStrokeState()
+        }
     }
 
     private fun isClickableAtScreen(x: Int, y: Int): Boolean {
@@ -1331,7 +1417,7 @@ class FloatingButtonService : AccessibilityService() {
         }
 
         override fun onAutoscrollChanged(active: Boolean) {
-            lastScrollAt = 0L
+            if (!active) stopScrollInput()
             buttonView?.showKey(if (active) "SCROLL ON" else "SCROLL OFF")
         }
     }
@@ -1848,11 +1934,14 @@ class FloatingButtonService : AccessibilityService() {
         private const val LONG_PRESS_MS = 650L
         private const val DRAG_SEGMENT_MS = 140L
         private const val DRAG_END_MS = 50L
-        private const val SCROLL_THRESHOLD = 0.2f
-        private const val SCROLL_INTERVAL_MS = 220f
-        private const val SCROLL_MIN_INTERVAL_MS = 55L
-        private const val SCROLL_MAX_INTERVAL_MS = 900L
-        private const val SCROLL_SWIPE_FRACTION = 0.28f
-        private const val SCROLL_SWIPE_MS = 140L
+        private const val SCROLL_INPUT_DEADZONE = 0.05f
+        private const val SCROLL_BASE_FRACTION = 0.7f
+        private const val SCROLL_SEGMENT_MS = 80L
+        private const val SCROLL_TOUCH_DOWN_MS = 20L
+        private const val SCROLL_END_MS = 20L
+        private const val SCROLL_IDLE_MS = 60L
+        private const val SCROLL_MIN_STEP_PX = 0.05f
+        private const val SCROLL_SAFE_MIN_FRACTION = 0.08f
+        private const val SCROLL_SAFE_MAX_FRACTION = 0.92f
     }
 }

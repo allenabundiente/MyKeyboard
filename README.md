@@ -96,7 +96,7 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   typing and the outside action when the keyboard is closed or in cursor mode. The
   controller use shows the floating button too. Other controller buttons still go to
   the app or game while the keyboard is closed. D-pad, left stick and right stick
-  navigation stay fixed. Controller sense: hints show small button icons on keys and
+  navigation stay fixed. In cursor mode, D-pad up and down scroll the app. Controller sense: hints show small button icons on keys and
   in the toolbar only after you use a controller, and they hide again on touch typing.
   The controller hints switch turns this on or off. RESET CONTROLLER BINDINGS TO
   DEFAULTS clears all custom bindings. Held buttons do not repeat Send, Emoji or Shift.
@@ -180,12 +180,14 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   in the Controller section: tap a shortcut row, then press a key. The Meta + Alt
   modifiers stay the same. Emoji and keyboard mode need the MechBoard keyboard; when
   it is hidden, the shortcut asks the system to show it first.
-  Press the autoscroll button (right stick click by default) to scroll like a mouse:
-  the right stick then scrolls the page under the cursor, the left click stops
-  scrolling and clicks there, and the right click stops without a click. Autoscroll
-  uses the scrollable view under the cursor, or a swipe gesture when the app has
-  none. The Cursor section can swap the cursor control to the left joystick; the
-  same stick scrolls during autoscroll. Right click goes back and never turns
+  Press the autoscroll button (right stick click by default) to scroll like mouse
+  middle-click autoscroll: push the cursor stick in a direction and the app
+  scrolls that way under the cursor. A larger tilt scrolls faster and the center
+  stops. The scroll uses continuous touch drags, so it is smooth in any app. The
+  left click stops scrolling and clicks there, and the right click stops without
+  a click. In cursor mode, D-pad up and down also scroll the app while held. The
+  Cursor section can swap the cursor control to the left joystick; the same stick
+  scrolls during autoscroll. Right click goes back and never turns
   cursor mode off. A left click on a text field (password, search, email and
   more) opens the MechBoard keyboard, even with a hardware keyboard connected.
   Cursor mode pauses

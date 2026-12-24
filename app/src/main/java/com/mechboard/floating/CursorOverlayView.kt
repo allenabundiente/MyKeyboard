@@ -29,10 +29,12 @@ import kotlin.math.max
  * and the assistive touch combo still toggles the floating button. These
  * cursor actions and the outside toggles can be rebound in setup.
  *
- * Autoscroll works like a mouse: press the autoscroll button (right stick click
- * by default) to turn it on. The right stick then scrolls the page under the
- * cursor. Press the left click to stop scrolling and click there. Press the
- * right click or the autoscroll button again to stop without a click. Autoscroll
+ * Autoscroll works like mouse middle-click autoscroll: press the autoscroll
+ * button (right stick click by default) to turn it on. Move the cursor stick in
+ * a direction to scroll the app that way; a larger tilt scrolls faster and the
+ * center stops. Press the left click to stop scrolling and click there. Press
+ * the right click or the autoscroll button again to stop without a click.
+ * D-pad up and down also scroll the app under the cursor while held. Autoscroll
  * speed and button binding can be changed in MechBoard setup.
  *
  * A hardware keyboard typing key pauses cursor mode so typing starts again at
@@ -114,6 +116,8 @@ class CursorOverlayView(
     private var velocityY = 0f
     private var scrollVX = 0f
     private var scrollVY = 0f
+    private var dpadScrollY = 0
+    private var scrollInputSent = false
     private var lastFrameTime = 0L
     private var framePosted = false
     private var leftDown = false
@@ -151,9 +155,13 @@ class CursorOverlayView(
             val now = SystemClock.uptimeMillis()
             val dt = ((now - lastFrameTime) / 1000f).coerceIn(0.001f, 0.05f)
             lastFrameTime = now
-            if (autoscroll) {
-                if (scrollVX != 0f || scrollVY != 0f) {
-                    callbacks.onCursorScroll(scrollVY, scrollVX, cursorX.toInt(), cursorY.toInt())
+            if (autoscroll || dpadScrollY != 0) {
+                targetVX = 0f
+                targetVY = 0f
+                velocityX = 0f
+                velocityY = 0f
+                sendScrollInput()
+                if (dpadScrollY != 0 || (autoscroll && (scrollVX != 0f || scrollVY != 0f))) {
                     scheduleFrame()
                 }
                 return
@@ -182,6 +190,28 @@ class CursorOverlayView(
         if (framePosted) return
         framePosted = true
         postOnAnimation(frameTick)
+    }
+
+    /** Sends the scroll vector to the service. A zero vector stops the scroll. */
+    private fun sendScrollInput() {
+        val vertical: Float
+        val horizontal: Float
+        if (dpadScrollY != 0) {
+            vertical = dpadScrollY * DPAD_SCROLL_STRENGTH
+            horizontal = if (autoscroll) scrollVX else 0f
+        } else {
+            vertical = scrollVY
+            horizontal = scrollVX
+        }
+        if (vertical == 0f && horizontal == 0f) {
+            if (scrollInputSent) {
+                scrollInputSent = false
+                callbacks.onCursorScroll(0f, 0f, cursorX.toInt(), cursorY.toInt())
+            }
+            return
+        }
+        scrollInputSent = true
+        callbacks.onCursorScroll(vertical, horizontal, cursorX.toInt(), cursorY.toInt())
     }
 
     /**
@@ -319,7 +349,10 @@ class CursorOverlayView(
         scrollVY = 0f
         look = if (active) Look.SCROLL else Look.MAIN
         lastHoverCheck = 0L
-        if (!active) updateHover(force = true)
+        if (!active) {
+            updateHover(force = true)
+            sendScrollInput()
+        }
         invalidate()
         callbacks.onAutoscrollChanged(active)
     }
@@ -329,6 +362,9 @@ class CursorOverlayView(
         if (ControllerKeyCapture.active) return true
         if (!isControllerEvent(event)) return handleOtherKey(event)
         val code = event.keyCode
+        if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            return handleDpadScrollKey(event)
+        }
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
                 if (event.repeatCount == 0) pressControllerButton(code)
@@ -339,6 +375,24 @@ class CursorOverlayView(
                 if (released != null) handleSingleAction(code, released, held = false)
                 if (leftDown && (leftCode == code || leftCode == 0)) endLeftPress()
                 return true
+            }
+        }
+        return true
+    }
+
+    /** D-pad up and down scroll the app under the cursor while held. */
+    private fun handleDpadScrollKey(event: KeyEvent): Boolean {
+        val dir = if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.repeatCount == 0) {
+                    dpadScrollY = dir
+                    ensureFrames()
+                }
+            }
+            KeyEvent.ACTION_UP -> {
+                if (dpadScrollY == dir) dpadScrollY = 0
+                sendScrollInput()
             }
         }
         return true
@@ -582,8 +636,12 @@ class CursorOverlayView(
             lastClickAt = 0L
             targetVX = 0f
             targetVY = 0f
+            velocityX = 0f
+            velocityY = 0f
             scrollVX = 0f
             scrollVY = 0f
+            dpadScrollY = 0
+            sendScrollInput()
         }
     }
 
@@ -741,6 +799,8 @@ class CursorOverlayView(
         leftDown = false
         leftCode = 0
         dragging = false
+        dpadScrollY = 0
+        scrollInputSent = false
         keys.clear()
         super.onDetachedFromWindow()
     }
@@ -756,5 +816,6 @@ class CursorOverlayView(
         const val DRAG_HOLD_MS = 350L
         const val DOUBLE_CLICK_MS = 320L
         const val DOUBLE_CLICK_SLOP_DP = 24f
+        const val DPAD_SCROLL_STRENGTH = 0.7f
     }
 }
