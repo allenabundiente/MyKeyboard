@@ -336,7 +336,11 @@ class SettingsModelTest {
 
     @Test
     fun backupRoundTripsControllerBindingsAndRightClickMenu() {
-        val shared = KeyboardSettings(mouseRightMenu = true, mouseDoubleEnabled = false)
+        val shared = KeyboardSettings(
+            mouseRightMenu = true,
+            mouseDoubleEnabled = false,
+            controllerHintsEnabled = false
+        )
         val bindings = ControllerBindings.defaults()
             .withoutBinding(ControllerAction.MOUSE_WHEEL)
             .withChord(
@@ -354,6 +358,7 @@ class SettingsModelTest {
         val decoded = SettingsBackup.decode(text, 400)!!
         org.junit.Assert.assertTrue(decoded.shared.mouseRightMenu)
         org.junit.Assert.assertFalse(decoded.shared.mouseDoubleEnabled)
+        org.junit.Assert.assertFalse(decoded.shared.controllerHintsEnabled)
         assertEquals(bindings, decoded.controllerBindings)
         org.junit.Assert.assertFalse(decoded.controllerBindings!!.chord(ControllerAction.MOUSE_WHEEL).isBound)
         assertEquals(
@@ -364,7 +369,9 @@ class SettingsModelTest {
         val old = SettingsBackup.decode("""{"version":1}""", 400)!!
         org.junit.Assert.assertFalse(old.shared.mouseRightMenu)
         org.junit.Assert.assertTrue(old.shared.mouseDoubleEnabled)
+        org.junit.Assert.assertTrue(old.shared.controllerHintsEnabled)
         org.junit.Assert.assertNull(old.controllerBindings)
+        org.junit.Assert.assertNull(old.cursorImages)
         // Bad codes are ignored; unbound actions stay unbound.
         val bad = SettingsBackup.decode(
             """{"version":1,"controllerBindings":{"ctrl_send":[999,999],"ctrl_mouse_left":[0,0]}}""",
@@ -373,6 +380,45 @@ class SettingsModelTest {
         val recovered = bad.controllerBindings!!
         assertEquals(ControllerAction.KEYCODE_BUTTON_A, recovered.keyCode(ControllerAction.SEND))
         org.junit.Assert.assertFalse(recovered.chord(ControllerAction.MOUSE_LEFT).isBound)
+    }
+
+    @Test
+    fun backupRoundTripsCustomCursorImages() {
+        val png = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4
+        )
+        val scrollPng = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 9, 8, 7
+        )
+        val text = SettingsBackup.encode(
+            KeyboardSettings(),
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null,
+            KeyCustomizations(),
+            ControllerBindings.defaults(),
+            mapOf(
+                "main" to png,
+                "scroll" to scrollPng,
+                "bogus" to png,
+                "pointer" to byteArrayOf(1, 2, 3),
+                "loading" to ByteArray(SettingsBackup.MAX_CURSOR_IMAGE_BYTES + 1) { 0x89.toByte() }
+            )
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        val images = decoded.cursorImages!!
+        assertEquals(setOf("main", "scroll"), images.keys)
+        org.junit.Assert.assertArrayEquals(png, images["main"])
+        org.junit.Assert.assertArrayEquals(scrollPng, images["scroll"])
+        // An empty cursor image map means the backup has no custom cursor PNG files.
+        val empty = SettingsBackup.decode("""{"version":1,"cursorImages":{}}""", 400)!!
+        org.junit.Assert.assertTrue(empty.cursorImages!!.isEmpty())
+        // Bad Base64 and non-PNG data are skipped, never kept.
+        val bad = SettingsBackup.decode(
+            """{"version":1,"cursorImages":{"main":"not base64!!","pointer":12,"loading":"AQID","scroll":""}}""",
+            400
+        )!!
+        org.junit.Assert.assertTrue(bad.cursorImages!!.isEmpty())
     }
 
     @Test

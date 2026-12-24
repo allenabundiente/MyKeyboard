@@ -210,6 +210,24 @@ class FloatingButtonService : AccessibilityService() {
         if (!keyboardConnected) keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
         if (!controllerConnected) controllerConnected = FloatingKeyboardDetector.hasController(this)
         refreshVisibility()
+        reloadCursorLook()
+    }
+
+    /** Applies changed cursor settings and images to the visible cursor overlay. */
+    private fun reloadCursorLook() {
+        val view = cursorView ?: return
+        val shared = store.keyboardSettings()
+        val pos = view.position()
+        view.configure(
+            sensitivity = shared.cursorSensitivity,
+            sizeDp = shared.cursorSizeDp,
+            main = loadCursorBitmap(CURSOR_SLOT_MAIN),
+            pointer = loadCursorBitmap(CURSOR_SLOT_POINTER),
+            loading = loadCursorBitmap(CURSOR_SLOT_LOADING),
+            scroll = loadCursorBitmap(CURSOR_SLOT_SCROLL),
+            startX = pos.first,
+            startY = pos.second
+        )
     }
 
     private fun refreshKeyboardState() {

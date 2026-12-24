@@ -2485,7 +2485,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         const val CURSOR_SCROLL_STEP = 0.1f
         const val CURSOR_SCROLL_STEPS = 28
         const val APP_BACKGROUND_NAME = "app_background.png"
-        const val MAX_SETTINGS_BACKUP_BYTES = 64 * 1024
+        const val MAX_SETTINGS_BACKUP_BYTES = 2 * 1024 * 1024
         const val MAX_THEME_FILE_BYTES = 64 * 1024
         const val MAX_KEY_IMAGE_BYTES = 2 * 1024 * 1024
     }

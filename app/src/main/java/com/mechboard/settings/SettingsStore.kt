@@ -11,6 +11,7 @@ import com.mechboard.pack.Json
 import com.mechboard.pack.PackParser
 import com.mechboard.render.BuiltinThemes
 import com.mechboard.render.ThemePalette
+import java.io.File
 
 /**
  * Saves MechBoard settings in SharedPreferences.
@@ -101,7 +102,8 @@ class SettingsStore(context: Context) {
         orientationSettings(ScreenOrientation.LANDSCAPE),
         activePackId(),
         keyCustomizations(),
-        controllerBindings()
+        controllerBindings(),
+        cursorImagesForBackup()
     )
 
     fun importBackup(text: String): Boolean {
@@ -138,7 +140,51 @@ class SettingsStore(context: Context) {
         saveActivePack(backup.activePackId)
         saveKeyCustomizations(backup.keyCustomizations)
         backup.controllerBindings?.let { saveControllerBindings(it) }
+        backup.cursorImages?.let { saveCursorImages(it) }
         return true
+    }
+
+    /** Custom cursor PNG files for the settings backup, keyed by slot. */
+    private fun cursorImagesForBackup(): Map<String, ByteArray> {
+        val out = LinkedHashMap<String, ByteArray>()
+        val dir = File(appContext.filesDir, CURSOR_DIR)
+        for (slot in CURSOR_SLOTS) {
+            val name = cursorImage(slot) ?: continue
+            try {
+                val file = File(dir, name)
+                if (!file.isFile) continue
+                val length = file.length()
+                if (length <= 0L || length > SettingsBackup.MAX_CURSOR_IMAGE_BYTES) continue
+                out[slot] = file.readBytes()
+            } catch (_: Exception) {
+            }
+        }
+        return out
+    }
+
+    /** Restores custom cursor PNG files. Slots missing from [images] are cleared. */
+    private fun saveCursorImages(images: Map<String, ByteArray>) {
+        val dir = File(appContext.filesDir, CURSOR_DIR)
+        for (slot in CURSOR_SLOTS) {
+            val name = "$slot.png"
+            val file = File(dir, name)
+            val bytes = images[slot]
+            if (bytes == null || bytes.isEmpty() || bytes.size > SettingsBackup.MAX_CURSOR_IMAGE_BYTES) {
+                try {
+                    if (file.exists()) file.delete()
+                } catch (_: Exception) {
+                }
+                prefs.edit().remove("cursor_image_$slot").apply()
+            } else {
+                try {
+                    dir.mkdirs()
+                    file.writeBytes(bytes)
+                    prefs.edit().putString("cursor_image_$slot", name).apply()
+                } catch (_: Exception) {
+                    // Keep the previous image and setting if the file cannot be written.
+                }
+            }
+        }
     }
 
     fun saveTheme(themeId: String) {
@@ -532,7 +578,8 @@ class SettingsStore(context: Context) {
         const val KEY_MOUSE_RIGHT_MENU = "mouse_right_menu"
         const val KEY_MOUSE_DOUBLE = "mouse_double_enabled"
         const val KEY_CURSOR_ON = "cursor_mode_on"
-        val CURSOR_SLOTS = setOf("main", "pointer", "loading", "scroll")
+        const val CURSOR_DIR = "cursor"
+        val CURSOR_SLOTS = listOf("main", "pointer", "loading", "scroll")
         val CURSOR_IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")
         const val KEY_FLOATING_BUTTON_X = "floating_button_x"
         const val KEY_FLOATING_BUTTON_Y = "floating_button_y"

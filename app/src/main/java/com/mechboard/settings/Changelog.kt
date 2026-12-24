@@ -34,7 +34,7 @@ object Changelog {
                 "Outside triggers do not run while typing or during keymap setup.",
                 "Device Back and Home do not close the cursor; it stays like a mouse pointer.",
                 "Cursor mode is remembered after service restarts and reboots.",
-                "Controller bindings are included in the settings backup file.",
+                "Settings backup includes controller bindings, the controller hints switch and custom cursor PNG files.",
                 "Hardware keyboard shortcuts: Meta + Alt + C/A/B/H/R/S.",
                 "New Diagnostics screen with live cursor, controller and keyboard state.",
                 "Open recent apps controller action.",

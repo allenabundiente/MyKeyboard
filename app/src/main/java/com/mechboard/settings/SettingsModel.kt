@@ -14,6 +14,7 @@ import com.mechboard.pack.Json
 import com.mechboard.pack.JsonParseException
 import com.mechboard.pack.PackParser
 import com.mechboard.render.BuiltinThemes
+import java.util.Base64
 
 /** Screen orientation, used as the key for saved keyboard settings. */
 enum class ScreenOrientation { PORTRAIT, LANDSCAPE }
@@ -336,7 +337,12 @@ object KeyCustomizationCodec {
 /** Plain-text settings backup. It holds settings only, never typed text. */
 object SettingsBackup {
     const val VERSION = 1
-    private const val MAX_BYTES = 64 * 1024
+    private const val MAX_BYTES = 2 * 1024 * 1024
+    const val MAX_CURSOR_IMAGE_BYTES = 256 * 1024
+    val CURSOR_SLOTS = listOf("main", "pointer", "loading", "scroll")
+    private val PNG_SIGNATURE = byteArrayOf(
+        0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+    )
     private val CUSTOM_THEME_ID = Regex("^custom_[a-z0-9_]{1,24}$")
 
     data class Backup(
@@ -345,7 +351,9 @@ object SettingsBackup {
         val landscape: OrientationSettings,
         val activePackId: String?,
         val keyCustomizations: KeyCustomizations = KeyCustomizations(),
-        val controllerBindings: ControllerBindings? = null
+        val controllerBindings: ControllerBindings? = null,
+        /** Custom cursor PNG files per slot, or null in old backups that have no such field. */
+        val cursorImages: Map<String, ByteArray>? = null
     )
 
     fun encode(
@@ -354,7 +362,8 @@ object SettingsBackup {
         landscape: OrientationSettings,
         activePackId: String?,
         keyCustomizations: KeyCustomizations = KeyCustomizations(),
-        controllerBindings: ControllerBindings = ControllerBindings.defaults()
+        controllerBindings: ControllerBindings = ControllerBindings.defaults(),
+        cursorImages: Map<String, ByteArray> = emptyMap()
     ): String {
         val root = LinkedHashMap<String, Any?>()
         root["version"] = VERSION
@@ -387,7 +396,44 @@ object SettingsBackup {
         root["landscape"] = orientationMap(landscape)
         root["keyCustomizations"] = KeyCustomizationCodec.encode(keyCustomizations)
         root["controllerBindings"] = bindingsMap(controllerBindings)
+        root["cursorImages"] = cursorImagesMap(cursorImages)
         return Json.write(root)
+    }
+
+    /** Custom cursor PNG files as Base64 text. Bad slots and non-PNG data are skipped. */
+    private fun cursorImagesMap(images: Map<String, ByteArray>): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for (slot in CURSOR_SLOTS) {
+            val bytes = images[slot] ?: continue
+            if (bytes.isEmpty() || bytes.size > MAX_CURSOR_IMAGE_BYTES || !isPng(bytes)) continue
+            out[slot] = Base64.getEncoder().encodeToString(bytes)
+        }
+        return out
+    }
+
+    /** Reads custom cursor PNG files. Null when the backup has no cursorImages field. */
+    private fun decodeCursorImages(value: Any?): Map<String, ByteArray>? {
+        val obj = value as? Map<*, *> ?: return null
+        val out = LinkedHashMap<String, ByteArray>()
+        for (slot in CURSOR_SLOTS) {
+            val raw = obj[slot] as? String ?: continue
+            val bytes = try {
+                Base64.getDecoder().decode(raw)
+            } catch (_: Exception) {
+                continue
+            }
+            if (bytes.isEmpty() || bytes.size > MAX_CURSOR_IMAGE_BYTES || !isPng(bytes)) continue
+            out[slot] = bytes
+        }
+        return out
+    }
+
+    private fun isPng(bytes: ByteArray): Boolean {
+        if (bytes.size < PNG_SIGNATURE.size) return false
+        for (i in PNG_SIGNATURE.indices) {
+            if (bytes[i] != PNG_SIGNATURE[i]) return false
+        }
+        return true
     }
 
     private fun bindingsMap(bindings: ControllerBindings): Map<String, Any?> {
@@ -522,7 +568,8 @@ object SettingsBackup {
             )
         val keyCustomizations = KeyCustomizationCodec.decode(obj["keyCustomizations"])
         val controllerBindings = decodeBindings(obj["controllerBindings"])
-        return Backup(shared, portrait, landscape, activePack, keyCustomizations, controllerBindings)
+        val cursorImages = decodeCursorImages(obj["cursorImages"])
+        return Backup(shared, portrait, landscape, activePack, keyCustomizations, controllerBindings, cursorImages)
     }
 
     private fun decodeOrientation(value: Any?, orientation: ScreenOrientation, smallestWidthDp: Int): OrientationSettings? {

@@ -103,7 +103,7 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   Button up events for handled buttons are consumed too, so the app underneath does not
   get them. Touch typing still works when the controller is off or disconnected.
   Controller bindings and the hint switch are kept in device-protected storage and are
-  included in the settings backup file. Button icons are from the supplied button icon
+  included in the settings backup file, together with custom cursor PNG files. Button icons are from the supplied button icon
   pack in `app/src/main/res/drawable-nodpi/ctrl_*.png`. The left stick click types the
   highlighted key; the first press shows the highlight if none.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
@@ -233,7 +233,11 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   A light tick also plays when the accent popup opens or its selection moves.
 - URL helper: long-press `.` for `.com` (also `!`, `?`, `…`, `¡`).
 - Settings backup: export and import settings as a plain JSON file through the system
-  file picker. The file holds settings only, never typed text.
+  file picker. The file holds settings only, never typed text. It includes the
+  controller bindings, the controller hints switch and custom cursor PNG files (as
+  Base64 text, up to 256 KB each). Restoring a backup puts the same cursor PNG files
+  back and clears cursor files that the backup does not have; old backups without the
+  cursor image field keep the current cursor images.
 - Offline suggestions and autocorrect (optional, off by default): a setting turns on a
   small local suggestion strip above the keys and basic typo fixes on space, punctuation
   and enter. It uses a built-in English word list and never uses the network. The text
