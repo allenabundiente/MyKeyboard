@@ -220,6 +220,9 @@ data class ControllerBindings(
  * combo later because its down time is older than the window.
  */
 class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
+    /** A waiting single action and the button that owns it. */
+    data class PendingSingle(val keyCode: Int, val action: ControllerAction)
+
     private val downAt = HashMap<Int, Long>()
     private val latched = HashSet<ControllerAction>()
     private val pending = HashMap<Int, ControllerAction>()
@@ -257,6 +260,11 @@ class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
             pending.remove(partner)
             return action
         }
+        // A button that waits for a latched combo to unlock does nothing alone.
+        if (isLatchedMember(bindings, keyCode)) {
+            pending.remove(keyCode)
+            return null
+        }
         val single = bindings.actionFor(keyCode) ?: return null
         if (bindings.isComboMember(keyCode)) {
             pending[keyCode] = single
@@ -268,12 +276,14 @@ class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
     /**
      * Records a button release. Returns a waiting single action when the button
      * was released alone before its combo fired, or null. A fired combo unlocks
-     * when both of its buttons are up again.
+     * when both of its buttons are up again. A button of a latched combo never
+     * returns a single action, so a stale press cannot fire on release.
      */
     fun release(bindings: ControllerBindings, keyCode: Int): ControllerAction? {
         downAt.remove(keyCode)
         val single = pending.remove(keyCode)
         if (latched.isEmpty()) return single
+        val wasLatched = isLatchedMember(bindings, keyCode)
         val done = ArrayList<ControllerAction>()
         for (action in latched) {
             val chord = bindings.chord(action)
@@ -284,27 +294,35 @@ class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
             if (!anyDown) done.add(action)
         }
         latched.removeAll(done)
-        return single
+        return if (wasLatched) null else single
     }
 
     /**
      * Returns the single actions of buttons held alone for the full combo
      * window. Call it after [comboWindowMs] from a press that left [hasPending].
      */
-    fun flushPending(nowMs: Long): List<ControllerAction> {
+    fun flushPending(nowMs: Long): List<ControllerAction> =
+        flushPendingSingles(nowMs).map { it.action }
+
+    /** Same as [flushPending], with the button code of each waiting action. */
+    fun flushPendingSingles(nowMs: Long): List<PendingSingle> {
         if (pending.isEmpty()) return emptyList()
-        val due = ArrayList<ControllerAction>()
+        val due = ArrayList<PendingSingle>()
         val keys = ArrayList<Int>()
         for ((code, action) in pending) {
             val at = downAt[code] ?: continue
             if (nowMs - at >= comboWindowMs) {
-                due.add(action)
+                due.add(PendingSingle(code, action))
                 keys.add(code)
             }
         }
         for (key in keys) pending.remove(key)
         return due
     }
+
+    /** True when [keyCode] is one part of a combo that already fired. */
+    private fun isLatchedMember(bindings: ControllerBindings, keyCode: Int): Boolean =
+        latched.any { bindings.chord(it).contains(keyCode) }
 
     companion object {
         const val COMBO_WINDOW_MS = 900L

@@ -99,7 +99,9 @@ class CursorOverlayView(
     private var framePosted = false
     private val keys = ControllerKeyTracker()
     private val keyFlush = Runnable {
-        keys.flushPending(SystemClock.uptimeMillis())
+        for (single in keys.flushPendingSingles(SystemClock.uptimeMillis())) {
+            handleSingleAction(single.keyCode, single.action)
+        }
     }
     private val arrowPath = Path()
     private val scrollPath = Path()
@@ -297,7 +299,7 @@ class CursorOverlayView(
             }
             KeyEvent.ACTION_UP -> {
                 val released = keys.release(callbacks.cursorBindings(), code)
-                if (released != null) runAction(released)
+                if (released != null) handleSingleAction(code, released)
                 return true
             }
         }
@@ -313,10 +315,24 @@ class CursorOverlayView(
             removeCallbacks(keyFlush)
             postDelayed(keyFlush, ControllerKeyTracker.COMBO_WINDOW_MS)
         }
-        // A button that belongs to a combo waits for its partner and does nothing alone.
+        // A combo member waits for its partner. Its single action runs on release or after the window.
         if (bindings.isComboMember(code)) return
+        runRawCursorAction(code)
+    }
+
+    /**
+     * Runs the single action of a button that was pressed alone and did not
+     * start a combo. A and B keep their cursor click and back behavior on
+     * release, the same way they act on press.
+     */
+    private fun handleSingleAction(code: Int, action: ControllerAction) {
+        if (runAction(action)) return
+        runRawCursorAction(code)
+    }
+
+    /** A clicks at the cursor (stopping autoscroll), B goes back or stops autoscroll. */
+    private fun runRawCursorAction(code: Int) {
         if (code == ControllerAction.KEYCODE_BUTTON_A) {
-            // Click stops autoscroll, then clicks at the cursor.
             if (autoscroll) setAutoscroll(false)
             showLoading()
             callbacks.onCursorClick(cursorX, cursorY)
@@ -349,6 +365,7 @@ class CursorOverlayView(
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) {
+            removeCallbacks(keyFlush)
             keys.clear()
             targetVX = 0f
             targetVY = 0f

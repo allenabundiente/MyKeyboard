@@ -446,19 +446,11 @@ class FloatingButtonService : AccessibilityService() {
         val down = event.action == KeyEvent.ACTION_DOWN
         val up = event.action == KeyEvent.ACTION_UP
         if (!down && !up) return false
-        val bindings = store.controllerBindings()
         val freshPress = down && event.repeatCount == 0
-        var action: ControllerAction? = null
-        if (freshPress) {
-            action = controllerKeys.press(bindings, code, SystemClock.uptimeMillis())
-            if (action == null && controllerKeys.hasPending()) scheduleControllerFlush()
-        }
-        if (up) {
-            val released = controllerKeys.release(bindings, code)
-            if (released != null) runOutsideAction(released)
-        }
+        // The IME handles controller bindings while its keyboard is shown.
         if (MechInputMethodService.keyboardShown) return false
         if (cursorMode) {
+            // The cursor overlay handles controller buttons while it is shown.
             // A controller button brings the cursor back after hardware keyboard typing.
             if (typingPaused && freshPress) {
                 typingPaused = false
@@ -467,6 +459,16 @@ class FloatingButtonService : AccessibilityService() {
                 return true
             }
             return false
+        }
+        val bindings = store.controllerBindings()
+        var action: ControllerAction? = null
+        if (freshPress) {
+            action = controllerKeys.press(bindings, code, SystemClock.uptimeMillis())
+            if (action == null && controllerKeys.hasPending()) scheduleControllerFlush()
+        }
+        if (up) {
+            val released = controllerKeys.release(bindings, code)
+            if (released != null) runOutsideAction(released)
         }
         if (!controllerConnected) {
             controllerConnected = true
@@ -508,8 +510,9 @@ class FloatingButtonService : AccessibilityService() {
     }
 
     private fun runControllerFlush() {
+        if (MechInputMethodService.keyboardShown || cursorMode) return
         for (action in controllerKeys.flushPending(SystemClock.uptimeMillis())) {
-            if (!MechInputMethodService.keyboardShown) runOutsideAction(action)
+            runOutsideAction(action)
         }
     }
 

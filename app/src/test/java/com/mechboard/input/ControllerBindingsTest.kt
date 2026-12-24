@@ -183,6 +183,81 @@ class ControllerBindingsTest {
     }
 
     @Test
+    fun comboFiringCancelsBothPendingSinglesAndReleasesAreQuiet() {
+        val b = ControllerBindings.defaults()
+            .withChord(
+                ControllerAction.ASSISTIVE_TOUCH,
+                ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        val t = ControllerKeyTracker()
+        // L1 is pressed alone first and waits for its single action.
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1000L))
+        assertTrue(t.hasPending())
+        // R1 completes the combo. Both waiting singles are cancelled.
+        assertEquals(ControllerAction.ASSISTIVE_TOUCH, t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1200L))
+        assertFalse(t.hasPending())
+        // Neither release fires a stale single action.
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_R1))
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_L1))
+        assertTrue(t.flushPending(10_000L).isEmpty())
+    }
+
+    @Test
+    fun comboCompletedByFirstButtonCancelsBothPendingSingles() {
+        val b = ControllerBindings.defaults()
+            .withChord(
+                ControllerAction.ASSISTIVE_TOUCH,
+                ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        val t = ControllerKeyTracker()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1000L))
+        assertEquals(ControllerAction.ASSISTIVE_TOUCH, t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1200L))
+        assertFalse(t.hasPending())
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_R1))
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_L1))
+        assertTrue(t.flushPending(10_000L).isEmpty())
+    }
+
+    @Test
+    fun repressWhileComboLatchedDoesNotQueueSingleAction() {
+        val b = ControllerBindings.defaults()
+            .withChord(
+                ControllerAction.ASSISTIVE_TOUCH,
+                ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        val t = ControllerKeyTracker()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1000L))
+        assertEquals(ControllerAction.ASSISTIVE_TOUCH, t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1200L))
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_R1))
+        // L1 is still down, so the combo is locked. A new R1 press must not queue its single action.
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1300L))
+        assertFalse(t.hasPending())
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_R1))
+        assertTrue(t.flushPending(10_000L).isEmpty())
+        // After both buttons are up, a single press works again.
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_L1))
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 2000L))
+        assertEquals(ControllerAction.SPACE, t.release(b, ControllerAction.KEYCODE_BUTTON_R1))
+    }
+
+    @Test
+    fun flushPendingSinglesKeepsButtonCodes() {
+        val b = ControllerBindings.defaults()
+            .withChord(
+                ControllerAction.ASSISTIVE_TOUCH,
+                ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        val t = ControllerKeyTracker()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1000L))
+        val due = t.flushPendingSingles(1900L)
+        assertEquals(1, due.size)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_L1, due[0].keyCode)
+        assertEquals(ControllerAction.SHIFT, due[0].action)
+        // The single action fires only once; the later release is quiet.
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_L1))
+    }
+
+    @Test
     fun comboFiresOnlyWhenBothButtonsGoDownTogether() {
         val b = ControllerBindings.defaults()
             .withChord(
