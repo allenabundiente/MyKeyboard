@@ -102,8 +102,9 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   DEFAULTS clears all custom bindings. Held buttons do not repeat Send, Emoji or Shift.
   Button up events for handled buttons are consumed too, so the app underneath does not
   get them. Touch typing still works when the controller is off or disconnected.
-  Controller bindings and the hint switch are kept in device-protected storage and are
-  included in the settings backup file, together with custom cursor PNG files. Button icons are from the supplied button icon
+  Controller bindings, the hardware keyboard shortcut keys and the hint switch are kept
+  in device-protected storage and are included in the settings backup file, together
+  with custom cursor PNG files. Button icons are from the supplied button icon
   pack in `app/src/main/res/drawable-nodpi/ctrl_*.png`. The left stick click types the
   highlighted key; the first press shows the highlight if none.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
@@ -121,7 +122,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   buttons and status, App look has app look and keyboard theme (13 built-in themes plus
   imported themes), key font style, key glass effect, legend color, space bar seek
   switch and optional TAB key, Assistive touch has the floating button, Controller has
-  the keymap in keyboard and outside groups, Cursor has the cursor toggle, mouse
+  the keymap in keyboard and outside groups plus the remappable hardware keyboard
+  shortcuts, Cursor has the cursor toggle, mouse
   button switches, speed, size and cursor looks, Test fields has the test
   fields, Preview has the live preview and key editor, Keyboard has sound volume, haptic
   strength, key height, key mode (normal, split, floating), split gap and one-handed
@@ -171,9 +173,13 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   menu (long press at the cursor) instead of going Back. Cursor mode
   is remembered after the accessibility service restarts or the device reboots, and
   comes back when the keyboard closes. With an external hardware keyboard, Meta + Alt
-  + C toggles cursor mode, A toggles assistive touch, B is Back, H is Home, R opens
-  recent apps and S takes a screenshot. These shortcuts work even when the floating
-  button is hidden.
+  + a key runs global shortcuts even when the floating button is hidden: C toggles
+  cursor mode, A toggles assistive touch, E opens the emoji panel, V starts voice
+  typing, B is Back, H is Home, R opens recent apps, M switches the keyboard mode
+  (normal, split, floating) and S takes a screenshot. Change the key for any shortcut
+  in the Controller section: tap a shortcut row, then press a key. The Meta + Alt
+  modifiers stay the same. Emoji and keyboard mode need the MechBoard keyboard; when
+  it is hidden, the shortcut asks the system to show it first.
   Press the autoscroll button (right stick click by default) to scroll like a mouse:
   the right stick then scrolls the page under the cursor, the left click stops
   scrolling and clicks there, and the right click stops without a click. Autoscroll

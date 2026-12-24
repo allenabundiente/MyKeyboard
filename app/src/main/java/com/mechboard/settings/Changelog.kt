@@ -35,7 +35,7 @@ object Changelog {
                 "Device Back and Home do not close the cursor; it stays like a mouse pointer.",
                 "Cursor mode is remembered after service restarts and reboots.",
                 "Settings backup includes controller bindings, the controller hints switch and custom cursor PNG files.",
-                "Hardware keyboard shortcuts: Meta + Alt + C/A/B/H/R/S.",
+                "Hardware keyboard shortcuts with remappable keys (Meta + Alt + key): cursor mode, emoji, voice typing, Back, Home, recent apps, keyboard mode and screenshot.",
                 "New Diagnostics screen with live cursor, controller and keyboard state.",
                 "Open recent apps controller action.",
                 "Setup screen uses a sidebar and content panel layout.",

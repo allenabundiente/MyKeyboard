@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
 import com.mechboard.input.ControllerChord
+import com.mechboard.input.HardwareShortcut
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.pack.Json
@@ -103,7 +104,8 @@ class SettingsStore(context: Context) {
         activePackId(),
         keyCustomizations(),
         controllerBindings(),
-        cursorImagesForBackup()
+        cursorImagesForBackup(),
+        hardwareShortcutKeys()
     )
 
     fun importBackup(text: String): Boolean {
@@ -141,6 +143,7 @@ class SettingsStore(context: Context) {
         saveKeyCustomizations(backup.keyCustomizations)
         backup.controllerBindings?.let { saveControllerBindings(it) }
         backup.cursorImages?.let { saveCursorImages(it) }
+        backup.hardwareShortcuts?.let { saveHardwareShortcuts(it) }
         return true
     }
 
@@ -342,6 +345,38 @@ class SettingsStore(context: Context) {
     private fun controllerKey(action: ControllerAction): String = "controller_${action.prefKey}"
 
     private fun controllerKeySecond(action: ControllerAction): String = "controller_${action.prefKey}_2"
+
+    /** Keys for the Meta + Alt hardware keyboard shortcuts. Bad values use the defaults. */
+    fun hardwareShortcutKeys(): Map<HardwareShortcut, Int> {
+        val out = LinkedHashMap<HardwareShortcut, Int>()
+        for (action in HardwareShortcut.entries) {
+            val saved = readInt(shortcutKey(action), action.defaultKeyCode)
+            out[action] = if (HardwareShortcut.isBindableKey(saved)) saved else action.defaultKeyCode
+        }
+        return out
+    }
+
+    fun saveHardwareShortcut(action: HardwareShortcut, keyCode: Int) {
+        if (!HardwareShortcut.isBindableKey(keyCode)) return
+        prefs.edit().putInt(shortcutKey(action), keyCode).apply()
+    }
+
+    fun saveHardwareShortcuts(shortcuts: Map<HardwareShortcut, Int>) {
+        val editor = prefs.edit()
+        for (action in HardwareShortcut.entries) {
+            val code = shortcuts[action]?.takeIf { HardwareShortcut.isBindableKey(it) } ?: action.defaultKeyCode
+            editor.putInt(shortcutKey(action), code)
+        }
+        editor.apply()
+    }
+
+    fun resetHardwareShortcuts() {
+        val editor = prefs.edit()
+        for (action in HardwareShortcut.entries) editor.remove(shortcutKey(action))
+        editor.apply()
+    }
+
+    private fun shortcutKey(action: HardwareShortcut): String = "shortcut_${action.prefKey}"
 
     /** Floating button position on screen in pixels, or null for the default spot. */
     fun floatingButtonPosition(): Pair<Int, Int>? {

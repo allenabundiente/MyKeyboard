@@ -48,6 +48,7 @@ import android.widget.Toast
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.ime.MechInputMethodService
 import com.mechboard.input.ControllerAction
+import com.mechboard.input.HardwareShortcut
 import com.mechboard.input.ControllerBindings
 import com.mechboard.input.ControllerKeyCapture
 import com.mechboard.input.ControllerKeyTracker
@@ -476,36 +477,65 @@ class FloatingButtonService : AccessibilityService() {
 
     /**
      * Global shortcuts on an external hardware keyboard. They work even when
-     * the floating button is hidden. Meta + Alt + letter is rarely used as text.
+     * the floating button is hidden. Each shortcut uses Meta + Alt plus one
+     * key, and the key can be changed in MechBoard setup.
      */
     private fun handleKeyboardShortcut(event: KeyEvent): Boolean {
         if (!event.isMetaPressed || !event.isAltPressed) return false
-        val label = when (event.keyCode) {
-            KeyEvent.KEYCODE_A -> "ASSIST"
-            KeyEvent.KEYCODE_C -> "CURSOR"
-            KeyEvent.KEYCODE_B -> "BACK"
-            KeyEvent.KEYCODE_H -> "HOME"
-            KeyEvent.KEYCODE_R -> "RECENTS"
-            KeyEvent.KEYCODE_S -> "SHOT"
-            else -> return false
-        }
+        val keys = store.hardwareShortcutKeys()
+        val shortcut = HardwareShortcut.entries.firstOrNull { keys[it] == event.keyCode } ?: return false
         if (event.repeatCount > 0) return true
         shortcutKeysHeld.add(event.keyCode)
-        when (event.keyCode) {
-            KeyEvent.KEYCODE_A -> toggleAssistiveTouch()
-            KeyEvent.KEYCODE_C -> {
+        runKeyboardShortcut(shortcut)
+        return true
+    }
+
+    private fun runKeyboardShortcut(shortcut: HardwareShortcut) {
+        when (shortcut) {
+            HardwareShortcut.ASSISTIVE_TOUCH -> {
+                toggleAssistiveTouch()
+                recordActivity("Keyboard: assistive touch")
+            }
+            HardwareShortcut.CURSOR_MODE -> {
                 toggleCursorMode()
                 buttonView?.showKey(if (cursorMode) "CURSOR ON" else "CURSOR OFF")
                 recordActivity("Keyboard: cursor mode ${if (cursorMode) "on" else "off"}")
-                return true
             }
-            KeyEvent.KEYCODE_B -> performGlobalAction(GLOBAL_ACTION_BACK)
-            KeyEvent.KEYCODE_H -> performGlobalAction(GLOBAL_ACTION_HOME)
-            KeyEvent.KEYCODE_R -> openRecentApps()
-            KeyEvent.KEYCODE_S -> takeScreenshot()
+            HardwareShortcut.EMOJI -> runImeShortcut("EMOJI", "emoji") { it.openEmojiFromShortcut() }
+            HardwareShortcut.VOICE -> {
+                startVoiceTyping()
+                recordActivity("Keyboard: voice typing")
+            }
+            HardwareShortcut.BACK -> {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                recordActivity("Keyboard: Back")
+            }
+            HardwareShortcut.HOME -> {
+                performGlobalAction(GLOBAL_ACTION_HOME)
+                recordActivity("Keyboard: Home")
+            }
+            HardwareShortcut.RECENTS -> {
+                openRecentApps()
+                recordActivity("Keyboard: recent apps")
+            }
+            HardwareShortcut.KEYBOARD_MODE -> runImeShortcut("MODE", "keyboard mode") { it.switchKeyboardModeFromShortcut() }
+            HardwareShortcut.SCREENSHOT -> {
+                takeScreenshot()
+                recordActivity("Keyboard: screenshot")
+            }
         }
+    }
+
+    /** Runs an action that needs the MechBoard keyboard service. */
+    private fun runImeShortcut(okLabel: String, label: String, action: (MechInputMethodService) -> Boolean) {
+        val ime = MechInputMethodService.instance
+        val ok = ime != null && try {
+            action(ime)
+        } catch (_: Exception) {
+            false
+        }
+        buttonView?.showKey(if (ok) okLabel else "KEYBOARD OFF")
         recordActivity("Keyboard: $label")
-        return true
     }
 
     private fun recordActivity(label: String) {

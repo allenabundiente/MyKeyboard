@@ -74,6 +74,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var dragBar: FloatingDragBar? = null
     private var emojiPanel: EmojiPanel? = null
     private var emojiSearchMode: Boolean = false
+    private var pendingShortcut: PendingShortcut? = null
+
+    private enum class PendingShortcut { EMOJI, KEYBOARD_MODE }
     private var tabKeyEnabled: Boolean = false
     private val barInsets = Rect()
     private var keyboardMode: String = LayoutConfig.MODE_WHOLE
@@ -129,6 +132,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onCreate() {
         super.onCreate()
+        instance = this
         controller = InputController(AndroidEditorBridge())
         settingsStore = SettingsStore(this)
         packRepository = PackRepository(this)
@@ -374,6 +378,67 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             applyViewSettings(view, forceLayer = true)
             view.requestApplyInsets()
             rootView?.requestApplyInsets()
+        }
+        applyPendingShortcut()
+    }
+
+    /**
+     * Opens the emoji panel from a hardware keyboard shortcut. If the keyboard
+     * is hidden, it asks the system to show it and opens the panel after that.
+     * Returns false only when the system refused to show the keyboard.
+     */
+    fun openEmojiFromShortcut(): Boolean = runShortcutAction(PendingShortcut.EMOJI)
+
+    /** Switches keyboard mode (normal, split, floating) from a hardware shortcut. */
+    fun switchKeyboardModeFromShortcut(): Boolean = runShortcutAction(PendingShortcut.KEYBOARD_MODE)
+
+    private fun runShortcutAction(action: PendingShortcut): Boolean {
+        if (!::controller.isInitialized) return false
+        if (isInputViewShown) {
+            applyShortcutAction(action)
+            return true
+        }
+        pendingShortcut = action
+        val requested = try {
+            showWindow(true)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!requested) {
+            pendingShortcut = null
+            return false
+        }
+        repeatHandler.postDelayed({
+            if (pendingShortcut == action) pendingShortcut = null
+        }, SHORTCUT_SHOW_TIMEOUT_MS)
+        return true
+    }
+
+    private fun applyPendingShortcut() {
+        val action = pendingShortcut ?: return
+        pendingShortcut = null
+        applyShortcutAction(action)
+    }
+
+    private fun applyShortcutAction(action: PendingShortcut) {
+        when (action) {
+            PendingShortcut.EMOJI -> {
+                if (controller.layer != Layer.EMOJI) {
+                    controller.handleKey(
+                        KeySpec(id = "ctrl_emoji", label = ": )", action = KeyAction.EMOJI, category = "modifier"),
+                        SystemClock.uptimeMillis()
+                    )
+                } else {
+                    emojiSearchMode = false
+                }
+                feedback?.triggerPress("modifier")
+                syncView(forceLayer = true)
+            }
+            PendingShortcut.KEYBOARD_MODE -> {
+                cycleKeyboardMode()
+                feedback?.triggerPress("modifier")
+            }
         }
     }
 
@@ -1271,6 +1336,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onDestroy() {
         updateKeyboardShown(false)
         stopBackspaceRepeat()
+        pendingShortcut = null
+        if (instance === this) instance = null
         keyboardView = null
         suggestionBar = null
         toolbar = null
@@ -1289,6 +1356,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         @Volatile
         var keyboardShown: Boolean = false
             private set
+
+        /** The running keyboard service, so hardware shortcuts can open panels. */
+        @Volatile
+        var instance: MechInputMethodService? = null
+            private set
+
+        private const val SHORTCUT_SHOW_TIMEOUT_MS = 1500L
 
         private const val STICK_THRESHOLD = 0.6f
         private const val HAT_THRESHOLD = 0.5f

@@ -3,6 +3,7 @@ package com.mechboard.settings
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
 import com.mechboard.input.ControllerChord
+import com.mechboard.input.HardwareShortcut
 import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyStyle
@@ -347,19 +348,23 @@ class SettingsModelTest {
                 ControllerAction.CURSOR_TOGGLE,
                 ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
             )
+        val shortcuts = HardwareShortcut.defaults + (HardwareShortcut.EMOJI to 45)
         val text = SettingsBackup.encode(
             shared,
             OrientationSettings("whole", 52f, 64f),
             OrientationSettings("whole", 48f, 64f),
             null,
             KeyCustomizations(),
-            bindings
+            bindings,
+            emptyMap(),
+            shortcuts
         )
         val decoded = SettingsBackup.decode(text, 400)!!
         org.junit.Assert.assertTrue(decoded.shared.mouseRightMenu)
         org.junit.Assert.assertFalse(decoded.shared.mouseDoubleEnabled)
         org.junit.Assert.assertFalse(decoded.shared.controllerHintsEnabled)
         assertEquals(bindings, decoded.controllerBindings)
+        assertEquals(shortcuts, decoded.hardwareShortcuts)
         org.junit.Assert.assertFalse(decoded.controllerBindings!!.chord(ControllerAction.MOUSE_WHEEL).isBound)
         assertEquals(
             ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1),
@@ -372,6 +377,7 @@ class SettingsModelTest {
         org.junit.Assert.assertTrue(old.shared.controllerHintsEnabled)
         org.junit.Assert.assertNull(old.controllerBindings)
         org.junit.Assert.assertNull(old.cursorImages)
+        org.junit.Assert.assertNull(old.hardwareShortcuts)
         // Bad codes are ignored; unbound actions stay unbound.
         val bad = SettingsBackup.decode(
             """{"version":1,"controllerBindings":{"ctrl_send":[999,999],"ctrl_mouse_left":[0,0]}}""",
@@ -419,6 +425,25 @@ class SettingsModelTest {
             400
         )!!
         org.junit.Assert.assertTrue(bad.cursorImages!!.isEmpty())
+    }
+
+    @Test
+    fun backupReadsHardwareShortcutKeysSafely() {
+        val decoded = SettingsBackup.decode(
+            """{"version":1,"hardwareShortcuts":{"ks_emoji":4,"ks_voice":50,"ks_back":999,"bogus":29}}""",
+            400
+        )!!
+        val keys = decoded.hardwareShortcuts!!
+        // Bindable keys are kept; bad keys and system keys fall back to defaults.
+        assertEquals(50, keys[HardwareShortcut.VOICE])
+        assertEquals(HardwareShortcut.EMOJI.defaultKeyCode, keys[HardwareShortcut.EMOJI])
+        assertEquals(HardwareShortcut.BACK.defaultKeyCode, keys[HardwareShortcut.BACK])
+        assertEquals(HardwareShortcut.entries.size, keys.size)
+        val bad = SettingsBackup.decode(
+            """{"version":1,"hardwareShortcuts":{"ks_emoji":117,"ks_voice":0}}""",
+            400
+        )!!
+        org.junit.Assert.assertNull(bad.hardwareShortcuts)
     }
 
     @Test

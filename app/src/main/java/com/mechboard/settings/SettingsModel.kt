@@ -9,6 +9,7 @@ import com.mechboard.layout.LayerCustomization
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
 import com.mechboard.input.ControllerChord
+import com.mechboard.input.HardwareShortcut
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.Json
 import com.mechboard.pack.JsonParseException
@@ -353,7 +354,9 @@ object SettingsBackup {
         val keyCustomizations: KeyCustomizations = KeyCustomizations(),
         val controllerBindings: ControllerBindings? = null,
         /** Custom cursor PNG files per slot, or null in old backups that have no such field. */
-        val cursorImages: Map<String, ByteArray>? = null
+        val cursorImages: Map<String, ByteArray>? = null,
+        /** Remappable Meta + Alt shortcut keys, or null in old backups. */
+        val hardwareShortcuts: Map<HardwareShortcut, Int>? = null
     )
 
     fun encode(
@@ -363,7 +366,8 @@ object SettingsBackup {
         activePackId: String?,
         keyCustomizations: KeyCustomizations = KeyCustomizations(),
         controllerBindings: ControllerBindings = ControllerBindings.defaults(),
-        cursorImages: Map<String, ByteArray> = emptyMap()
+        cursorImages: Map<String, ByteArray> = emptyMap(),
+        hardwareShortcuts: Map<HardwareShortcut, Int> = HardwareShortcut.defaults
     ): String {
         val root = LinkedHashMap<String, Any?>()
         root["version"] = VERSION
@@ -397,7 +401,38 @@ object SettingsBackup {
         root["keyCustomizations"] = KeyCustomizationCodec.encode(keyCustomizations)
         root["controllerBindings"] = bindingsMap(controllerBindings)
         root["cursorImages"] = cursorImagesMap(cursorImages)
+        root["hardwareShortcuts"] = shortcutsMap(hardwareShortcuts)
         return Json.write(root)
+    }
+
+    /** Hardware shortcut keys per action. Bad keys fall back to the defaults. */
+    private fun shortcutsMap(shortcuts: Map<HardwareShortcut, Int>): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        for (action in HardwareShortcut.entries) {
+            val key = shortcuts[action]?.takeIf { HardwareShortcut.isBindableKey(it) } ?: action.defaultKeyCode
+            out[action.prefKey] = key
+        }
+        return out
+    }
+
+    /** Reads saved hardware shortcut keys. Null when the backup has no such field. */
+    private fun decodeShortcuts(value: Any?): Map<HardwareShortcut, Int>? {
+        val obj = value as? Map<*, *> ?: return null
+        val byPref = HardwareShortcut.entries.associateBy { it.prefKey }
+        val parsed = LinkedHashMap<HardwareShortcut, Int>()
+        for ((rawKey, rawCode) in obj) {
+            val name = rawKey as? String ?: continue
+            val action = byPref[name] ?: continue
+            val code = (rawCode as? Double)?.toInt() ?: continue
+            if (!HardwareShortcut.isBindableKey(code)) continue
+            parsed[action] = code
+        }
+        if (parsed.isEmpty()) return null
+        val out = LinkedHashMap<HardwareShortcut, Int>()
+        for (action in HardwareShortcut.entries) {
+            out[action] = parsed[action] ?: action.defaultKeyCode
+        }
+        return out
     }
 
     /** Custom cursor PNG files as Base64 text. Bad slots and non-PNG data are skipped. */
@@ -569,7 +604,8 @@ object SettingsBackup {
         val keyCustomizations = KeyCustomizationCodec.decode(obj["keyCustomizations"])
         val controllerBindings = decodeBindings(obj["controllerBindings"])
         val cursorImages = decodeCursorImages(obj["cursorImages"])
-        return Backup(shared, portrait, landscape, activePack, keyCustomizations, controllerBindings, cursorImages)
+        val hardwareShortcuts = decodeShortcuts(obj["hardwareShortcuts"])
+        return Backup(shared, portrait, landscape, activePack, keyCustomizations, controllerBindings, cursorImages, hardwareShortcuts)
     }
 
     private fun decodeOrientation(value: Any?, orientation: ScreenOrientation, smallestWidthDp: Int): OrientationSettings? {

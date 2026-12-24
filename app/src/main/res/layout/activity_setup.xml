@@ -387,6 +387,39 @@
                                 android:textColor="@color/ink_dim"
                                 android:textSize="12sp" />
 
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="18dp"
+                                android:fontFamily="monospace"
+                                android:text="KEYBOARD SHORTCUTS"
+                                android:textColor="@color/accent_teal"
+                                android:textSize="12sp" />
+
+                            <LinearLayout
+                                android:id="@+id/shortcutRows"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:orientation="vertical" />
+
+                            <Button
+                                android:id="@+id/btnShortcutReset"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:fontFamily="monospace"
+                                android:text="RESET KEYBOARD SHORTCUTS TO DEFAULTS" />
+
+                            <TextView
+                                android:id="@+id/shortcutStatus"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:fontFamily="monospace"
+                                android:textColor="@color/ink_dim"
+                                android:textSize="12sp" />
+
                         </LinearLayout>
 
                         <!-- SECTION: Cursor mode -->

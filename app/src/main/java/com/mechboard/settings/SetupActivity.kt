@@ -45,6 +45,7 @@ import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
 import com.mechboard.input.ControllerChord
 import com.mechboard.input.ControllerKeyCapture
+import com.mechboard.input.HardwareShortcut
 import com.mechboard.input.ImeActions
 import com.mechboard.input.InputController
 import com.mechboard.input.InputTypes
@@ -215,6 +216,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private var controllerListeningCombo = false
     private var controllerComboFirst = 0
     private var swallowBackUp = false
+    private lateinit var shortcutRows: LinearLayout
+    private lateinit var shortcutStatus: TextView
+    private val shortcutButtons = LinkedHashMap<HardwareShortcut, Button>()
+    private var shortcutListening: HardwareShortcut? = null
+    private var swallowShortcutKeyUp = false
 
     private lateinit var orientationLabel: TextView
     private lateinit var themeSpinner: Spinner
@@ -1103,6 +1109,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         loadPackList()
         applyActivePackToPreview()
         loadSettingsIntoControls()
+        controllerHintsSwitch.isChecked = store.keyboardSettings().controllerHintsEnabled
+        refreshControllerButtons()
+        refreshShortcutButtons()
         refreshEditorControls()
         refreshPackStatus()
         FloatingButtonService.instance?.refreshAll()
@@ -1396,6 +1405,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         refreshFloatingStatus()
         refreshFloatingAppButtons()
         if (controllerListening == null) refreshControllerButtons()
+        if (shortcutListening == null) refreshShortcutButtons()
         refreshCursorModeButton()
         refreshCursorLabels()
         if (currentSection == R.id.sectionDiagnostics) startDiagnosticsUpdates()
@@ -1485,6 +1495,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         currentSection = id
         for ((sectionId, panel) in sectionPanels) {
             panel.visibility = if (sectionId == id) View.VISIBLE else View.GONE
+        }
+        if (shortcutListening != null) {
+            shortcutListening = null
+            refreshShortcutButtons()
         }
         sectionTexts[id]?.let { sectionTitle.text = it }
         refreshNavStyles()
@@ -1603,12 +1617,17 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     override fun onPause() {
         if (controllerListening != null) cancelControllerRebind("")
+        if (shortcutListening != null) {
+            shortcutListening = null
+            refreshShortcutButtons()
+        }
         stopDiagnosticsUpdates()
         super.onPause()
     }
 
     override fun onDestroy() {
         stopDiagnosticsUpdates()
+        shortcutListening = null
         endControllerCapture()
         feedback?.release()
         feedback = null
@@ -2010,6 +2029,70 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         refreshControllerButtons()
         controllerStatus.text = "Tap a row to bind a button or combo."
+        bindShortcutControls()
+    }
+
+    /** Hardware keyboard shortcuts: Meta + Alt plus a remappable key. */
+    private fun bindShortcutControls() {
+        shortcutRows = findViewById(R.id.shortcutRows)
+        shortcutStatus = findViewById(R.id.shortcutStatus)
+        shortcutRows.removeAllViews()
+        shortcutButtons.clear()
+        val density = resources.displayMetrics.density
+        for (action in HardwareShortcut.entries) {
+            val button = Button(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (4 * density).toInt() }
+                typeface = Typeface.MONOSPACE
+                text = action.label
+            }
+            button.setOnClickListener { startShortcutRebind(action) }
+            shortcutRows.addView(button)
+            shortcutButtons[action] = button
+        }
+        findViewById<Button>(R.id.btnShortcutReset).setOnClickListener {
+            store.resetHardwareShortcuts()
+            shortcutListening = null
+            refreshShortcutButtons()
+            shortcutStatus.text = "Keyboard shortcuts reset to defaults."
+        }
+        refreshShortcutButtons()
+        shortcutStatus.text = "Tap a shortcut row, then press a key. Meta + Alt + that key runs it. Shortcuts work when the floating button is hidden."
+    }
+
+    private fun shortcutKeyName(keyCode: Int): String = "META + ALT + ${controllerKeyName(keyCode)}"
+
+    private fun refreshShortcutButtons() {
+        if (!::shortcutStatus.isInitialized) return
+        val keys = store.hardwareShortcutKeys()
+        val listening = shortcutListening
+        for ((action, button) in shortcutButtons) {
+            button.text = when {
+                action == listening -> "${action.label.uppercase()}: press a key... (Back cancels)"
+                else -> "${action.label.uppercase()}: ${shortcutKeyName(keys[action] ?: action.defaultKeyCode)}"
+            }
+        }
+    }
+
+    private fun startShortcutRebind(action: HardwareShortcut) {
+        if (controllerListening != null) {
+            controllerStatus.text = "Finish or cancel the current bind first."
+            return
+        }
+        shortcutListening = action
+        refreshShortcutButtons()
+        shortcutStatus.text = "Press a key for ${action.label}. Meta + Alt + that key runs it. Back cancels."
+    }
+
+    private fun isShortcutModifierKey(keyCode: Int): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT,
+        KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
+        KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT,
+        KeyEvent.KEYCODE_CAPS_LOCK, KeyEvent.KEYCODE_NUM_LOCK, KeyEvent.KEYCODE_SCROLL_LOCK -> true
+        else -> false
     }
 
     /** Controller mouse cursor: speed, size and custom transparent PNG looks. */
@@ -2183,12 +2266,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 append(service.diagnosticsText())
             }
             append("\n\nHardware keyboard shortcuts (Meta + Alt)\n")
-            append("C: toggle cursor mode\n")
-            append("A: toggle assistive touch\n")
-            append("B: Back\n")
-            append("H: Home\n")
-            append("R: recent apps\n")
-            append("S: screenshot\n")
+            val shortcutKeys = store.hardwareShortcutKeys()
+            for (action in HardwareShortcut.entries) {
+                val code = shortcutKeys[action] ?: action.defaultKeyCode
+                append(controllerKeyName(code)).append(": ").append(action.label).append('\n')
+            }
             append("\nController mouse cursor\n")
             append("Hold left click 0.35 s to drag; release to drop.\n")
             append("Two quick left clicks make a double click.\n")
@@ -2366,6 +2448,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     }
 
     private fun startControllerRebind(action: ControllerAction, combo: Boolean = false) {
+        if (shortcutListening != null) {
+            shortcutListening = null
+            refreshShortcutButtons()
+        }
         controllerListening = action
         controllerListeningCombo = combo
         controllerComboFirst = 0
@@ -2398,6 +2484,41 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (swallowShortcutKeyUp) {
+            if (event.action == KeyEvent.ACTION_UP) swallowShortcutKeyUp = false
+            return true
+        }
+        val shortcut = shortcutListening
+        if (shortcut != null) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    swallowShortcutKeyUp = true
+                    shortcutListening = null
+                    refreshShortcutButtons()
+                    shortcutStatus.text = "Shortcut bind canceled."
+                    return true
+                }
+                if (isShortcutModifierKey(event.keyCode)) return true
+                if (!HardwareShortcut.isBindableKey(event.keyCode)) {
+                    shortcutStatus.text = "Use another key."
+                    return true
+                }
+                val usedBy = store.hardwareShortcutKeys().entries.firstOrNull {
+                    it.key != shortcut && it.value == event.keyCode
+                }
+                if (usedBy != null) {
+                    shortcutStatus.text = "${shortcutKeyName(event.keyCode)} is already used for ${usedBy.key.label}."
+                    return true
+                }
+                store.saveHardwareShortcut(shortcut, event.keyCode)
+                swallowShortcutKeyUp = true
+                shortcutListening = null
+                refreshShortcutButtons()
+                shortcutStatus.text = "Bound ${shortcut.label} to ${shortcutKeyName(event.keyCode)}."
+                return true
+            }
+            return true
+        }
         val listening = controllerListening
         if (listening != null) {
             val fromController = controllerEvent(event)
