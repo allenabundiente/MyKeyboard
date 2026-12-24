@@ -1166,6 +1166,8 @@ class FloatingButtonService : AccessibilityService() {
 
         override fun isMouseWheelEnabled(): Boolean = store.keyboardSettings().mouseWheelEnabled
 
+        override fun isMouseDoubleEnabled(): Boolean = store.keyboardSettings().mouseDoubleEnabled
+
         override fun isMouseRightMenu(): Boolean = store.keyboardSettings().mouseRightMenu
 
         override fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int) {

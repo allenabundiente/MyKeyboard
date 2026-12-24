@@ -23,9 +23,10 @@ import kotlin.math.max
  * Full-screen transparent accessibility overlay that draws the controller mouse
  * cursor. It takes key focus (so the right stick reaches it) but lets touches
  * pass through to the app below. Right stick moves the cursor with a smooth
- * speed curve. A is the left click, B is the right click (back), X is the scroll
- * wheel click (home) and the assistive touch combo still toggles the floating
- * button. The mouse buttons and the outside toggles can be rebound in setup.
+ * speed curve. A is the left click (hold to drag), B is the right click (Back
+ * or context menu), X is the scroll wheel click (home), Y is the double click
+ * and the assistive touch combo still toggles the floating button. These
+ * cursor actions and the outside toggles can be rebound in setup.
  *
  * Autoscroll works like a mouse: press the autoscroll button (right stick click
  * by default) to turn it on. The right stick then scrolls the page under the
@@ -62,6 +63,7 @@ class CursorOverlayView(
         fun isMouseLeftEnabled(): Boolean
         fun isMouseRightEnabled(): Boolean
         fun isMouseWheelEnabled(): Boolean
+        fun isMouseDoubleEnabled(): Boolean
         fun isMouseRightMenu(): Boolean
         fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int)
         fun onAutoscrollChanged(active: Boolean)
@@ -450,12 +452,11 @@ class CursorOverlayView(
         val now = SystemClock.uptimeMillis()
         val near = abs(cursorX - lastClickX) <= DOUBLE_CLICK_SLOP_DP * density &&
             abs(cursorY - lastClickY) <= DOUBLE_CLICK_SLOP_DP * density
-        val double = lastClickAt != 0L && now - lastClickAt <= DOUBLE_CLICK_MS && near
+        val double = callbacks.isMouseDoubleEnabled() &&
+            lastClickAt != 0L && now - lastClickAt <= DOUBLE_CLICK_MS && near
         if (double) {
             lastClickAt = 0L
-            showLoading()
-            callbacks.onCursorClick(cursorX, cursorY, 2)
-            callbacks.onCursorActivity("Double click")
+            performDoubleClick()
         } else {
             lastClickAt = now
             lastClickX = cursorX
@@ -466,6 +467,22 @@ class CursorOverlayView(
         }
     }
 
+    /** Double click action: two quick taps at the cursor. */
+    private fun performDoubleClick() {
+        if (!callbacks.isMouseDoubleEnabled()) return
+        lastClickAt = 0L
+        showLoading()
+        callbacks.onCursorClick(cursorX, cursorY, 2)
+        callbacks.onCursorActivity("Double click")
+    }
+
+    /** Opens the context menu (long press) at the cursor. */
+    private fun contextMenu() {
+        showLoading()
+        callbacks.onCursorMenu(cursorX, cursorY)
+        callbacks.onCursorActivity("Context menu")
+    }
+
     /** Right click: stop autoscroll, open a context menu, or go back. */
     private fun rightClick() {
         if (!callbacks.isMouseRightEnabled()) return
@@ -474,9 +491,7 @@ class CursorOverlayView(
             return
         }
         if (callbacks.isMouseRightMenu()) {
-            showLoading()
-            callbacks.onCursorMenu(cursorX, cursorY)
-            callbacks.onCursorActivity("Context menu")
+            contextMenu()
         } else {
             callbacks.onCursorBack()
             callbacks.onCursorActivity("Right click (back)")
@@ -527,6 +542,19 @@ class CursorOverlayView(
         }
         ControllerAction.MOUSE_WHEEL -> {
             wheelClick()
+            true
+        }
+        ControllerAction.MOUSE_DOUBLE -> {
+            if (autoscroll) {
+                setAutoscroll(false)
+            } else {
+                performDoubleClick()
+            }
+            true
+        }
+        ControllerAction.MOUSE_MENU -> {
+            if (autoscroll) setAutoscroll(false)
+            contextMenu()
             true
         }
         else -> false

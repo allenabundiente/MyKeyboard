@@ -411,7 +411,7 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:fontFamily="monospace"
-                                android:text="Left click" />
+                                android:text="Left click (hold to drag)" />
 
                             <CheckBox
                                 android:id="@+id/mouseRightSwitch"
@@ -425,7 +425,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="monospace"
-                                android:text="Right click opens menu (instead of Back)" />
+                                android:text="Right click opens context menu (instead of Back)" />
 
                             <CheckBox
                                 android:id="@+id/mouseWheelSwitch"
@@ -433,6 +433,13 @@
                                 android:layout_height="wrap_content"
                                 android:fontFamily="monospace"
                                 android:text="Scroll wheel click (home)" />
+
+                            <CheckBox
+                                android:id="@+id/mouseDoubleSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Double click" />
 
                             <TextView
                                 android:id="@+id/cursorSensitivityLabel"

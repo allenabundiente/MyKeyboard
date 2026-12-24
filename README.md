@@ -85,10 +85,11 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   hold it). A combo cancels the waiting single actions of its two buttons.   Extra
   actions start as "not set" so you can add them: Number row on/off, Hide keyboard,
   Select all, Copy, Cut, Paste, Undo, Redo, Delete word, Tab, Open recent apps, Toggle
-  assistive touch, Toggle autoscroll, Toggle cursor mode, Mouse left click, Mouse right
-  click and Mouse wheel click. The keymap list groups keyboard actions and outside
+  assistive touch, Toggle autoscroll, Toggle cursor mode, Mouse left click (hold to
+  drag), Mouse right click (Back or menu), Mouse wheel click, Mouse double click and
+  Open context menu at cursor. The keymap list groups keyboard actions and outside
   triggers. Keyboard actions work only while the keyboard is shown. Outside triggers
-  (assistive touch, autoscroll, cursor mode and the three mouse clicks) work only
+  (assistive touch, autoscroll, cursor mode and the mouse actions) work only
   while the keyboard is closed, even when the floating assistive touch button is
   hidden. While keymap setup waits for a new button, all other controller handling
   pauses, so a press only binds a key. Reused buttons pick the keyboard action while
@@ -157,14 +158,17 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   full-screen transparent accessibility overlay draws the cursor and takes key focus
   for the controller's right stick; touches still go to the app behind it. The right
   stick moves the cursor with a smooth speed curve (radial deadzone, slow near the
-  center, frame-smoothed motion). The mouse buttons are A = left click (tap at the
-  cursor), B = right click (back), X = scroll wheel click (home), and the assistive
-  touch combo still toggles the floating button. Rebind them in the Controller list.
-  Each mouse button has its own switch in the Cursor section. Device Back, Home and
-  recent apps never close the cursor: it stays on screen like a mouse pointer.
+  center, frame-smoothed motion). The default mouse actions are A = left click (tap
+  at the cursor), B = right click (Back or context menu), X = scroll wheel click
+  (home), Y = double click, and the assistive touch combo still toggles the floating
+  button. Open context menu at cursor is its own action and starts unbound. Rebind
+  these actions in the Controller list. Left, right, wheel and double click each have
+  a switch in the Cursor section. Device Back, Home and recent apps never close the
+  cursor: it stays on screen like a mouse pointer.
   Hold the left click for 0.35 s and move the cursor to drag; release to drop. Two
-  quick left clicks make a double click. The Cursor section can make the right click
-  open a context menu (long press at the cursor) instead of going Back. Cursor mode
+  quick left clicks make a double click, and the double click action (Y by default)
+  sends it at the cursor. The Cursor section can make the right click open a context
+  menu (long press at the cursor) instead of going Back. Cursor mode
   is remembered after the accessibility service restarts or the device reboots, and
   comes back when the keyboard closes. With an external hardware keyboard, Meta + Alt
   + C toggles cursor mode, A toggles assistive touch, B is Back, H is Home, R opens

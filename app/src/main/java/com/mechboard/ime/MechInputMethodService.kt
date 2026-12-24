@@ -736,7 +736,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             ControllerAction.CURSOR_TOGGLE,
             ControllerAction.MOUSE_LEFT,
             ControllerAction.MOUSE_RIGHT,
-            ControllerAction.MOUSE_WHEEL -> return
+            ControllerAction.MOUSE_WHEEL,
+            ControllerAction.MOUSE_DOUBLE,
+            ControllerAction.MOUSE_MENU -> return
         }
         syncView(forceLayer = action == ControllerAction.EMOJI)
     }

@@ -88,9 +88,11 @@ enum class ControllerAction(
     ASSISTIVE_TOUCH("ctrl_assistive_touch", "Toggle assistive touch", ActionScope.OUTSIDE),
     CURSOR_SCROLL("ctrl_cursor_scroll", "Toggle autoscroll", ActionScope.OUTSIDE),
     CURSOR_TOGGLE("ctrl_cursor_toggle", "Toggle cursor mode", ActionScope.OUTSIDE),
-    MOUSE_LEFT("ctrl_mouse_left", "Mouse left click", ActionScope.OUTSIDE),
-    MOUSE_RIGHT("ctrl_mouse_right", "Mouse right click (back)", ActionScope.OUTSIDE),
-    MOUSE_WHEEL("ctrl_mouse_wheel", "Mouse wheel click (home)", ActionScope.OUTSIDE);
+    MOUSE_LEFT("ctrl_mouse_left", "Mouse left click (hold to drag)", ActionScope.OUTSIDE),
+    MOUSE_RIGHT("ctrl_mouse_right", "Mouse right click (Back or menu)", ActionScope.OUTSIDE),
+    MOUSE_WHEEL("ctrl_mouse_wheel", "Mouse wheel click (home)", ActionScope.OUTSIDE),
+    MOUSE_DOUBLE("ctrl_mouse_double", "Mouse double click", ActionScope.OUTSIDE),
+    MOUSE_MENU("ctrl_mouse_menu", "Open context menu at cursor", ActionScope.OUTSIDE);
 
     /** True when the action can run while the keyboard is shown. */
     val worksInKeyboard: Boolean get() = scope != ActionScope.OUTSIDE
@@ -142,7 +144,9 @@ enum class ControllerAction(
             // so A still sends and X still deletes while the keyboard is shown.
             MOUSE_LEFT to ControllerChord.single(KEYCODE_BUTTON_A),
             MOUSE_RIGHT to ControllerChord.single(KEYCODE_BUTTON_B),
-            MOUSE_WHEEL to ControllerChord.single(KEYCODE_BUTTON_X)
+            MOUSE_WHEEL to ControllerChord.single(KEYCODE_BUTTON_X),
+            MOUSE_DOUBLE to ControllerChord.single(KEYCODE_BUTTON_Y)
+            // MOUSE_MENU starts unbound; bind it or turn on the right-click menu setting.
         )
 
         /** Actions that win when a button is reused in the keyboard. */

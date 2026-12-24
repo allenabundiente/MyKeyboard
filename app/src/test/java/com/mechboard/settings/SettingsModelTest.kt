@@ -336,7 +336,7 @@ class SettingsModelTest {
 
     @Test
     fun backupRoundTripsControllerBindingsAndRightClickMenu() {
-        val shared = KeyboardSettings(mouseRightMenu = true)
+        val shared = KeyboardSettings(mouseRightMenu = true, mouseDoubleEnabled = false)
         val bindings = ControllerBindings.defaults()
             .withoutBinding(ControllerAction.MOUSE_WHEEL)
             .withChord(
@@ -353,6 +353,7 @@ class SettingsModelTest {
         )
         val decoded = SettingsBackup.decode(text, 400)!!
         org.junit.Assert.assertTrue(decoded.shared.mouseRightMenu)
+        org.junit.Assert.assertFalse(decoded.shared.mouseDoubleEnabled)
         assertEquals(bindings, decoded.controllerBindings)
         org.junit.Assert.assertFalse(decoded.controllerBindings!!.chord(ControllerAction.MOUSE_WHEEL).isBound)
         assertEquals(
@@ -362,6 +363,7 @@ class SettingsModelTest {
         // Old backups keep defaults and the old right-click behavior.
         val old = SettingsBackup.decode("""{"version":1}""", 400)!!
         org.junit.Assert.assertFalse(old.shared.mouseRightMenu)
+        org.junit.Assert.assertTrue(old.shared.mouseDoubleEnabled)
         org.junit.Assert.assertNull(old.controllerBindings)
         // Bad codes are ignored; unbound actions stay unbound.
         val bad = SettingsBackup.decode(

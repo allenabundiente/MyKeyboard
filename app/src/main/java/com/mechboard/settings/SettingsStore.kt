@@ -58,7 +58,8 @@ class SettingsStore(context: Context) {
             mouseLeftEnabled = readBool(KEY_MOUSE_LEFT, true),
             mouseRightEnabled = readBool(KEY_MOUSE_RIGHT, true),
             mouseWheelEnabled = readBool(KEY_MOUSE_WHEEL, true),
-            mouseRightMenu = readBool(KEY_MOUSE_RIGHT_MENU, false)
+            mouseRightMenu = readBool(KEY_MOUSE_RIGHT_MENU, false),
+            mouseDoubleEnabled = readBool(KEY_MOUSE_DOUBLE, true)
         )
     }
 
@@ -130,6 +131,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MOUSE_RIGHT, shared.mouseRightEnabled)
             .putBoolean(KEY_MOUSE_WHEEL, shared.mouseWheelEnabled)
             .putBoolean(KEY_MOUSE_RIGHT_MENU, shared.mouseRightMenu)
+            .putBoolean(KEY_MOUSE_DOUBLE, shared.mouseDoubleEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -224,6 +226,11 @@ class SettingsStore(context: Context) {
     /** Right click opens a context menu instead of Back. */
     fun saveMouseRightMenu(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MOUSE_RIGHT_MENU, enabled).apply()
+    }
+
+    /** Double click in cursor mode. */
+    fun saveMouseDoubleEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_DOUBLE, enabled).apply()
     }
 
     /** Cursor mode is remembered across service restarts and reboots. */
@@ -523,6 +530,7 @@ class SettingsStore(context: Context) {
         const val KEY_MOUSE_RIGHT = "mouse_right_enabled"
         const val KEY_MOUSE_WHEEL = "mouse_wheel_enabled"
         const val KEY_MOUSE_RIGHT_MENU = "mouse_right_menu"
+        const val KEY_MOUSE_DOUBLE = "mouse_double_enabled"
         const val KEY_CURSOR_ON = "cursor_mode_on"
         val CURSOR_SLOTS = setOf("main", "pointer", "loading", "scroll")
         val CURSOR_IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")

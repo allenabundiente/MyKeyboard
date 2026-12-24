@@ -2049,6 +2049,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             isChecked = shared.mouseRightMenu
             setOnCheckedChangeListener { _, checked -> store.saveMouseRightMenu(checked) }
         }
+        findViewById<CheckBox>(R.id.mouseDoubleSwitch).apply {
+            isChecked = shared.mouseDoubleEnabled
+            setOnCheckedChangeListener { _, checked -> store.saveMouseDoubleEnabled(checked) }
+        }
         cursorSensitivitySeek.max = CURSOR_SENSITIVITY_STEPS
         cursorSensitivitySeek.progress = ((shared.cursorSensitivity - SettingsLimits.MIN_CURSOR_SENSITIVITY) / CURSOR_SENSITIVITY_STEP).roundToInt()
         cursorSizeSeek.max = (SettingsLimits.MAX_CURSOR_SIZE_DP - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()

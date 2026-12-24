@@ -315,6 +315,8 @@ class ControllerBindingsTest {
         assertEquals(ControllerAction.KEYCODE_BUTTON_A, b.keyCode(ControllerAction.MOUSE_LEFT))
         assertEquals(ControllerAction.KEYCODE_BUTTON_B, b.keyCode(ControllerAction.MOUSE_RIGHT))
         assertEquals(ControllerAction.KEYCODE_BUTTON_X, b.keyCode(ControllerAction.MOUSE_WHEEL))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_Y, b.keyCode(ControllerAction.MOUSE_DOUBLE))
+        assertFalse(b.chord(ControllerAction.MOUSE_MENU).isBound)
         // Keyboard resolves the same buttons to the keyboard actions.
         assertEquals(
             ControllerAction.SEND,
@@ -341,7 +343,14 @@ class ControllerBindingsTest {
             ControllerAction.MOUSE_WHEEL,
             b.actionFor(ControllerAction.KEYCODE_BUTTON_X, ControllerAction.outsidePreference)
         )
+        assertEquals(
+            ControllerAction.MOUSE_DOUBLE,
+            b.actionFor(ControllerAction.KEYCODE_BUTTON_Y, ControllerAction.outsidePreference)
+        )
         // Outside triggers never run while typing; keyboard actions never run outside.
+        assertFalse(ControllerAction.MOUSE_DOUBLE.worksInKeyboard)
+        assertFalse(ControllerAction.MOUSE_MENU.worksInKeyboard)
+        assertTrue(ControllerAction.MOUSE_MENU.worksOutsideKeyboard)
         assertFalse(ControllerAction.MOUSE_LEFT.worksInKeyboard)
         assertFalse(ControllerAction.CURSOR_TOGGLE.worksInKeyboard)
         assertFalse(ControllerAction.ASSISTIVE_TOUCH.worksInKeyboard)

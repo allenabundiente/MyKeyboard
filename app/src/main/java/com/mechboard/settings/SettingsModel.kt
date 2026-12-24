@@ -71,7 +71,9 @@ data class KeyboardSettings(
     /** Controller scroll wheel click (home) in cursor mode. */
     val mouseWheelEnabled: Boolean = true,
     /** Right click opens a context menu instead of going back. */
-    val mouseRightMenu: Boolean = false
+    val mouseRightMenu: Boolean = false,
+    /** Two quick left clicks, or the double click action, send a double click. */
+    val mouseDoubleEnabled: Boolean = true
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -378,6 +380,7 @@ object SettingsBackup {
         root["mouseRightEnabled"] = shared.mouseRightEnabled
         root["mouseWheelEnabled"] = shared.mouseWheelEnabled
         root["mouseRightMenu"] = shared.mouseRightMenu
+        root["mouseDoubleEnabled"] = shared.mouseDoubleEnabled
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -475,6 +478,7 @@ object SettingsBackup {
         val mouseRightEnabled = obj["mouseRightEnabled"] as? Boolean ?: true
         val mouseWheelEnabled = obj["mouseWheelEnabled"] as? Boolean ?: true
         val mouseRightMenu = obj["mouseRightMenu"] as? Boolean ?: false
+        val mouseDoubleEnabled = obj["mouseDoubleEnabled"] as? Boolean ?: true
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -501,7 +505,8 @@ object SettingsBackup {
             mouseLeftEnabled,
             mouseRightEnabled,
             mouseWheelEnabled,
-            mouseRightMenu
+            mouseRightMenu,
+            mouseDoubleEnabled
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(
