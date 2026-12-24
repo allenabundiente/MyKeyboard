@@ -138,7 +138,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
-            android:text="Shows a semi-transparent floating button when an external keyboard is connected. Tap it for Home, Back, voice typing, screenshot, app shortcuts and options. Turn on the MechBoard accessibility service to use it."
+            android:text="Shows a semi-transparent floating button when an external keyboard or a game controller is connected. Using a controller also shows it. Tap it for Home, Back, voice typing, screenshot, app shortcuts and options. Turn on the MechBoard accessibility service to use it."
             android:textColor="@color/ink_dim"
             android:textSize="12sp" />
 
@@ -156,7 +156,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:fontFamily="monospace"
-            android:text="Show floating button when an external keyboard is connected" />
+            android:text="Show floating button when an external keyboard or controller is connected" />
 
         <Button
             android:id="@+id/btnFloatingApp1"
@@ -213,7 +213,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
-            android:text="Use a gamepad or Joy-Con with the keyboard. The left stick and D-pad move the key highlight. Defaults: A = Send, B = Numbers/letters, X = Delete, Y = Emoji, R1 = Space, L1 = Shift, stick click = type highlighted key, Select/View = switch mode (normal, split, floating), L2/R2 = cursor left/right. Tap a row, then press a controller button to rebind it. A button that is already used swaps with the old binding."
+            android:text="Use a gamepad or Joy-Con with the keyboard. The left stick and D-pad move the key highlight. Tilt the right stick left or right to seek in the text. Defaults: A = Send, B = Numbers/letters layer, X = Delete, Y = Emoji, R1 = Space, L1 = Shift, left stick click = type highlighted key, Select/View = switch mode (normal, split, floating), L2/R2 = cursor left/right, Start/Menu = hide keyboard. Tap a row to set one button, set a two-button combo, or remove the binding. A button that is already used moves to another binding. Extra actions such as Number row on/off, Copy, Cut, Paste, Undo, Redo, Delete word and Tab start as not set. Toggle assistive touch also works outside the keyboard: set a two-button combo, then hold both buttons to show or hide the floating button. In cursor mode (toggle in the floating button menu) the right stick moves a mouse cursor, A clicks and B goes back."
             android:textColor="@color/ink_dim"
             android:textSize="12sp" />
 
@@ -223,7 +223,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
-            android:text="Show controller button hints on keys and in the toolbar"
+            android:text="Show controller hints only after I use a controller (controller sense). Touch typing hides them again."
             android:textColor="@color/key_cream"
             android:textSize="12sp" />
 
@@ -244,6 +244,97 @@
 
         <TextView
             android:id="@+id/controllerStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:textColor="@color/ink_dim"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:fontFamily="monospace"
+            android:text="CONTROLLER CURSOR (MOUSE MODE)"
+            android:textColor="@color/accent_teal"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="Turn on Cursor mode from the floating button menu (the assistive touch). The right stick moves a mouse cursor, A clicks and B goes back. A hardware keyboard key turns cursor mode off so typing starts again. Set the cursor speed and size here, and pick transparent PNG files for the main cursor, the pointer cursor (over buttons) and the loading cursor (while a click is sent)."
+            android:textColor="@color/ink_dim"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/cursorSensitivityLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="Cursor speed: 100%"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/cursorSensitivitySeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="28" />
+
+        <TextView
+            android:id="@+id/cursorSizeLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:fontFamily="monospace"
+            android:text="Cursor size: 40 dp"
+            android:textColor="@color/ink_dim"
+            android:textSize="13sp" />
+
+        <SeekBar
+            android:id="@+id/cursorSizeSeek"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="80" />
+
+        <Button
+            android:id="@+id/btnCursorMain"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="SET MAIN CURSOR PNG" />
+
+        <Button
+            android:id="@+id/btnCursorPointer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="SET POINTER CURSOR PNG" />
+
+        <Button
+            android:id="@+id/btnCursorLoading"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="SET LOADING CURSOR PNG" />
+
+        <Button
+            android:id="@+id/btnCursorClear"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:fontFamily="monospace"
+            android:text="CLEAR CUSTOM CURSOR PNGs" />
+
+        <TextView
+            android:id="@+id/cursorStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"

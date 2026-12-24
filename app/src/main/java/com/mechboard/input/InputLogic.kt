@@ -560,6 +560,14 @@ class InputController(
         clearLastCharacter()
     }
 
+    /** Runs a Ctrl command directly, for a controller or custom button binding. */
+    fun performCommand(command: CtrlCommand): Boolean {
+        if (command == CtrlCommand.PASTE && profile == FieldProfile.PASSWORD) return false
+        clearLastCharacter()
+        editor.performCtrlCommand(command)
+        return true
+    }
+
     private fun trackAutoCap(text: String, isSpace: Boolean) {
         val last = text[text.length - 1]
         when (autoCapMode) {

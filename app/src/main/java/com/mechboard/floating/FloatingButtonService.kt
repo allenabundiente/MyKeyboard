@@ -2,6 +2,7 @@ package com.mechboard.floating
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,6 +10,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
@@ -26,6 +30,7 @@ import android.speech.SpeechRecognizer
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -35,14 +40,19 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.mechboard.feedback.FeedbackEngine
+import com.mechboard.ime.MechInputMethodService
+import com.mechboard.input.ControllerAction
+import com.mechboard.input.ControllerBindings
 import com.mechboard.pack.PackRepository
 import com.mechboard.settings.KeyboardSettings
 import com.mechboard.settings.SettingsStore
 import com.mechboard.settings.SetupActivity
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -70,7 +80,15 @@ class FloatingButtonService : AccessibilityService() {
     private var menuParams: WindowManager.LayoutParams? = null
     private var soundToggle: TextView? = null
     private var keysToggle: TextView? = null
+    private var cursorToggle: TextView? = null
     private var keyboardConnected = false
+    private var controllerConnected = false
+    private var cursorMode = false
+    private var cursorView: CursorOverlayView? = null
+    private var lastCursorX = -1f
+    private var lastCursorY = -1f
+    private val heldControllerKeys = HashSet<Int>()
+    private val suppressedControllerKeys = HashSet<Int>()
     private var loadedPackId: String? = null
     private var hasLoadedPack = false
     private var listening = false
@@ -145,29 +163,53 @@ class FloatingButtonService : AccessibilityService() {
         refreshFeedback(store.keyboardSettings())
         inputManager.registerInputDeviceListener(inputDeviceListener, mainHandler)
         keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
+        controllerConnected = FloatingKeyboardDetector.hasController(this)
     }
 
     /** Called by the setup screen after a floating button setting changes. */
     fun refreshAll() {
         if (!initialized) return
-        // Keep a keyboard that we already saw from a key event, even if the input
-        // device list does not name it (some NearLink keyboards).
+        // Keep a keyboard or controller that we already saw from an event, even if
+        // the input device list does not name it (some NearLink keyboards).
         if (!keyboardConnected) keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
+        if (!controllerConnected) controllerConnected = FloatingKeyboardDetector.hasController(this)
         refreshVisibility()
     }
 
     private fun refreshKeyboardState() {
         if (!initialized) return
         keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this)
+        controllerConnected = controllerConnected || FloatingKeyboardDetector.hasController(this)
         refreshVisibility()
     }
 
     private fun refreshVisibility() {
         val shared = store.keyboardSettings()
-        if (shared.floatingButtonEnabled && keyboardConnected) {
+        if (shared.floatingButtonEnabled && (keyboardConnected || controllerConnected)) {
             showButton()
         } else {
             removeButton()
+        }
+    }
+
+    /** Shows or hides the floating assistive touch button. Works outside the keyboard. */
+    fun toggleAssistiveTouch() {
+        if (!initialized) return
+        val next = !store.keyboardSettings().floatingButtonEnabled
+        store.saveFloatingButtonEnabled(next)
+        if (next) {
+            if (!controllerConnected) controllerConnected = FloatingKeyboardDetector.hasController(this)
+            if (!keyboardConnected) {
+                keyboardConnected = FloatingKeyboardDetector.hasExternalKeyboard(this) || MechInputMethodService.keyboardShown
+            }
+            refreshVisibility()
+            buttonView?.showKey("SHOWN")
+        } else {
+            removeButton()
+            try {
+                Toast.makeText(this, "Assistive touch hidden. Use the combo again or open MechBoard to show it.", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -220,6 +262,10 @@ class FloatingButtonService : AccessibilityService() {
 
     private fun removeButton() {
         hideMenu()
+        if (cursorMode) {
+            cursorMode = false
+            removeCursorOverlay()
+        }
         val view = buttonView ?: return
         buttonView = null
         buttonParams = null
@@ -299,6 +345,7 @@ class FloatingButtonService : AccessibilityService() {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         if (!initialized) return false
+        if (isControllerEvent(event)) return handleControllerKey(event)
         if (event.action != KeyEvent.ACTION_DOWN) return false
         if (event.deviceId == KeyCharacterMap.VIRTUAL_KEYBOARD) return false
         val shared = store.keyboardSettings()
@@ -341,6 +388,225 @@ class FloatingButtonService : AccessibilityService() {
         if (!initialized) return
         hideMenu()
         mainHandler.post { clampButtonPosition() }
+    }
+
+    private fun isControllerEvent(event: KeyEvent): Boolean {
+        val source = event.source
+        return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+    }
+
+    /**
+     * Controller keys outside the keyboard: controller use shows the assistive
+     * touch, and the assistive touch combo toggles it. Other controller input
+     * still goes to the app or game. While the keyboard is shown the IME handles
+     * controller bindings; while cursor mode is on the cursor overlay does.
+     */
+    private fun handleControllerKey(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        val down = event.action == KeyEvent.ACTION_DOWN
+        val up = event.action == KeyEvent.ACTION_UP
+        if (!down && !up) return false
+        if (down) {
+            if (event.repeatCount == 0) heldControllerKeys.add(code)
+        } else {
+            heldControllerKeys.remove(code)
+        }
+        if (MechInputMethodService.keyboardShown) return false
+        if (cursorMode) return false
+        if (!controllerConnected) {
+            controllerConnected = true
+            refreshVisibility()
+        }
+        if (code in suppressedControllerKeys) {
+            if (up) suppressedControllerKeys.remove(code)
+            return true
+        }
+        if (down) {
+            val bindings = store.controllerBindings()
+            val action = bindings.actionForPress(code, heldControllerKeys)
+            if (action == ControllerAction.ASSISTIVE_TOUCH) {
+                if (event.repeatCount == 0) {
+                    val chord = bindings.chord(action)
+                    if (chord.isCombo) suppressedControllerKeys.addAll(chord.codes)
+                    toggleAssistiveTouch()
+                }
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun setCursorMode(enabled: Boolean) {
+        if (enabled == cursorMode) {
+            cursorToggle?.text = cursorModeLabel(enabled)
+            return
+        }
+        cursorMode = enabled
+        if (enabled) showCursorOverlay() else removeCursorOverlay()
+        cursorToggle?.text = cursorModeLabel(enabled)
+        buttonView?.showKey(if (enabled) "CURSOR ON" else "CURSOR OFF")
+    }
+
+    private fun toggleCursorMode() {
+        setCursorMode(!cursorMode)
+    }
+
+    private fun cursorModeLabel(on: Boolean): String = "Cursor mode: ${if (on) "ON" else "OFF"}"
+
+    private fun showCursorOverlay() {
+        if (cursorView != null) return
+        val shared = store.keyboardSettings()
+        val view = CursorOverlayView(this, cursorCallbacks)
+        view.configure(
+            sensitivity = shared.cursorSensitivity,
+            sizeDp = shared.cursorSizeDp,
+            main = loadCursorBitmap(CURSOR_SLOT_MAIN),
+            pointer = loadCursorBitmap(CURSOR_SLOT_POINTER),
+            loading = loadCursorBitmap(CURSOR_SLOT_LOADING),
+            startX = lastCursorX,
+            startY = lastCursorY
+        )
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            title = "MechBoard cursor"
+        }
+        try {
+            windowManager.addView(view, lp)
+        } catch (_: Exception) {
+            cursorMode = false
+            return
+        }
+        cursorView = view
+        heldControllerKeys.clear()
+        suppressedControllerKeys.clear()
+    }
+
+    private fun removeCursorOverlay() {
+        val view = cursorView ?: return
+        cursorView = null
+        val pos = view.position()
+        if (pos.first >= 0f && pos.second >= 0f) {
+            lastCursorX = pos.first
+            lastCursorY = pos.second
+        }
+        try {
+            windowManager.removeView(view)
+        } catch (_: Exception) {
+        }
+        heldControllerKeys.clear()
+        suppressedControllerKeys.clear()
+    }
+
+    private fun loadCursorBitmap(slot: String): Bitmap? {
+        val name = store.cursorImage(slot) ?: return null
+        return try {
+            val file = File(File(filesDir, CURSOR_DIR), name)
+            if (!file.isFile) null else BitmapFactory.decodeFile(file.absolutePath)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun dispatchCursorClick(x: Float, y: Float) {
+        val path = Path().apply { moveTo(x.coerceAtLeast(0f), y.coerceAtLeast(0f)) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, CURSOR_CLICK_MS))
+            .build()
+        val callback = object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                cursorView?.finishLoading()
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                cursorView?.finishLoading()
+            }
+        }
+        val sent = try {
+            dispatchGesture(gesture, callback, mainHandler)
+        } catch (_: Exception) {
+            false
+        }
+        if (!sent) cursorView?.finishLoading()
+    }
+
+    private fun isClickableAtScreen(x: Int, y: Int): Boolean {
+        val root = activeAppRoot() ?: return false
+        return hasClickableNode(root, x, y, 0)
+    }
+
+    /** The app window under the cursor overlay, for pointer cursor detection. */
+    private fun activeAppRoot(): AccessibilityNodeInfo? {
+        return try {
+            val appWindow = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            appWindow?.root ?: rootInActiveWindow
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun hasClickableNode(node: AccessibilityNodeInfo, x: Int, y: Int, depth: Int): Boolean {
+        if (depth > 24) return false
+        val bounds = Rect()
+        try {
+            node.getBoundsInScreen(bounds)
+        } catch (_: Exception) {
+            return false
+        }
+        if (!bounds.contains(x, y)) return false
+        if (node.isClickable) return true
+        val count = try {
+            node.childCount
+        } catch (_: Exception) {
+            0
+        }
+        for (i in 0 until count) {
+            val child = try {
+                node.getChild(i)
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            if (hasClickableNode(child, x, y, depth + 1)) return true
+        }
+        return false
+    }
+
+    private val cursorCallbacks = object : CursorOverlayView.Callbacks {
+        override fun onCursorClick(x: Float, y: Float) {
+            val location = IntArray(2)
+            cursorView?.getLocationOnScreen(location)
+            dispatchCursorClick(location[0] + x, location[1] + y)
+        }
+
+        override fun onCursorBack() {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+
+        override fun onExitCursorMode() {
+            if (!cursorMode) return
+            mainHandler.post { if (cursorMode) setCursorMode(false) }
+        }
+
+        override fun onAssistiveTouchToggle() {
+            toggleAssistiveTouch()
+        }
+
+        override fun isClickableAt(x: Int, y: Int): Boolean {
+            val location = IntArray(2)
+            cursorView?.getLocationOnScreen(location)
+            return isClickableAtScreen(location[0] + x, location[1] + y)
+        }
+
+        override fun cursorBindings(): ControllerBindings = store.controllerBindings()
     }
 
     private fun keyLabel(event: KeyEvent): String? {
@@ -470,6 +736,7 @@ class FloatingButtonService : AccessibilityService() {
         menuParams = null
         soundToggle = null
         keysToggle = null
+        cursorToggle = null
         try {
             windowManager.removeView(view)
         } catch (_: Exception) {
@@ -514,6 +781,9 @@ class FloatingButtonService : AccessibilityService() {
         val keys = optionButton(keysToggleLabel(shared.showHardwareKeys)) { toggleShowKeys() }
         keysToggle = keys
         root.addView(keys, optionParams())
+        val cursor = optionButton(cursorModeLabel(cursorMode)) { toggleCursorMode() }
+        cursorToggle = cursor
+        root.addView(cursor, optionParams())
         root.addView(optionButton("Hide button") { hideButton() }, optionParams())
         return root
     }
@@ -772,7 +1042,10 @@ class FloatingButtonService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onUnbind(intent: Intent?): Boolean {
-        if (initialized) removeButton()
+        if (initialized) {
+            cursorMode = false
+            removeButton()
+        }
         return super.onUnbind(intent)
     }
 
@@ -788,6 +1061,8 @@ class FloatingButtonService : AccessibilityService() {
             }
             speechRecognizer = null
             listening = false
+            cursorMode = false
+            removeCursorOverlay()
             removeButton()
             feedback.release()
             initialized = false
@@ -815,5 +1090,10 @@ class FloatingButtonService : AccessibilityService() {
         private const val BUTTON_DP = 58f
         private const val MENU_WIDTH_DP = 252f
         private const val DOUBLE_META_MS = 700L
+        private const val CURSOR_DIR = "cursor"
+        private const val CURSOR_SLOT_MAIN = "main"
+        private const val CURSOR_SLOT_POINTER = "pointer"
+        private const val CURSOR_SLOT_LOADING = "loading"
+        private const val CURSOR_CLICK_MS = 60L
     }
 }

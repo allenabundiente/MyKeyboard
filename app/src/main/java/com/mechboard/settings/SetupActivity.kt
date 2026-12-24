@@ -38,6 +38,8 @@ import com.mechboard.floating.FloatingButtonService
 import com.mechboard.floating.FloatingKeyboardDetector
 import com.mechboard.ime.MechInputMethodService
 import com.mechboard.input.ControllerAction
+import com.mechboard.input.ControllerBindings
+import com.mechboard.input.ControllerChord
 import com.mechboard.input.ImeActions
 import com.mechboard.input.InputController
 import com.mechboard.input.InputTypes
@@ -177,8 +179,15 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var controllerStatus: TextView
     private lateinit var controllerRows: LinearLayout
     private lateinit var controllerHintsSwitch: CheckBox
+    private lateinit var cursorStatus: TextView
+    private lateinit var cursorSensitivityLabel: TextView
+    private lateinit var cursorSensitivitySeek: SeekBar
+    private lateinit var cursorSizeLabel: TextView
+    private lateinit var cursorSizeSeek: SeekBar
     private val controllerButtons = LinkedHashMap<ControllerAction, Button>()
     private var controllerListening: ControllerAction? = null
+    private var controllerListeningCombo = false
+    private var controllerComboFirst = 0
     private var swallowBackUp = false
 
     private lateinit var orientationLabel: TextView
@@ -333,6 +342,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         bindKeyEditorControls()
         bindFloatingControls()
         bindControllerControls()
+        bindCursorControls()
         keyCustomizations = store.keyCustomizations()
         loadActivePack()
         loadPackList()
@@ -954,6 +964,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             REQUEST_IMPORT_THEME -> importThemeFromUri(uri)
             REQUEST_KEY_IMAGE -> importKeyImage(uri)
             REQUEST_APP_BACKGROUND -> importAppBackground(uri)
+            REQUEST_CURSOR_MAIN -> importCursorImage(CURSOR_SLOT_MAIN, uri)
+            REQUEST_CURSOR_POINTER -> importCursorImage(CURSOR_SLOT_POINTER, uri)
+            REQUEST_CURSOR_LOADING -> importCursorImage(CURSOR_SLOT_LOADING, uri)
         }
     }
 
@@ -1228,13 +1241,15 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         previewToolbar.setNumberRow(shared.numberRowEnabled)
         val bindings = store.controllerBindings()
         val hintsOn = shared.controllerHintsEnabled
+        // The preview shows hints at once so changes are easy to see. The real
+        // keyboard shows them only after controller use (controller sense).
         previewView.setControllerHints(
-            ControllerIcons.keyHints(bindings),
-            ControllerIcons.forKeyCode(bindings.keyCode(ControllerAction.NAV_PRESS)),
+            if (hintsOn) ControllerIcons.keyHints(bindings) else emptyMap(),
+            if (hintsOn) ControllerIcons.iconFor(bindings, ControllerAction.NAV_PRESS) else null,
             hintsOn
         )
         previewToolbar.setControllerModeHint(
-            if (hintsOn) ControllerIcons.forKeyCode(bindings.keyCode(ControllerAction.MODE_SELECT)) else null
+            if (hintsOn) ControllerIcons.iconFor(bindings, ControllerAction.MODE_SELECT) else null
         )
         refreshKeyColorChoices(palette)
     }
@@ -1699,11 +1714,14 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val serviceOn = isFloatingServiceEnabled()
         val micOn = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val keyboardOn = FloatingKeyboardDetector.hasExternalKeyboard(this)
+        val controllerOn = FloatingKeyboardDetector.hasController(this)
         val enabled = store.keyboardSettings().floatingButtonEnabled
         floatingStatus.text = buildString {
             append(if (serviceOn) "Floating button service: ON" else "Floating button service: OFF. Press the button above and turn on MechBoard floating button.")
             append('\n')
             append(if (keyboardOn) "External keyboard: connected" else "External keyboard: not connected")
+            append('\n')
+            append(if (controllerOn) "Game controller: connected (assistive touch and cursor mode ready)" else "Game controller: not connected")
             append('\n')
             append(
                 if (enabled) "Button setting: ON"
@@ -1795,7 +1813,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 typeface = Typeface.MONOSPACE
                 text = action.label
             }
-            button.setOnClickListener { startControllerRebind(action) }
+            button.setOnClickListener { showControllerActionDialog(action) }
             controllerRows.addView(button)
             controllerButtons[action] = button
         }
@@ -1806,13 +1824,153 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         findViewById<Button>(R.id.btnCtrlReset).setOnClickListener {
             store.resetControllerBindings()
-            controllerListening = null
-            refreshControllerButtons()
+            cancelControllerRebind("")
             applySharedToPreview()
             controllerStatus.text = "Controller bindings reset to defaults."
         }
         refreshControllerButtons()
-        controllerStatus.text = "Tap a row, then press a controller button. Left stick or D-pad moves the key highlight. The Type selected key button types the highlighted key. Touch typing still works when the controller is not connected."
+        controllerStatus.text = "Tap a row to set one button, set a two-button combo or remove the binding. Unbound actions (number row, copy, paste, undo, assistive touch and more) start as not set. Left stick and D-pad move the key highlight. Right stick seeks in the text. The assistive touch combo works outside the keyboard too: hold it to show or hide the floating button. Open the floating button menu and turn Cursor mode on to use the right stick as a mouse. Touch typing still works when the controller is not connected."
+    }
+
+    /** Controller mouse cursor: speed, size and custom transparent PNG looks. */
+    private fun bindCursorControls() {
+        cursorStatus = findViewById(R.id.cursorStatus)
+        cursorSensitivityLabel = findViewById(R.id.cursorSensitivityLabel)
+        cursorSensitivitySeek = findViewById(R.id.cursorSensitivitySeek)
+        cursorSizeLabel = findViewById(R.id.cursorSizeLabel)
+        cursorSizeSeek = findViewById(R.id.cursorSizeSeek)
+        val shared = store.keyboardSettings()
+        cursorSensitivitySeek.max = CURSOR_SENSITIVITY_STEPS
+        cursorSensitivitySeek.progress = ((shared.cursorSensitivity - SettingsLimits.MIN_CURSOR_SENSITIVITY) / CURSOR_SENSITIVITY_STEP).roundToInt()
+        cursorSizeSeek.max = (SettingsLimits.MAX_CURSOR_SIZE_DP - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
+        cursorSizeSeek.progress = (shared.cursorSizeDp - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
+        cursorSensitivitySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                store.saveCursorSensitivity(SettingsLimits.MIN_CURSOR_SENSITIVITY + progress * CURSOR_SENSITIVITY_STEP)
+                refreshCursorLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        cursorSizeSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                store.saveCursorSizeDp(SettingsLimits.MIN_CURSOR_SIZE_DP + progress)
+                refreshCursorLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        findViewById<Button>(R.id.btnCursorMain).setOnClickListener { launchCursorPicker(REQUEST_CURSOR_MAIN) }
+        findViewById<Button>(R.id.btnCursorPointer).setOnClickListener { launchCursorPicker(REQUEST_CURSOR_POINTER) }
+        findViewById<Button>(R.id.btnCursorLoading).setOnClickListener { launchCursorPicker(REQUEST_CURSOR_LOADING) }
+        findViewById<Button>(R.id.btnCursorClear).setOnClickListener {
+            for (slot in CURSOR_SLOTS) {
+                store.saveCursorImage(slot, null)
+                try {
+                    File(File(filesDir, CURSOR_DIR), "$slot.png").delete()
+                } catch (_: Exception) {
+                }
+            }
+            refreshCursorLabels()
+        }
+        refreshCursorLabels()
+    }
+
+    private fun refreshCursorLabels() {
+        if (!::cursorStatus.isInitialized) return
+        val shared = store.keyboardSettings()
+        cursorSensitivityLabel.text = "Cursor speed: ${(shared.cursorSensitivity * 100f).roundToInt()}%"
+        cursorSizeLabel.text = "Cursor size: ${shared.cursorSizeDp.roundToInt()} dp"
+        val main = if (store.cursorImage(CURSOR_SLOT_MAIN) != null) "custom PNG" else "built-in"
+        val pointer = if (store.cursorImage(CURSOR_SLOT_POINTER) != null) "custom PNG" else "built-in"
+        val loading = if (store.cursorImage(CURSOR_SLOT_LOADING) != null) "custom PNG" else "built-in"
+        cursorStatus.text = "Cursor look: main = $main, pointer = $pointer, loading = $loading. The built-in cursors are drawn by MechBoard. Custom cursors use transparent PNG files saved on this device."
+    }
+
+    private fun launchCursorPicker(requestCode: Int) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            startActivityForResult(intent, requestCode)
+        } catch (_: Exception) {
+            cursorStatus.text = "No image picker found."
+        }
+    }
+
+    /** Saves a transparent PNG for a cursor state: main, pointer or loading. */
+    private fun importCursorImage(slot: String, uri: Uri) {
+        val bitmap = decodeScaledBitmap(uri, 128)
+        if (bitmap == null) {
+            cursorStatus.text = "Could not read that image."
+            return
+        }
+        val name = "$slot.png"
+        var ok = true
+        try {
+            val dir = File(filesDir, CURSOR_DIR)
+            dir.mkdirs()
+            File(dir, name).outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        } catch (_: Exception) {
+            ok = false
+        } finally {
+            bitmap.recycle()
+        }
+        if (!ok) {
+            cursorStatus.text = "Could not save that image."
+            return
+        }
+        store.saveCursorImage(slot, name)
+        refreshCursorLabels()
+    }
+
+    /** Row options: bind one button, bind a two-button combo, or remove the binding. */
+    private fun showControllerActionDialog(action: ControllerAction) {
+        if (controllerListening != null) {
+            controllerStatus.text = "Finish or cancel the current bind first."
+            return
+        }
+        val bound = store.controllerBindings().chord(action).isBound
+        val items = if (bound) {
+            arrayOf("Set one button", "Set two-button combo", "Remove binding")
+        } else {
+            arrayOf("Set one button", "Set two-button combo")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(action.label)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> startControllerRebind(action, combo = false)
+                    1 -> startControllerRebind(action, combo = true)
+                    else -> removeControllerBinding(action)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun removeControllerBinding(action: ControllerAction) {
+        store.saveControllerBindings(store.controllerBindings().withoutBinding(action))
+        cancelControllerRebind("")
+        applySharedToPreview()
+        controllerStatus.text = "Removed the binding for ${action.label}."
+    }
+
+    private fun cancelControllerRebind(message: String) {
+        controllerListening = null
+        controllerListeningCombo = false
+        controllerComboFirst = 0
+        refreshControllerButtons()
+        if (message.isNotEmpty()) controllerStatus.text = message
     }
 
     private fun controllerEvent(event: KeyEvent): Boolean {
@@ -1822,20 +1980,21 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
     }
 
-    private fun controllerKeyName(code: Int): String = when (code) {
-        ControllerAction.KEYCODE_BUTTON_A -> "A"
-        ControllerAction.KEYCODE_BUTTON_B -> "B"
-        ControllerAction.KEYCODE_BUTTON_X -> "X"
-        ControllerAction.KEYCODE_BUTTON_Y -> "Y"
-        ControllerAction.KEYCODE_BUTTON_L1 -> "L1 / LB"
-        ControllerAction.KEYCODE_BUTTON_R1 -> "R1 / RB"
-        ControllerAction.KEYCODE_BUTTON_L2 -> "L2 / LT"
-        ControllerAction.KEYCODE_BUTTON_R2 -> "R2 / RT"
-        ControllerAction.KEYCODE_BUTTON_THUMBL -> "Left stick click"
-        ControllerAction.KEYCODE_BUTTON_THUMBR -> "Right stick click"
-        ControllerAction.KEYCODE_BUTTON_START -> "Start / Menu"
-        ControllerAction.KEYCODE_BUTTON_SELECT -> "Select / View"
-        ControllerAction.KEYCODE_BUTTON_MODE -> "Mode"
+    private fun controllerKeyName(code: Int): String = when {
+        code <= 0 -> "not set"
+        code == ControllerAction.KEYCODE_BUTTON_A -> "A"
+        code == ControllerAction.KEYCODE_BUTTON_B -> "B"
+        code == ControllerAction.KEYCODE_BUTTON_X -> "X"
+        code == ControllerAction.KEYCODE_BUTTON_Y -> "Y"
+        code == ControllerAction.KEYCODE_BUTTON_L1 -> "L1 / LB"
+        code == ControllerAction.KEYCODE_BUTTON_R1 -> "R1 / RB"
+        code == ControllerAction.KEYCODE_BUTTON_L2 -> "L2 / LT"
+        code == ControllerAction.KEYCODE_BUTTON_R2 -> "R2 / RT"
+        code == ControllerAction.KEYCODE_BUTTON_THUMBL -> "Left stick click"
+        code == ControllerAction.KEYCODE_BUTTON_THUMBR -> "Right stick click"
+        code == ControllerAction.KEYCODE_BUTTON_START -> "Start / Menu"
+        code == ControllerAction.KEYCODE_BUTTON_SELECT -> "Select / View"
+        code == ControllerAction.KEYCODE_BUTTON_MODE -> "Mode"
         else -> try {
             KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
         } catch (_: Exception) {
@@ -1843,23 +2002,60 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
     }
 
+    private fun controllerChordName(chord: ControllerChord): String = when {
+        !chord.isBound -> "not set"
+        chord.isCombo -> "${controllerKeyName(chord.first)} + ${controllerKeyName(chord.second)}"
+        else -> controllerKeyName(chord.first)
+    }
+
     private fun refreshControllerButtons() {
         if (!::controllerStatus.isInitialized) return
         val bindings = store.controllerBindings()
         val listening = controllerListening
         for ((action, button) in controllerButtons) {
-            button.text = if (action == listening) {
-                "${action.label.uppercase()}: press a controller button..."
-            } else {
-                "${action.label.uppercase()}: ${controllerKeyName(bindings.keyCode(action))}"
+            button.text = when {
+                action == listening && controllerListeningCombo && controllerComboFirst > 0 ->
+                    "${action.label.uppercase()}: ${controllerKeyName(controllerComboFirst)} + press second button..."
+                action == listening && controllerListeningCombo ->
+                    "${action.label.uppercase()}: press the first button..."
+                action == listening ->
+                    "${action.label.uppercase()}: press a controller button..."
+                else ->
+                    "${action.label.uppercase()}: ${controllerChordName(bindings.chord(action))}"
             }
         }
     }
 
-    private fun startControllerRebind(action: ControllerAction) {
+    private fun startControllerRebind(action: ControllerAction, combo: Boolean = false) {
         controllerListening = action
+        controllerListeningCombo = combo
+        controllerComboFirst = 0
         refreshControllerButtons()
-        controllerStatus.text = "Press a controller button to bind ${action.label}. Press Back to cancel."
+        controllerStatus.text = if (combo) {
+            "Press the first button for ${action.label}, then the second button. Press Back to cancel."
+        } else {
+            "Press a controller button to bind ${action.label}. Press Back to cancel."
+        }
+    }
+
+    private fun saveControllerChord(action: ControllerAction, chord: ControllerChord) {
+        val before = store.controllerBindings()
+        val updated = before.withChord(action, chord)
+        store.saveControllerBindings(updated)
+        controllerListening = null
+        controllerListeningCombo = false
+        controllerComboFirst = 0
+        refreshControllerButtons()
+        applySharedToPreview()
+        val message = "Bound ${action.label} to ${controllerChordName(updated.chord(action))}."
+        var swapNote = ""
+        for (entry in ControllerAction.entries) {
+            if (entry == action) continue
+            if (before.chord(entry) == updated.chord(entry)) continue
+            swapNote = " ${entry.label} now uses ${controllerChordName(updated.chord(entry))}."
+            break
+        }
+        controllerStatus.text = message + swapNote
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1868,10 +2064,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             val fromController = controllerEvent(event)
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && !fromController) {
-                    controllerListening = null
                     swallowBackUp = true
-                    refreshControllerButtons()
-                    controllerStatus.text = "Rebind canceled."
+                    cancelControllerRebind("Rebind canceled.")
                     return true
                 }
                 if (fromController && event.keyCode in ControllerAction.navigationKeyCodes) {
@@ -1879,20 +2073,21 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                     return true
                 }
                 if (fromController) {
-                    val before = store.controllerBindings()
-                    val usedBy = before.actionFor(event.keyCode)
-                    val swapped = usedBy != null && usedBy != listening
-                    val updated = before.withBinding(listening, event.keyCode)
-                    store.saveControllerBindings(updated)
-                    controllerListening = null
-                    refreshControllerButtons()
-                    applySharedToPreview()
-                    val message = "Bound ${listening.label} to ${controllerKeyName(event.keyCode)}."
-                    controllerStatus.text = if (swapped && usedBy != null) {
-                        "$message Swapped: ${usedBy.label} now uses ${controllerKeyName(updated.keyCode(usedBy))}."
-                    } else {
-                        message
+                    if (controllerListeningCombo) {
+                        if (controllerComboFirst == 0) {
+                            controllerComboFirst = event.keyCode
+                            refreshControllerButtons()
+                            controllerStatus.text = "First button: ${controllerKeyName(event.keyCode)}. Press the second button. Press Back to cancel."
+                            return true
+                        }
+                        if (event.keyCode == controllerComboFirst) {
+                            controllerStatus.text = "Press a different second button. Press Back to cancel."
+                            return true
+                        }
+                        saveControllerChord(listening, ControllerChord.combo(controllerComboFirst, event.keyCode))
+                        return true
                     }
+                    saveControllerChord(listening, ControllerChord.single(event.keyCode))
                     return true
                 }
             }
@@ -1936,6 +2131,16 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         const val REQUEST_IMPORT_THEME = 4004
         const val REQUEST_KEY_IMAGE = 4005
         const val REQUEST_APP_BACKGROUND = 4006
+        const val REQUEST_CURSOR_MAIN = 4008
+        const val REQUEST_CURSOR_POINTER = 4009
+        const val REQUEST_CURSOR_LOADING = 4010
+        const val CURSOR_DIR = "cursor"
+        const val CURSOR_SLOT_MAIN = "main"
+        const val CURSOR_SLOT_POINTER = "pointer"
+        const val CURSOR_SLOT_LOADING = "loading"
+        val CURSOR_SLOTS = listOf(CURSOR_SLOT_MAIN, CURSOR_SLOT_POINTER, CURSOR_SLOT_LOADING)
+        const val CURSOR_SENSITIVITY_STEP = 0.1f
+        const val CURSOR_SENSITIVITY_STEPS = 28
         const val APP_BACKGROUND_NAME = "app_background.png"
         const val MAX_SETTINGS_BACKUP_BYTES = 64 * 1024
         const val MAX_THEME_FILE_BYTES = 64 * 1024

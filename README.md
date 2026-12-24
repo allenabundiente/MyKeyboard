@@ -65,21 +65,32 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   and the chosen tone are saved; typed search text is not stored. The PASTE key reads
   the clipboard once and commits its text. Nothing is stored.
 - Game controller: a gamepad, Joy-Con pair or D-pad controls the keyboard while it is
-  visible. The left stick and D-pad move a highlight between keys (hold to repeat). The
-  default bindings are: A = Send / Enter, B = Numbers / letters layer, X = Delete,
-  Y = Emoji panel, R1 = Space, L1 = Shift, left stick click = type the highlighted key,
+  visible. The left stick and D-pad move a highlight between keys (hold to repeat).
+  Tilt the right stick left or right to seek in the text (hold to repeat). The default
+  bindings are: A = Send / Enter, B = Numbers / letters layer, X = Delete, Y = Emoji
+  panel, R1 = Space, L1 = Shift, left stick click = type the highlighted key,
   Select / View = switch keyboard mode (normal, split, floating), L2 = cursor left,
-  R2 = cursor right. Change them in the GAME CONTROLLER section of the settings screen:
-  tap a row, then press a controller button. If the button is already used, the two
-  bindings swap. D-pad and stick navigation stay fixed. The controller hints switch
-  shows or hides small button icons on keys and in the toolbar. RESET CONTROLLER
-  BINDINGS TO DEFAULTS clears all custom bindings. Held buttons do not repeat Send,
-  Emoji or Shift. Button up events for handled buttons are consumed too, so the app
-  underneath does not get them. Touch typing still works when the controller is off or
-  disconnected. Controller bindings and the hint switch are kept in device-protected
-  storage and are not part of the settings backup file. Button icons are from the
-  supplied button icon pack in `app/src/main/res/drawable-nodpi/ctrl_*.png`. The left
-  stick click types the highlighted key; the first press shows the highlight if none.
+  R2 = cursor right, Start / Menu = hide keyboard. Change them in the GAME CONTROLLER
+  section of the settings screen: tap a row to set one button, set a two-button combo
+  (both buttons held together), or remove the binding. A two-button combo triggers
+  only when both buttons are held; its buttons do nothing alone. If a button is already
+  used, the old binding moves to another binding or becomes unbound. Extra actions start
+  as "not set" so you can add them: Number row on/off, Hide keyboard, Select all, Copy,
+  Cut, Paste, Undo, Redo, Delete word, Tab and Toggle assistive touch. The assistive
+  touch toggle also works when the keyboard is closed: hold its combo (or single
+  button) to show or hide the floating button, and the controller use shows the
+  floating button too. Other controller buttons still go to the app or game while the
+  keyboard is closed. D-pad, left stick and right stick
+  navigation stay fixed. Controller sense: hints show small button icons on keys and
+  in the toolbar only after you use a controller, and they hide again on touch typing.
+  The controller hints switch turns this on or off. RESET CONTROLLER BINDINGS TO
+  DEFAULTS clears all custom bindings. Held buttons do not repeat Send, Emoji or Shift.
+  Button up events for handled buttons are consumed too, so the app underneath does not
+  get them. Touch typing still works when the controller is off or disconnected.
+  Controller bindings and the hint switch are kept in device-protected storage and are
+  not part of the settings backup file. Button icons are from the supplied button icon
+  pack in `app/src/main/res/drawable-nodpi/ctrl_*.png`. The left stick click types the
+  highlighted key; the first press shows the highlight if none.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
   jitter, and a 9 ms haptic tick. Sound is off in silent and vibrate mode (ringer mode
   is read with no extra permission). Haptics follow the system haptic setting.
@@ -112,7 +123,18 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   pushed scale animation, then fades. Voice typing needs the microphone permission; the
   spoken text goes into the focused field at the cursor and is never stored by MechBoard.
   App shortcuts are picked in the settings screen. No typed text is saved. Screen
-  recording is not included; SHOT takes a screenshot.
+  recording is not included; SHOT takes a screenshot. The button also shows when a
+  game controller is connected or used. The menu has a Cursor mode switch.
+- Controller mouse cursor: turn on Cursor mode from the floating button menu. A
+  full-screen transparent accessibility overlay draws the cursor and takes key focus
+  for the controller's right stick; touches still go to the app behind it. The right
+  stick moves the cursor, A clicks at the cursor position, B goes back, and the
+  assistive touch combo still toggles the floating button. A hardware keyboard key
+  turns cursor mode off so typing starts again. Cursor speed (20% to 300%) and size
+  (16 to 96 dp) are settings. The main cursor, pointer cursor (over clickable items)
+  and loading cursor (while a click is sent) can each use a custom transparent PNG
+  saved under `cursor/` in app storage; without a PNG the cursors are drawn by
+  MechBoard.
 - Keyboard glass effects: the classic theme setting plus Key surface choices (theme
   default, solid, frosted glass, liquid glass). Frosted glass adds translucent bright
   key faces, gloss bands and light glass edges. Liquid glass adds the same plus a soft
@@ -270,12 +292,12 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.4.0 (versionCode 10)
+- App version 1.5.0 (versionCode 11)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - Standalone debug build: `applicationId com.mechboard.debug`, label
-  "MechBoard Debug v1.4.0". It installs next to the main app as a second keyboard and
+  "MechBoard Debug v1.5.0". It installs next to the main app as a second keyboard and
   does not replace it. Build with `./gradlew assembleDebugStandalone`; output:
   `app/build/outputs/apk/debugStandalone/app-debugStandalone.apk`.
 - JDK 17 or newer (built with Temurin 21)
@@ -383,8 +405,8 @@ app/src/main/java/com/mechboard/
   input/    InputLogic.kt, Suggestions.kt, ControllerMapping.kt  controller, shift, enter, layers, emoji, paste, dictionary, gamepad bindings
   render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt, FloatingDragBar.kt, FloatingKeyboardPolicy.kt  Canvas view, popup, suggestion strip, top bar, floating drag handle and geometry
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
-  floating/ FloatingButtonService.kt, FloatingButtonView.kt,    external keyboard overlay, key sounds, shortcuts
-            FloatingKeyboardDetector.kt
+  floating/ FloatingButtonService.kt, FloatingButtonView.kt,    external keyboard and controller overlay, key sounds,
+            FloatingKeyboardDetector.kt, CursorOverlayView.kt   shortcuts, controller mouse cursor
   ime/      MechInputMethodService.kt                           InputMethodService, InputConnection bridge
   settings/ SettingsModel.kt, SettingsStore.kt, SetupActivity.kt, EditTextBridge.kt,
             AppUiTheme.kt, AppBackdropView.kt

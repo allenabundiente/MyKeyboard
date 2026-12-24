@@ -1,6 +1,7 @@
 package com.mechboard.input
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,18 +21,23 @@ class ControllerBindingsTest {
         assertEquals(ControllerAction.KEYCODE_BUTTON_B, b.keyCode(ControllerAction.LAYER_SWITCH))
         assertEquals(ControllerAction.KEYCODE_BUTTON_L2, b.keyCode(ControllerAction.CURSOR_LEFT))
         assertEquals(ControllerAction.KEYCODE_BUTTON_R2, b.keyCode(ControllerAction.CURSOR_RIGHT))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_START, b.keyCode(ControllerAction.EXIT_KEYBOARD))
+        assertEquals(0, b.keyCode(ControllerAction.NUMBER_ROW))
+        assertEquals(0, b.keyCode(ControllerAction.COPY))
+        assertFalse(b.chord(ControllerAction.NUMBER_ROW).isBound)
+        assertFalse(b.chord(ControllerAction.PASTE).isBound)
         assertEquals(ControllerAction.SEND, b.actionFor(ControllerAction.KEYCODE_BUTTON_A))
         assertEquals(ControllerAction.MODE_SELECT, b.actionFor(ControllerAction.KEYCODE_BUTTON_SELECT))
         assertNull(b.actionFor(ControllerAction.KEYCODE_BUTTON_THUMBR))
-        assertEquals(ControllerAction.entries.size, b.assigned.size)
+        assertEquals(ControllerAction.defaults.size, b.assigned.size)
         assertTrue(b.isValid())
     }
 
     @Test
     fun bindingASingleButtonKeepsOthers() {
-        val b = ControllerBindings.defaults().withBinding(ControllerAction.SEND, 108)
-        assertEquals(108, b.keyCode(ControllerAction.SEND))
-        assertEquals(ControllerAction.DELETE, b.actionFor(ControllerAction.KEYCODE_BUTTON_X))
+        val b = ControllerBindings.defaults().withBinding(ControllerAction.TAB, 109)
+        assertEquals(109, b.keyCode(ControllerAction.TAB))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_X, b.keyCode(ControllerAction.DELETE))
         assertEquals(ControllerAction.entries.size, b.assigned.size)
         assertTrue(b.isValid())
     }
@@ -60,6 +66,61 @@ class ControllerBindingsTest {
     fun badCodesAreIgnored() {
         val b = ControllerBindings.defaults().withBinding(ControllerAction.SEND, 0)
         assertEquals(ControllerAction.KEYCODE_BUTTON_A, b.keyCode(ControllerAction.SEND))
+    }
+
+    @Test
+    fun unboundActionCanBeRemovedAndAdded() {
+        val removed = ControllerBindings.defaults().withoutBinding(ControllerAction.SEND)
+        assertEquals(0, removed.keyCode(ControllerAction.SEND))
+        assertNull(removed.actionFor(ControllerAction.KEYCODE_BUTTON_A))
+        assertTrue(removed.isValid())
+        // Add a new special key to an unbound action.
+        val added = removed.withBinding(ControllerAction.COPY, ControllerAction.KEYCODE_BUTTON_A)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_A, added.keyCode(ControllerAction.COPY))
+        assertEquals(ControllerAction.COPY, added.actionFor(ControllerAction.KEYCODE_BUTTON_A))
+        assertTrue(added.isValid())
+    }
+
+    @Test
+    fun comboFiresOnlyWhenBothButtonsAreHeld() {
+        val b = ControllerBindings.defaults()
+            .withChord(ControllerAction.EXIT_KEYBOARD, ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_L1, b.chord(ControllerAction.EXIT_KEYBOARD).first)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_R1, b.chord(ControllerAction.EXIT_KEYBOARD).second)
+        assertTrue(b.isComboMember(ControllerAction.KEYCODE_BUTTON_L1))
+        assertTrue(b.isComboMember(ControllerAction.KEYCODE_BUTTON_R1))
+        assertNull(b.actionFor(ControllerAction.KEYCODE_BUTTON_L1))
+        assertNull(b.actionForPress(ControllerAction.KEYCODE_BUTTON_L1, setOf(ControllerAction.KEYCODE_BUTTON_L1)))
+        assertNull(b.actionForPress(ControllerAction.KEYCODE_BUTTON_R1, setOf(ControllerAction.KEYCODE_BUTTON_R1)))
+        assertEquals(
+            ControllerAction.EXIT_KEYBOARD,
+            b.actionForPress(
+                ControllerAction.KEYCODE_BUTTON_R1,
+                setOf(ControllerAction.KEYCODE_BUTTON_L1, ControllerAction.KEYCODE_BUTTON_R1)
+            )
+        )
+        // Shift and Space lost R1 and L1. The free A from Hide keyboard goes to the first.
+        assertFalse(b.chord(ControllerAction.SHIFT).isBound && b.chord(ControllerAction.SPACE).isBound)
+        assertTrue(b.isValid())
+    }
+
+    @Test
+    fun comboWithTheSameButtonIsNotACombo() {
+        val chord = ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_A, ControllerAction.KEYCODE_BUTTON_A)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_A, chord.first)
+        assertEquals(0, chord.second)
+        assertFalse(chord.isCombo)
+    }
+
+    @Test
+    fun stolenComboButtonLeavesTheOtherButton() {
+        val start = ControllerBindings.defaults()
+            .withChord(ControllerAction.UNDO, ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_MODE, ControllerAction.KEYCODE_BUTTON_START))
+        val stolen = start.withBinding(ControllerAction.REDO, ControllerAction.KEYCODE_BUTTON_START)
+        assertEquals(ControllerAction.KEYCODE_BUTTON_START, stolen.keyCode(ControllerAction.REDO))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_MODE, stolen.keyCode(ControllerAction.UNDO))
+        assertFalse(stolen.chord(ControllerAction.UNDO).isCombo)
+        assertTrue(stolen.isValid())
     }
 
     @Test

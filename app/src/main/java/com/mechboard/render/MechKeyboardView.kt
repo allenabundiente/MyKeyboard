@@ -76,6 +76,9 @@ class MechKeyboardView(context: Context) : View(context) {
         /** Hidden alternates shown in the key press preview. */
         fun onKeyPreviewAlternates(key: KeySpec): List<String> = key.altCodes
 
+        /** Called when a finger touches the keys, so controller hints can hide again. */
+        fun onKeyboardTouch() {}
+
         /** Edit mode: a key was tapped to select it. */
         fun onKeyEditSelected(key: KeySpec) {}
 
@@ -1077,8 +1080,9 @@ class MechKeyboardView(context: Context) : View(context) {
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                if (event.actionMasked == MotionEvent.ACTION_DOWN && focusIndex >= 0) {
-                    focusIndex = -1
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    if (focusIndex >= 0) focusIndex = -1
+                    listener?.onKeyboardTouch()
                 }
                 if (popupActive) finishPopup(commit = false)
                 val idx = event.actionIndex

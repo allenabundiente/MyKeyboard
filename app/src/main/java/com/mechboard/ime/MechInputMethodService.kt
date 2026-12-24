@@ -30,6 +30,7 @@ import android.view.inputmethod.InputConnection
 import kotlin.math.abs
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
+import com.mechboard.floating.FloatingButtonService
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.CtrlCommand
 import com.mechboard.input.EditorBridge
@@ -102,6 +103,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var navStickY: Int = 0
     private var navStickRepeatAt: Long = 0L
     private var lastFocusMoveMs: Long = 0L
+    private var seekStickX: Int = 0
+    private var seekStickRepeatAt: Long = 0L
+    private val heldControllerKeys = HashSet<Int>()
+    // Controller sense: hints show only after a controller is used, and hide on touch.
+    private var controllerHintsVisible: Boolean = false
 
     private val backspaceRepeater = object : Runnable {
         override fun run() {
@@ -316,15 +322,27 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onWindowShown() {
         super.onWindowShown()
+        keyboardShown = true
         val win = window?.window
         if (win != null) {
             makeWindowTransparent(win, win.findViewById(android.R.id.inputArea), rootView)
         }
     }
 
+    override fun onWindowHidden() {
+        keyboardShown = false
+        super.onWindowHidden()
+    }
+
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        keyboardShown = true
         stopBackspaceRepeat()
+        heldControllerKeys.clear()
+        controllerHintsVisible = false
+        navStickX = 0
+        navStickY = 0
+        seekStickX = 0
         val win = window?.window
         if (win != null) {
             makeWindowTransparent(win, win.findViewById(android.R.id.inputArea), rootView)
@@ -355,11 +373,44 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        keyboardShown = false
         stopBackspaceRepeat()
         keyboardView?.clearKeyFocus()
         navStickX = 0
         navStickY = 0
+        seekStickX = 0
+        heldControllerKeys.clear()
         super.onFinishInputView(finishingInput)
+    }
+
+    override fun onKeyboardTouch() {
+        hideControllerHints()
+    }
+
+    private fun markControllerUsed() {
+        if (controllerHintsVisible) return
+        controllerHintsVisible = true
+        updateControllerHintViews()
+    }
+
+    private fun hideControllerHints() {
+        if (!controllerHintsVisible) return
+        controllerHintsVisible = false
+        updateControllerHintViews()
+    }
+
+    /** Applies the hint icons for the current controller sense state. */
+    private fun updateControllerHintViews() {
+        val bindings = settingsStore.controllerBindings()
+        val show = settingsStore.keyboardSettings().controllerHintsEnabled && controllerHintsVisible
+        keyboardView?.setControllerHints(
+            if (show) ControllerIcons.keyHints(bindings) else emptyMap(),
+            if (show) ControllerIcons.iconFor(bindings, ControllerAction.NAV_PRESS) else null,
+            show
+        )
+        toolbar?.setControllerModeHint(
+            if (show) ControllerIcons.iconFor(bindings, ControllerAction.MODE_SELECT) else null
+        )
     }
 
     private fun isControllerEvent(event: KeyEvent): Boolean {
@@ -387,13 +438,20 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyDown(keyCode, event)
+        markControllerUsed()
         if (keyCode in ControllerAction.navigationKeyCodes) {
             val (dx, dy) = navigationDirection(keyCode)
             navigateFocus(dx, dy, event.repeatCount > 0)
             return true
         }
-        val action = settingsStore.controllerBindings().actionFor(keyCode)
-            ?: return super.onKeyDown(keyCode, event)
+        if (event.repeatCount == 0) heldControllerKeys.add(keyCode)
+        val bindings = settingsStore.controllerBindings()
+        val action = bindings.actionForPress(keyCode, heldControllerKeys)
+        if (action == null) {
+            // A button that belongs to a two-button combo waits for its partner.
+            if (bindings.isComboMember(keyCode)) return true
+            return super.onKeyDown(keyCode, event)
+        }
         // Guard holds on toggle and submit actions. Delete repeats while held.
         if (action != ControllerAction.DELETE && event.repeatCount > 0) return true
         handleControllerAction(action)
@@ -402,15 +460,18 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyUp(keyCode, event)
+        heldControllerKeys.remove(keyCode)
         // Consume the key up for handled buttons so the app below does not get it.
         if (keyCode in ControllerAction.navigationKeyCodes) return true
-        if (settingsStore.controllerBindings().actionFor(keyCode) != null) return true
+        val bindings = settingsStore.controllerBindings()
+        if (bindings.actionFor(keyCode) != null || bindings.isComboMember(keyCode)) return true
         return super.onKeyUp(keyCode, event)
     }
 
     /**
-     * Left stick and D-pad hat axes move the key highlight. A stick that stays
-     * pushed repeats the move after a short delay, like a held D-pad button.
+     * Left stick and D-pad hat axes move the key highlight. The right stick seeks
+     * in the text: tilt it left or right to move the cursor. A held stick repeats
+     * after a short delay, like a held D-pad button.
      */
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (!isInputViewShown || !isControllerMotion(event)) return super.onGenericMotionEvent(event)
@@ -439,6 +500,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             abs(y) >= abs(x) && y > 0f -> 1
             else -> 0
         }
+        val rightX = event.getAxisValue(MotionEvent.AXIS_Z)
+        val seekDir = when {
+            rightX > STICK_THRESHOLD -> 1
+            rightX < -STICK_THRESHOLD -> -1
+            else -> 0
+        }
+        if (dirX != 0 || dirY != 0 || seekDir != 0) markControllerUsed()
         val now = SystemClock.uptimeMillis()
         if (dirX != navStickX || dirY != navStickY) {
             navStickX = dirX
@@ -451,7 +519,23 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             navigateFocus(dirX, dirY, repeated = true)
             navStickRepeatAt = now + STICK_REPEAT_INTERVAL_MS
         }
+        if (seekDir != seekStickX) {
+            seekStickX = seekDir
+            if (seekDir != 0) {
+                seekCursor(seekDir)
+                seekStickRepeatAt = now + SEEK_REPEAT_DELAY_MS
+            }
+        } else if (seekDir != 0 && now >= seekStickRepeatAt) {
+            seekCursor(seekDir)
+            seekStickRepeatAt = now + SEEK_REPEAT_INTERVAL_MS
+        }
         return true
+    }
+
+    private fun seekCursor(direction: Int) {
+        if (controller.layer == Layer.EMOJI && emojiSearchMode) return
+        controller.moveCursor(direction)
+        feedback?.triggerPopupTick()
     }
 
     private fun navigateFocus(dx: Int, dy: Int, repeated: Boolean) {
@@ -552,8 +636,45 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 controller.moveCursor(1)
                 feedback?.triggerPopupTick()
             }
+            ControllerAction.NUMBER_ROW -> {
+                val next = !numberRowEnabled
+                numberRowEnabled = next
+                settingsStore.saveNumberRowEnabled(next)
+                toolbar?.setNumberRow(next)
+                feedback?.triggerPress("modifier")
+                keyboardView?.let { applyViewSettings(it, forceLayer = true) }
+                return
+            }
+            ControllerAction.EXIT_KEYBOARD -> {
+                keyboardView?.clearKeyFocus()
+                requestHideSelf(0)
+                return
+            }
+            ControllerAction.SELECT_ALL -> runCtrlCommand(CtrlCommand.SELECT_ALL)
+            ControllerAction.COPY -> runCtrlCommand(CtrlCommand.COPY)
+            ControllerAction.CUT -> runCtrlCommand(CtrlCommand.CUT)
+            ControllerAction.PASTE -> runCtrlCommand(CtrlCommand.PASTE)
+            ControllerAction.UNDO -> runCtrlCommand(CtrlCommand.UNDO)
+            ControllerAction.REDO -> runCtrlCommand(CtrlCommand.REDO)
+            ControllerAction.DELETE_WORD -> runCtrlCommand(CtrlCommand.DELETE_WORD)
+            ControllerAction.TAB -> {
+                controller.handleKey(
+                    KeySpec(id = "ctrl_tab", label = "Tab", action = KeyAction.TAB, category = "modifier"),
+                    now
+                )
+                feedback?.triggerPress("modifier")
+            }
+            ControllerAction.ASSISTIVE_TOUCH -> {
+                FloatingButtonService.instance?.toggleAssistiveTouch()
+                feedback?.triggerPress("modifier")
+                return
+            }
         }
         syncView(forceLayer = action == ControllerAction.EMOJI)
+    }
+
+    private fun runCtrlCommand(command: CtrlCommand) {
+        if (controller.performCommand(command)) feedback?.triggerPress("modifier")
     }
 
     /** Controller mode button: normal, split, floating, then normal again. */
@@ -680,14 +801,15 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         toolbar?.setOneHanded(appliedOneHanded)
         toolbar?.setNumberRow(shared.numberRowEnabled)
         val controllerBindings = settingsStore.controllerBindings()
+        val showHints = shared.controllerHintsEnabled && controllerHintsVisible
         view.setControllerHints(
-            ControllerIcons.keyHints(controllerBindings),
-            ControllerIcons.forKeyCode(controllerBindings.keyCode(ControllerAction.NAV_PRESS)),
-            shared.controllerHintsEnabled
+            if (showHints) ControllerIcons.keyHints(controllerBindings) else emptyMap(),
+            if (showHints) ControllerIcons.iconFor(controllerBindings, ControllerAction.NAV_PRESS) else null,
+            showHints
         )
         toolbar?.setControllerModeHint(
-            if (shared.controllerHintsEnabled) {
-                ControllerIcons.forKeyCode(controllerBindings.keyCode(ControllerAction.MODE_SELECT))
+            if (showHints) {
+                ControllerIcons.iconFor(controllerBindings, ControllerAction.MODE_SELECT)
             } else {
                 null
             }
@@ -1077,6 +1199,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onDestroy() {
+        keyboardShown = false
         stopBackspaceRepeat()
         keyboardView = null
         suggestionBar = null
@@ -1091,13 +1214,20 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         super.onDestroy()
     }
 
-    private companion object {
-        const val STICK_THRESHOLD = 0.6f
-        const val HAT_THRESHOLD = 0.5f
-        const val FOCUS_MOVE_MIN_MS = 40L
-        const val FOCUS_REPEAT_MIN_MS = 110L
-        const val STICK_REPEAT_DELAY_MS = 380L
-        const val STICK_REPEAT_INTERVAL_MS = 150L
+    companion object {
+        /** True while the keyboard window is visible, so the accessibility service knows. */
+        @Volatile
+        var keyboardShown: Boolean = false
+            private set
+
+        private const val STICK_THRESHOLD = 0.6f
+        private const val HAT_THRESHOLD = 0.5f
+        private const val FOCUS_MOVE_MIN_MS = 40L
+        private const val FOCUS_REPEAT_MIN_MS = 110L
+        private const val STICK_REPEAT_DELAY_MS = 380L
+        private const val STICK_REPEAT_INTERVAL_MS = 150L
+        private const val SEEK_REPEAT_DELAY_MS = 380L
+        private const val SEEK_REPEAT_INTERVAL_MS = 70L
     }
 
     private inner class AndroidEditorBridge : EditorBridge {

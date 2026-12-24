@@ -8,6 +8,7 @@ import com.mechboard.layout.KeyAction
 /**
  * Maps controller button codes and actions to the bundled button icons.
  * Icons are drawn as small hints on the keys and in the keyboard toolbar.
+ * Two-button combos have no single icon, so they show no hint icon.
  */
 object ControllerIcons {
     /** Drawable for a controller key code, or null when this pack has no icon for it. */
@@ -26,14 +27,21 @@ object ControllerIcons {
         else -> null
     }
 
+    /** Icon for one action's binding, or null when it is unbound, a combo or has no icon. */
+    fun iconFor(bindings: ControllerBindings, action: ControllerAction): Int? {
+        val chord = bindings.chord(action)
+        if (!chord.isBound || chord.isCombo) return null
+        return forKeyCode(chord.first)
+    }
+
     /**
-     * Key action to icon for the current bindings. Keys with a bound controller
-     * button show that button icon at their corner as a hint.
+     * Key action to icon for the current bindings. Keys with a single-button
+     * controller binding show that button icon at their corner as a hint.
      */
     fun keyHints(bindings: ControllerBindings): Map<KeyAction, Int> {
         val out = LinkedHashMap<KeyAction, Int>()
         fun add(keyAction: KeyAction, controllerAction: ControllerAction) {
-            forKeyCode(bindings.keyCode(controllerAction))?.let { out[keyAction] = it }
+            iconFor(bindings, controllerAction)?.let { out[keyAction] = it }
         }
         add(KeyAction.ENTER, ControllerAction.SEND)
         add(KeyAction.BACKSPACE, ControllerAction.DELETE)

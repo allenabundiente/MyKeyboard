@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
+import com.mechboard.input.ControllerChord
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.pack.Json
@@ -50,7 +51,9 @@ class SettingsStore(context: Context) {
             hardwareSoundEnabled = readBool(KEY_HARDWARE_SOUND, true),
             showHardwareKeys = readBool(KEY_SHOW_HARDWARE_KEYS, true),
             floatingButtonEnabled = readBool(KEY_FLOATING_ENABLED, true),
-            controllerHintsEnabled = readBool(KEY_CONTROLLER_HINTS, true)
+            controllerHintsEnabled = readBool(KEY_CONTROLLER_HINTS, true),
+            cursorSensitivity = SettingsLimits.cursorSensitivity(readFloat(KEY_CURSOR_SENSITIVITY, SettingsLimits.DEFAULT_CURSOR_SENSITIVITY)),
+            cursorSizeDp = SettingsLimits.cursorSizeDp(readFloat(KEY_CURSOR_SIZE_DP, SettingsLimits.DEFAULT_CURSOR_SIZE_DP))
         )
     }
 
@@ -114,6 +117,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SHOW_HARDWARE_KEYS, shared.showHardwareKeys)
             .putBoolean(KEY_FLOATING_ENABLED, shared.floatingButtonEnabled)
             .putBoolean(KEY_CONTROLLER_HINTS, shared.controllerHintsEnabled)
+            .putFloat(KEY_CURSOR_SENSITIVITY, shared.cursorSensitivity)
+            .putFloat(KEY_CURSOR_SIZE_DP, shared.cursorSizeDp)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -176,13 +181,45 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_CONTROLLER_HINTS, enabled).apply()
     }
 
+    /** Controller mouse cursor speed multiplier (0.2 to 3.0). */
+    fun saveCursorSensitivity(value: Float) {
+        prefs.edit().putFloat(KEY_CURSOR_SENSITIVITY, SettingsLimits.cursorSensitivity(value)).apply()
+    }
+
+    /** Controller mouse cursor size in dp (16 to 96). */
+    fun saveCursorSizeDp(value: Float) {
+        prefs.edit().putFloat(KEY_CURSOR_SIZE_DP, SettingsLimits.cursorSizeDp(value)).apply()
+    }
+
+    /** Custom transparent PNG name for a cursor state: main, pointer or loading. */
+    fun cursorImage(slot: String): String? {
+        if (slot !in CURSOR_SLOTS) return null
+        val name = readString("cursor_image_$slot") ?: return null
+        return if (CURSOR_IMAGE_PATTERN.matches(name)) name else null
+    }
+
+    /** Saves or clears the custom PNG name for a cursor state. */
+    fun saveCursorImage(slot: String, name: String?) {
+        if (slot !in CURSOR_SLOTS) return
+        if (name == null || !CURSOR_IMAGE_PATTERN.matches(name)) {
+            prefs.edit().remove("cursor_image_$slot").apply()
+        } else {
+            prefs.edit().putString("cursor_image_$slot", name).apply()
+        }
+    }
+
     /** Controller button bindings. Missing or bad values fall back to the defaults. */
     fun controllerBindings(): ControllerBindings {
-        val out = LinkedHashMap<ControllerAction, Int>()
+        val out = LinkedHashMap<ControllerAction, ControllerChord>()
         for (action in ControllerAction.entries) {
-            val fallback = ControllerAction.defaults.getValue(action)
-            val stored = readInt(controllerKey(action), fallback)
-            out[action] = if (stored > 0) stored else fallback
+            val fallback = ControllerAction.defaults[action] ?: ControllerChord.NONE
+            val first = readInt(controllerKey(action), fallback.first)
+            val second = readInt(controllerKeySecond(action), fallback.second)
+            out[action] = when {
+                first <= 0 -> ControllerChord.NONE
+                second > 0 && second != first -> ControllerChord(first, second)
+                else -> ControllerChord.single(first)
+            }
         }
         val bindings = ControllerBindings(out)
         return if (bindings.isValid()) bindings else ControllerBindings.defaults()
@@ -191,18 +228,25 @@ class SettingsStore(context: Context) {
     fun saveControllerBindings(bindings: ControllerBindings) {
         val editor = prefs.edit()
         for (action in ControllerAction.entries) {
-            editor.putInt(controllerKey(action), bindings.keyCode(action))
+            val chord = bindings.chord(action)
+            editor.putInt(controllerKey(action), chord.first)
+            editor.putInt(controllerKeySecond(action), chord.second)
         }
         editor.apply()
     }
 
     fun resetControllerBindings() {
         val editor = prefs.edit()
-        for (action in ControllerAction.entries) editor.remove(controllerKey(action))
+        for (action in ControllerAction.entries) {
+            editor.remove(controllerKey(action))
+            editor.remove(controllerKeySecond(action))
+        }
         editor.apply()
     }
 
     private fun controllerKey(action: ControllerAction): String = "controller_${action.prefKey}"
+
+    private fun controllerKeySecond(action: ControllerAction): String = "controller_${action.prefKey}_2"
 
     /** Floating button position on screen in pixels, or null for the default spot. */
     fun floatingButtonPosition(): Pair<Int, Int>? {
@@ -430,6 +474,10 @@ class SettingsStore(context: Context) {
         const val KEY_SHOW_HARDWARE_KEYS = "show_hardware_keys"
         const val KEY_FLOATING_ENABLED = "floating_button_enabled"
         const val KEY_CONTROLLER_HINTS = "controller_hints_enabled"
+        const val KEY_CURSOR_SENSITIVITY = "cursor_sensitivity"
+        const val KEY_CURSOR_SIZE_DP = "cursor_size_dp"
+        val CURSOR_SLOTS = setOf("main", "pointer", "loading")
+        val CURSOR_IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")
         const val KEY_FLOATING_BUTTON_X = "floating_button_x"
         const val KEY_FLOATING_BUTTON_Y = "floating_button_y"
         val PACKAGE_PATTERN = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
