@@ -52,7 +52,9 @@ data class KeyboardSettings(
     /** Show the pressed key on the floating button for an external keyboard. */
     val showHardwareKeys: Boolean = true,
     /** Show the floating button when an external keyboard is connected. */
-    val floatingButtonEnabled: Boolean = true
+    val floatingButtonEnabled: Boolean = true,
+    /** Draw small controller button icons on keys and in the toolbar. */
+    val controllerHintsEnabled: Boolean = true
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -149,6 +151,14 @@ object SettingsLimits {
         } else {
             LayoutConfig.MODE_WHOLE
         }
+    }
+
+    /** Controller mode button cycle: normal, split, floating, then normal again. */
+    fun nextMode(raw: String?): String = when (raw) {
+        LayoutConfig.MODE_WHOLE -> LayoutConfig.MODE_SPLIT
+        LayoutConfig.MODE_SPLIT -> LayoutConfig.MODE_FLOATING
+        LayoutConfig.MODE_FLOATING -> LayoutConfig.MODE_WHOLE
+        else -> LayoutConfig.MODE_SPLIT
     }
 
     /** Accepts the known modes. Anything else falls back to the orientation default. */
@@ -314,6 +324,7 @@ object SettingsBackup {
         root["hardwareSoundEnabled"] = shared.hardwareSoundEnabled
         root["showHardwareKeys"] = shared.showHardwareKeys
         root["floatingButtonEnabled"] = shared.floatingButtonEnabled
+        root["controllerHintsEnabled"] = shared.controllerHintsEnabled
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -364,6 +375,7 @@ object SettingsBackup {
         val hardwareSoundEnabled = obj["hardwareSoundEnabled"] as? Boolean ?: true
         val showHardwareKeys = obj["showHardwareKeys"] as? Boolean ?: true
         val floatingButtonEnabled = obj["floatingButtonEnabled"] as? Boolean ?: true
+        val controllerHintsEnabled = obj["controllerHintsEnabled"] as? Boolean ?: true
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -382,7 +394,8 @@ object SettingsBackup {
             spaceSeekEnabled,
             hardwareSoundEnabled,
             showHardwareKeys,
-            floatingButtonEnabled
+            floatingButtonEnabled,
+            controllerHintsEnabled
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

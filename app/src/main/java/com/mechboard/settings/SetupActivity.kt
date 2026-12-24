@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
@@ -55,6 +56,7 @@ import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.PackRepository
 import com.mechboard.pack.PackZip
 import com.mechboard.render.BuiltinThemes
+import com.mechboard.render.ControllerIcons
 import com.mechboard.render.FloatingKeyboardPolicy
 import com.mechboard.render.KeyboardToolbar
 import com.mechboard.render.MechKeyboardView
@@ -173,6 +175,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var floatingStatus: TextView
     private lateinit var floatingEnabledSwitch: CheckBox
     private lateinit var controllerStatus: TextView
+    private lateinit var controllerRows: LinearLayout
+    private lateinit var controllerHintsSwitch: CheckBox
+    private val controllerButtons = LinkedHashMap<ControllerAction, Button>()
     private var controllerListening: ControllerAction? = null
     private var swallowBackUp = false
 
@@ -1221,6 +1226,16 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             palette.shiftOneShot.text
         )
         previewToolbar.setNumberRow(shared.numberRowEnabled)
+        val bindings = store.controllerBindings()
+        val hintsOn = shared.controllerHintsEnabled
+        previewView.setControllerHints(
+            ControllerIcons.keyHints(bindings),
+            ControllerIcons.forKeyCode(bindings.keyCode(ControllerAction.NAV_PRESS)),
+            hintsOn
+        )
+        previewToolbar.setControllerModeHint(
+            if (hintsOn) ControllerIcons.forKeyCode(bindings.keyCode(ControllerAction.MODE_SELECT)) else null
+        )
         refreshKeyColorChoices(palette)
     }
 
@@ -1764,50 +1779,75 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             .show()
     }
 
-    private fun controllerButtonRows(): List<Pair<Int, ControllerAction>> = listOf(
-        R.id.btnCtrlSend to ControllerAction.SEND,
-        R.id.btnCtrlDelete to ControllerAction.DELETE,
-        R.id.btnCtrlEmoji to ControllerAction.EMOJI,
-        R.id.btnCtrlSpace to ControllerAction.SPACE,
-        R.id.btnCtrlShift to ControllerAction.SHIFT
-    )
-
     private fun bindControllerControls() {
         controllerStatus = findViewById(R.id.controllerStatus)
-        for ((id, action) in controllerButtonRows()) {
-            findViewById<Button>(id).setOnClickListener { startControllerRebind(action) }
+        controllerRows = findViewById(R.id.controllerRows)
+        controllerHintsSwitch = findViewById(R.id.controllerHintsSwitch)
+        controllerRows.removeAllViews()
+        controllerButtons.clear()
+        val density = resources.displayMetrics.density
+        for (action in ControllerAction.entries) {
+            val button = Button(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (4 * density).toInt() }
+                typeface = Typeface.MONOSPACE
+                text = action.label
+            }
+            button.setOnClickListener { startControllerRebind(action) }
+            controllerRows.addView(button)
+            controllerButtons[action] = button
+        }
+        controllerHintsSwitch.isChecked = store.keyboardSettings().controllerHintsEnabled
+        controllerHintsSwitch.setOnCheckedChangeListener { _, checked ->
+            store.saveControllerHintsEnabled(checked)
+            applySharedToPreview()
         }
         findViewById<Button>(R.id.btnCtrlReset).setOnClickListener {
             store.resetControllerBindings()
             controllerListening = null
             refreshControllerButtons()
-            controllerStatus.text = "Controller bindings reset to defaults: A Send, X Delete, Y Emoji, R1 Space, L1 Shift."
+            applySharedToPreview()
+            controllerStatus.text = "Controller bindings reset to defaults."
         }
         refreshControllerButtons()
-        controllerStatus.text = "Tap a row, then press a controller button. Touch typing still works when the controller is not connected."
+        controllerStatus.text = "Tap a row, then press a controller button. Left stick or D-pad moves the key highlight. The Type selected key button types the highlighted key. Touch typing still works when the controller is not connected."
     }
 
     private fun controllerEvent(event: KeyEvent): Boolean {
         val source = event.source
         return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
             (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
     }
 
-    private fun controllerKeyName(code: Int): String {
-        val raw = try {
-            KeyEvent.keyCodeToString(code)
+    private fun controllerKeyName(code: Int): String = when (code) {
+        ControllerAction.KEYCODE_BUTTON_A -> "A"
+        ControllerAction.KEYCODE_BUTTON_B -> "B"
+        ControllerAction.KEYCODE_BUTTON_X -> "X"
+        ControllerAction.KEYCODE_BUTTON_Y -> "Y"
+        ControllerAction.KEYCODE_BUTTON_L1 -> "L1 / LB"
+        ControllerAction.KEYCODE_BUTTON_R1 -> "R1 / RB"
+        ControllerAction.KEYCODE_BUTTON_L2 -> "L2 / LT"
+        ControllerAction.KEYCODE_BUTTON_R2 -> "R2 / RT"
+        ControllerAction.KEYCODE_BUTTON_THUMBL -> "Left stick click"
+        ControllerAction.KEYCODE_BUTTON_THUMBR -> "Right stick click"
+        ControllerAction.KEYCODE_BUTTON_START -> "Start / Menu"
+        ControllerAction.KEYCODE_BUTTON_SELECT -> "Select / View"
+        ControllerAction.KEYCODE_BUTTON_MODE -> "Mode"
+        else -> try {
+            KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_")
         } catch (_: Exception) {
             "KEYCODE_$code"
         }
-        return raw.removePrefix("KEYCODE_")
     }
 
     private fun refreshControllerButtons() {
         if (!::controllerStatus.isInitialized) return
         val bindings = store.controllerBindings()
         val listening = controllerListening
-        for ((id, action) in controllerButtonRows()) {
-            val button = findViewById<Button>(id)
+        for ((action, button) in controllerButtons) {
             button.text = if (action == listening) {
                 "${action.label.uppercase()}: press a controller button..."
             } else {
@@ -1834,6 +1874,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                     controllerStatus.text = "Rebind canceled."
                     return true
                 }
+                if (fromController && event.keyCode in ControllerAction.navigationKeyCodes) {
+                    controllerStatus.text = "D-pad and left stick move the key highlight. Press another controller button."
+                    return true
+                }
                 if (fromController) {
                     val before = store.controllerBindings()
                     val usedBy = before.actionFor(event.keyCode)
@@ -1842,6 +1886,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                     store.saveControllerBindings(updated)
                     controllerListening = null
                     refreshControllerButtons()
+                    applySharedToPreview()
                     val message = "Bound ${listening.label} to ${controllerKeyName(event.keyCode)}."
                     controllerStatus.text = if (swapped && usedBy != null) {
                         "$message Swapped: ${usedBy.label} now uses ${controllerKeyName(updated.keyCode(usedBy))}."

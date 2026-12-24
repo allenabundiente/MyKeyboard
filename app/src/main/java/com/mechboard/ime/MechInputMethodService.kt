@@ -17,6 +17,7 @@ import android.os.SystemClock
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -26,6 +27,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import kotlin.math.abs
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.input.ControllerAction
@@ -43,6 +45,7 @@ import com.mechboard.layout.Layer
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.PackRepository
 import com.mechboard.render.BuiltinThemes
+import com.mechboard.render.ControllerIcons
 import com.mechboard.render.FloatingDragBar
 import com.mechboard.render.FloatingKeyboardPolicy
 import com.mechboard.render.KeyboardToolbar
@@ -95,6 +98,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var currentProfile: FieldProfile = FieldProfile.TEXT
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var backspaceHeld = false
+    private var navStickX: Int = 0
+    private var navStickY: Int = 0
+    private var navStickRepeatAt: Long = 0L
+    private var lastFocusMoveMs: Long = 0L
 
     private val backspaceRepeater = object : Runnable {
         override fun run() {
@@ -349,17 +356,42 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         stopBackspaceRepeat()
+        keyboardView?.clearKeyFocus()
+        navStickX = 0
+        navStickY = 0
         super.onFinishInputView(finishingInput)
     }
 
     private fun isControllerEvent(event: KeyEvent): Boolean {
         val source = event.source
         return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
             (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+    }
+
+    /** True for controller motion events, including left stick and D-pad hat axes. */
+    private fun isControllerMotion(event: MotionEvent): Boolean {
+        val source = event.source
+        return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||
+            (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+    }
+
+    private fun navigationDirection(keyCode: Int): Pair<Int, Int> = when (keyCode) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> -1 to 0
+        KeyEvent.KEYCODE_DPAD_RIGHT -> 1 to 0
+        KeyEvent.KEYCODE_DPAD_UP -> 0 to -1
+        KeyEvent.KEYCODE_DPAD_DOWN -> 0 to 1
+        else -> 0 to 0
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyDown(keyCode, event)
+        if (keyCode in ControllerAction.navigationKeyCodes) {
+            val (dx, dy) = navigationDirection(keyCode)
+            navigateFocus(dx, dy, event.repeatCount > 0)
+            return true
+        }
         val action = settingsStore.controllerBindings().actionFor(keyCode)
             ?: return super.onKeyDown(keyCode, event)
         // Guard holds on toggle and submit actions. Delete repeats while held.
@@ -371,8 +403,65 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
         if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyUp(keyCode, event)
         // Consume the key up for handled buttons so the app below does not get it.
+        if (keyCode in ControllerAction.navigationKeyCodes) return true
         if (settingsStore.controllerBindings().actionFor(keyCode) != null) return true
         return super.onKeyUp(keyCode, event)
+    }
+
+    /**
+     * Left stick and D-pad hat axes move the key highlight. A stick that stays
+     * pushed repeats the move after a short delay, like a held D-pad button.
+     */
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!isInputViewShown || !isControllerMotion(event)) return super.onGenericMotionEvent(event)
+        if (event.action != MotionEvent.ACTION_MOVE) return super.onGenericMotionEvent(event)
+        val hatX = event.getAxisValue(MotionEvent.AXIS_HAT_X)
+        val hatY = event.getAxisValue(MotionEvent.AXIS_HAT_Y)
+        val stickX = event.getAxisValue(MotionEvent.AXIS_X)
+        val stickY = event.getAxisValue(MotionEvent.AXIS_Y)
+        val x = when {
+            abs(hatX) > HAT_THRESHOLD -> hatX
+            abs(stickX) > STICK_THRESHOLD -> stickX
+            else -> 0f
+        }
+        val y = when {
+            abs(hatY) > HAT_THRESHOLD -> hatY
+            abs(stickY) > STICK_THRESHOLD -> stickY
+            else -> 0f
+        }
+        val dirX = when {
+            abs(x) > abs(y) && x < 0f -> -1
+            abs(x) > abs(y) && x > 0f -> 1
+            else -> 0
+        }
+        val dirY = when {
+            abs(y) >= abs(x) && y < 0f -> -1
+            abs(y) >= abs(x) && y > 0f -> 1
+            else -> 0
+        }
+        val now = SystemClock.uptimeMillis()
+        if (dirX != navStickX || dirY != navStickY) {
+            navStickX = dirX
+            navStickY = dirY
+            if (dirX != 0 || dirY != 0) {
+                navigateFocus(dirX, dirY, repeated = false)
+                navStickRepeatAt = now + STICK_REPEAT_DELAY_MS
+            }
+        } else if ((dirX != 0 || dirY != 0) && now >= navStickRepeatAt) {
+            navigateFocus(dirX, dirY, repeated = true)
+            navStickRepeatAt = now + STICK_REPEAT_INTERVAL_MS
+        }
+        return true
+    }
+
+    private fun navigateFocus(dx: Int, dy: Int, repeated: Boolean) {
+        if (dx == 0 && dy == 0) return
+        val now = SystemClock.uptimeMillis()
+        val minGap = if (repeated) FOCUS_REPEAT_MIN_MS else FOCUS_MOVE_MIN_MS
+        if (now - lastFocusMoveMs < minGap) return
+        lastFocusMoveMs = now
+        keyboardView?.moveFocus(dx, dy)
+        feedback?.triggerPopupTick()
     }
 
     private fun handleControllerAction(action: ControllerAction) {
@@ -394,7 +483,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                     syncView(forceLayer = true)
                     return
                 }
-                ControllerAction.SHIFT -> return
+                else -> return
             }
         }
         when (action) {
@@ -404,6 +493,13 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                     now
                 )
                 feedback?.triggerPress("accent")
+            }
+            ControllerAction.NAV_PRESS -> {
+                keyboardView?.activateFocusedKey()
+            }
+            ControllerAction.MODE_SELECT -> {
+                cycleKeyboardMode()
+                feedback?.triggerPress("modifier")
             }
             ControllerAction.DELETE -> {
                 controller.backspace()
@@ -435,8 +531,39 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 )
                 feedback?.triggerPress("modifier")
             }
+            ControllerAction.LAYER_SWITCH -> {
+                val toNumbers = controller.layer == Layer.LETTERS
+                controller.handleKey(
+                    KeySpec(
+                        id = "ctrl_layer",
+                        label = if (toNumbers) "123" else "ABC",
+                        action = if (toNumbers) KeyAction.LAYER_NUMBERS else KeyAction.LAYER_LETTERS,
+                        category = "modifier"
+                    ),
+                    now
+                )
+                feedback?.triggerPress("modifier")
+            }
+            ControllerAction.CURSOR_LEFT -> {
+                controller.moveCursor(-1)
+                feedback?.triggerPopupTick()
+            }
+            ControllerAction.CURSOR_RIGHT -> {
+                controller.moveCursor(1)
+                feedback?.triggerPopupTick()
+            }
         }
         syncView(forceLayer = action == ControllerAction.EMOJI)
+    }
+
+    /** Controller mode button: normal, split, floating, then normal again. */
+    private fun cycleKeyboardMode() {
+        val orientation = settingsStore.currentOrientation()
+        val current = settingsStore.orientationSettings(orientation)
+        val next = SettingsLimits.nextMode(current.mode)
+        settingsStore.saveOrientationSettings(orientation, current.copy(mode = next))
+        keyboardView?.clearKeyFocus()
+        keyboardView?.let { applyViewSettings(it, forceLayer = true) }
     }
 
     override fun onKeyDown(key: KeySpec) {
@@ -552,6 +679,19 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         toolbar?.setMode(keyboardMode)
         toolbar?.setOneHanded(appliedOneHanded)
         toolbar?.setNumberRow(shared.numberRowEnabled)
+        val controllerBindings = settingsStore.controllerBindings()
+        view.setControllerHints(
+            ControllerIcons.keyHints(controllerBindings),
+            ControllerIcons.forKeyCode(controllerBindings.keyCode(ControllerAction.NAV_PRESS)),
+            shared.controllerHintsEnabled
+        )
+        toolbar?.setControllerModeHint(
+            if (shared.controllerHintsEnabled) {
+                ControllerIcons.forKeyCode(controllerBindings.keyCode(ControllerAction.MODE_SELECT))
+            } else {
+                null
+            }
+        )
         dragBar?.setColors(palette.chassisBg, palette.colorsFor("alpha", "alpha").face)
         applyPanelAppearance(palette, floating)
         applyPanelLayout(force = true)
@@ -949,6 +1089,15 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         feedback?.release()
         feedback = null
         super.onDestroy()
+    }
+
+    private companion object {
+        const val STICK_THRESHOLD = 0.6f
+        const val HAT_THRESHOLD = 0.5f
+        const val FOCUS_MOVE_MIN_MS = 40L
+        const val FOCUS_REPEAT_MIN_MS = 110L
+        const val STICK_REPEAT_DELAY_MS = 380L
+        const val STICK_REPEAT_INTERVAL_MS = 150L
     }
 
     private inner class AndroidEditorBridge : EditorBridge {

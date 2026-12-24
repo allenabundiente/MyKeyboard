@@ -11,12 +11,19 @@ class ControllerBindingsTest {
     fun defaultsMatchTheGuide() {
         val b = ControllerBindings.defaults()
         assertEquals(ControllerAction.KEYCODE_BUTTON_A, b.keyCode(ControllerAction.SEND))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_THUMBL, b.keyCode(ControllerAction.NAV_PRESS))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_SELECT, b.keyCode(ControllerAction.MODE_SELECT))
         assertEquals(ControllerAction.KEYCODE_BUTTON_X, b.keyCode(ControllerAction.DELETE))
         assertEquals(ControllerAction.KEYCODE_BUTTON_Y, b.keyCode(ControllerAction.EMOJI))
         assertEquals(ControllerAction.KEYCODE_BUTTON_R1, b.keyCode(ControllerAction.SPACE))
         assertEquals(ControllerAction.KEYCODE_BUTTON_L1, b.keyCode(ControllerAction.SHIFT))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_B, b.keyCode(ControllerAction.LAYER_SWITCH))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_L2, b.keyCode(ControllerAction.CURSOR_LEFT))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_R2, b.keyCode(ControllerAction.CURSOR_RIGHT))
         assertEquals(ControllerAction.SEND, b.actionFor(ControllerAction.KEYCODE_BUTTON_A))
-        assertNull(b.actionFor(ControllerAction.KEYCODE_BUTTON_B))
+        assertEquals(ControllerAction.MODE_SELECT, b.actionFor(ControllerAction.KEYCODE_BUTTON_SELECT))
+        assertNull(b.actionFor(ControllerAction.KEYCODE_BUTTON_THUMBR))
+        assertEquals(ControllerAction.entries.size, b.assigned.size)
         assertTrue(b.isValid())
     }
 
@@ -25,7 +32,7 @@ class ControllerBindingsTest {
         val b = ControllerBindings.defaults().withBinding(ControllerAction.SEND, 108)
         assertEquals(108, b.keyCode(ControllerAction.SEND))
         assertEquals(ControllerAction.DELETE, b.actionFor(ControllerAction.KEYCODE_BUTTON_X))
-        assertEquals(5, b.assigned.size)
+        assertEquals(ControllerAction.entries.size, b.assigned.size)
         assertTrue(b.isValid())
     }
 
@@ -53,5 +60,13 @@ class ControllerBindingsTest {
     fun badCodesAreIgnored() {
         val b = ControllerBindings.defaults().withBinding(ControllerAction.SEND, 0)
         assertEquals(ControllerAction.KEYCODE_BUTTON_A, b.keyCode(ControllerAction.SEND))
+    }
+
+    @Test
+    fun modeCycleGoesNormalSplitFloatingThenNormal() {
+        assertEquals("split", com.mechboard.settings.SettingsLimits.nextMode("whole"))
+        assertEquals("floating", com.mechboard.settings.SettingsLimits.nextMode("split"))
+        assertEquals("whole", com.mechboard.settings.SettingsLimits.nextMode("floating"))
+        assertEquals("split", com.mechboard.settings.SettingsLimits.nextMode("bogus"))
     }
 }

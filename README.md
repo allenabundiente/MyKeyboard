@@ -64,15 +64,22 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   search box, type letters with the normal keys, then tap an emoji. Only emoji recents
   and the chosen tone are saved; typed search text is not stored. The PASTE key reads
   the clipboard once and commits its text. Nothing is stored.
-- Game controller: a gamepad or D-pad controls the keyboard while it is visible.
-  Defaults: A = Send / Enter, X = Delete, Y = Emoji panel, R1 = Space, L1 = Shift.
-  Change them in the GAME CONTROLLER section of the settings screen: tap a row, then
-  press a controller button. If the button is already used, the two bindings swap.
-  RESET CONTROLLER BINDINGS TO DEFAULTS clears all custom bindings. Held buttons do not
-  repeat Send, Emoji or Shift. Button up events for handled buttons are consumed too, so
-  the app underneath does not get them. Touch typing still works when the controller is
-  off or disconnected. Controller bindings are kept in device-protected storage and are
-  not part of the settings backup file.
+- Game controller: a gamepad, Joy-Con pair or D-pad controls the keyboard while it is
+  visible. The left stick and D-pad move a highlight between keys (hold to repeat). The
+  default bindings are: A = Send / Enter, B = Numbers / letters layer, X = Delete,
+  Y = Emoji panel, R1 = Space, L1 = Shift, left stick click = type the highlighted key,
+  Select / View = switch keyboard mode (normal, split, floating), L2 = cursor left,
+  R2 = cursor right. Change them in the GAME CONTROLLER section of the settings screen:
+  tap a row, then press a controller button. If the button is already used, the two
+  bindings swap. D-pad and stick navigation stay fixed. The controller hints switch
+  shows or hides small button icons on keys and in the toolbar. RESET CONTROLLER
+  BINDINGS TO DEFAULTS clears all custom bindings. Held buttons do not repeat Send,
+  Emoji or Shift. Button up events for handled buttons are consumed too, so the app
+  underneath does not get them. Touch typing still works when the controller is off or
+  disconnected. Controller bindings and the hint switch are kept in device-protected
+  storage and are not part of the settings backup file. Button icons are from the
+  supplied button icon pack in `app/src/main/res/drawable-nodpi/ctrl_*.png`. The left
+  stick click types the highlighted key; the first press shows the highlight if none.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
   jitter, and a 9 ms haptic tick. Sound is off in silent and vibrate mode (ringer mode
   is read with no extra permission). Haptics follow the system haptic setting.
@@ -263,12 +270,12 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.3.0 (versionCode 9)
+- App version 1.4.0 (versionCode 10)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - Standalone debug build: `applicationId com.mechboard.debug`, label
-  "MechBoard Debug v1.3.0". It installs next to the main app as a second keyboard and
+  "MechBoard Debug v1.4.0". It installs next to the main app as a second keyboard and
   does not replace it. Build with `./gradlew assembleDebugStandalone`; output:
   `app/build/outputs/apk/debugStandalone/app-debugStandalone.apk`.
 - JDK 17 or newer (built with Temurin 21)

@@ -49,7 +49,8 @@ class SettingsStore(context: Context) {
             spaceSeekEnabled = readBool(KEY_SPACE_SEEK, true),
             hardwareSoundEnabled = readBool(KEY_HARDWARE_SOUND, true),
             showHardwareKeys = readBool(KEY_SHOW_HARDWARE_KEYS, true),
-            floatingButtonEnabled = readBool(KEY_FLOATING_ENABLED, true)
+            floatingButtonEnabled = readBool(KEY_FLOATING_ENABLED, true),
+            controllerHintsEnabled = readBool(KEY_CONTROLLER_HINTS, true)
         )
     }
 
@@ -112,6 +113,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_HARDWARE_SOUND, shared.hardwareSoundEnabled)
             .putBoolean(KEY_SHOW_HARDWARE_KEYS, shared.showHardwareKeys)
             .putBoolean(KEY_FLOATING_ENABLED, shared.floatingButtonEnabled)
+            .putBoolean(KEY_CONTROLLER_HINTS, shared.controllerHintsEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -167,6 +169,11 @@ class SettingsStore(context: Context) {
     /** Show the floating button when an external keyboard is connected. */
     fun saveFloatingButtonEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_FLOATING_ENABLED, enabled).apply()
+    }
+
+    /** Show controller button hints on keys and in the toolbar. */
+    fun saveControllerHintsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CONTROLLER_HINTS, enabled).apply()
     }
 
     /** Controller button bindings. Missing or bad values fall back to the defaults. */
@@ -422,6 +429,7 @@ class SettingsStore(context: Context) {
         const val KEY_HARDWARE_SOUND = "hardware_sound_enabled"
         const val KEY_SHOW_HARDWARE_KEYS = "show_hardware_keys"
         const val KEY_FLOATING_ENABLED = "floating_button_enabled"
+        const val KEY_CONTROLLER_HINTS = "controller_hints_enabled"
         const val KEY_FLOATING_BUTTON_X = "floating_button_x"
         const val KEY_FLOATING_BUTTON_Y = "floating_button_y"
         val PACKAGE_PATTERN = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")

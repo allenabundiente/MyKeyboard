@@ -120,6 +120,16 @@ class MechKeyboardView(context: Context) : View(context) {
     private var editDragX: Float = 0f
     private var editDragY: Float = 0f
 
+    // Controller support: a key highlight moved by the left stick or D-pad, and
+    // small controller button icons drawn on keys as hints.
+    private var focusIndex: Int = -1
+    private var hintIcons: Map<KeyAction, Int> = emptyMap()
+    private var focusPressIconRes: Int? = null
+    private var controllerHintsEnabled: Boolean = true
+    private var hintBitmaps: Array<Bitmap?> = emptyArray()
+    private var focusPressBitmap: Bitmap? = null
+    private val controllerIconCache = HashMap<Int, Bitmap?>()
+
     private val density = resources.displayMetrics.density
     private val paddingPx = PADDING_DP * density
     private var maxTravelPx = theme.pressTravelDp * density
@@ -344,6 +354,7 @@ class MechKeyboardView(context: Context) : View(context) {
     fun setLayer(newLayer: LayerSpec) {
         val rowCountChanged = layerSpec.rows.size != newLayer.rows.size
         layerSpec = newLayer
+        focusIndex = -1
         if (rowCountChanged) requestLayout()
         recomputeLayout()
         invalidate()
@@ -472,6 +483,139 @@ class MechKeyboardView(context: Context) : View(context) {
         invalidate()
     }
 
+    /**
+     * Sets the controller hints: key action to icon drawable, the icon for the
+     * button that types the highlighted key, and whether hints are drawn at all.
+     */
+    fun setControllerHints(hints: Map<KeyAction, Int>, focusIconRes: Int?, enabled: Boolean) {
+        if (hintIcons == hints && focusPressIconRes == focusIconRes && controllerHintsEnabled == enabled) return
+        hintIcons = hints
+        focusPressIconRes = focusIconRes
+        controllerHintsEnabled = enabled
+        focusPressBitmap = if (enabled) loadControllerIcon(focusIconRes) else null
+        updateHintBitmaps()
+        invalidate()
+    }
+
+    /** Moves the key highlight one step. The first call shows it on a center key. */
+    fun moveFocus(dx: Int, dy: Int): Boolean {
+        if (editMode || keyCount == 0) return false
+        if (focusIndex !in 0 until keyCount) {
+            focusIndex = nearestKeyToCenter()
+            invalidate()
+            return true
+        }
+        if (dx == 0 && dy == 0) return true
+        val cur = focusIndex
+        val cx = (kl[cur] + kr[cur]) * 0.5f
+        val cy = (kt[cur] + kb[cur]) * 0.5f
+        var best = -1
+        var bestScore = Float.MAX_VALUE
+        for (i in 0 until keyCount) {
+            if (i == cur) continue
+            val ix = (kl[i] + kr[i]) * 0.5f
+            val iy = (kt[i] + kb[i]) * 0.5f
+            val ddx = ix - cx
+            val ddy = iy - cy
+            if (dx < 0 && ddx > -1f) continue
+            if (dx > 0 && ddx < 1f) continue
+            if (dy < 0 && ddy > -1f) continue
+            if (dy > 0 && ddy < 1f) continue
+            // Stay in the key's row or column so the highlight moves one step.
+            if (dx != 0 && abs(ddx) < abs(ddy)) continue
+            if (dy != 0 && abs(ddy) < abs(ddx)) continue
+            val score = if (dx != 0) abs(ddx) + abs(ddy) * 3f else abs(ddy) + abs(ddx) * 3f
+            if (score < bestScore) {
+                bestScore = score
+                best = i
+            }
+        }
+        if (best >= 0 && best != focusIndex) {
+            focusIndex = best
+            invalidate()
+        }
+        return true
+    }
+
+    /** Clears the controller key highlight. */
+    fun clearKeyFocus() {
+        if (focusIndex == -1) return
+        focusIndex = -1
+        invalidate()
+    }
+
+    /**
+     * Types the highlighted key. Returns false when no key is highlighted yet;
+     * the first call then shows the highlight.
+     */
+    fun activateFocusedKey(): Boolean {
+        if (editMode || keyCount == 0) return false
+        if (focusIndex !in 0 until keyCount) {
+            focusIndex = nearestKeyToCenter()
+            invalidate()
+            return false
+        }
+        val idx = focusIndex
+        val spec = specs[idx] ?: return false
+        pressedCount[idx]++
+        invalidate()
+        if (spec.action == KeyAction.SPACE) {
+            listener?.onSpaceTap(spec)
+        } else {
+            listener?.onKeyDown(spec)
+        }
+        // Spring the key cap back after a short visual press.
+        postDelayed({
+            if (idx in 0 until keyCount) {
+                if (pressedCount[idx] > 0) pressedCount[idx]--
+                listener?.onKeyUp(spec)
+                invalidate()
+            }
+        }, CONTROLLER_PRESS_MS)
+        return true
+    }
+
+    private fun nearestKeyToCenter(): Int {
+        if (keyCount == 0) return -1
+        val cx = width * 0.5f
+        val cy = height * 0.55f
+        var best = 0
+        var bestDist = Float.MAX_VALUE
+        for (i in 0 until keyCount) {
+            val dx = (kl[i] + kr[i]) * 0.5f - cx
+            val dy = (kt[i] + kb[i]) * 0.5f - cy
+            val dist = dx * dx + dy * dy
+            if (dist < bestDist) {
+                bestDist = dist
+                best = i
+            }
+        }
+        return best
+    }
+
+    private fun updateHintBitmaps() {
+        val n = keyCount
+        val next = arrayOfNulls<Bitmap>(n)
+        if (controllerHintsEnabled) {
+            for (i in 0 until n) {
+                next[i] = loadControllerIcon(hintIcons[specs[i]?.action])
+            }
+        }
+        hintBitmaps = next
+    }
+
+    private fun loadControllerIcon(resId: Int?): Bitmap? {
+        if (resId == null || resId == 0) return null
+        if (controllerIconCache.containsKey(resId)) return controllerIconCache[resId]
+        val bmp = try {
+            BitmapFactory.decodeResource(resources, resId)
+        } catch (_: Exception) {
+            null
+        }
+        controllerIconCache[resId] = bmp
+        return bmp
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val rowCount = layerSpec.rows.size.coerceAtLeast(1)
@@ -545,6 +689,8 @@ class MechKeyboardView(context: Context) : View(context) {
         skirtColors = IntArray(n)
         textColors = IntArray(n)
         keyBitmaps = Array(n) { i -> loadKeyBitmap(specs[i]?.customImage) }
+        updateHintBitmaps()
+        if (focusIndex >= n) focusIndex = -1
         labels = arrayOfNulls(n)
         textSizes = FloatArray(n)
         pressedCount = IntArray(n)
@@ -751,12 +897,49 @@ class MechKeyboardView(context: Context) : View(context) {
                 canvas.drawText(drawLabel, scratch.centerX(), baseline, textPaint)
             }
 
+            // 3b. Controller button hint at the bottom-right corner of the key.
+            if (controllerHintsEnabled) {
+                val hint = hintBitmaps.getOrNull(i)
+                if (hint != null && !hint.isRecycled) {
+                    val keyW = kr[i] - kl[i]
+                    val keyH = kb[i] - kt[i]
+                    val size = (keyH * 0.32f).coerceAtMost(keyW * 0.28f)
+                        .coerceAtMost(20f * density).coerceAtLeast(8f * density)
+                    val pad = 3f * density
+                    val left = kr[i] - pad - size
+                    val top = kb[i] + offset - pad - size
+                    scratch.set(left, top, left + size, top + size)
+                    canvas.drawBitmap(hint, null, scratch, bitmapPaint)
+                    scratch.set(kl[i], kt[i] + offset, kr[i], kb[i] + offset)
+                }
+            }
+
             // 4. Small dot marks keys that have hidden long-press symbols.
             if (spec != null && spec.action == KeyAction.CHARACTER && spec.altCodes.isNotEmpty()) {
                 ledPaint.color = (textColors[i] and 0x00FFFFFF) or 0xB0000000.toInt()
                 val dotX = kr[i] - 5.5f * density
                 val dotY = kt[i] + offset + 5.5f * density
                 canvas.drawCircle(dotX, dotY, 1.5f * density, ledPaint)
+            }
+        }
+
+        // Controller key highlight moved by the left stick or D-pad.
+        if (focusIndex in 0 until keyCount && !editMode) {
+            val i = focusIndex
+            editSelectPaint.color = theme.shiftOneShot.face
+            scratch.set(kl[i] + 1.5f, kt[i] + 1.5f, kr[i] - 1.5f, kb[i] - 1.5f)
+            canvas.drawRoundRect(scratch, cornerRadiusPx, cornerRadiusPx, editSelectPaint)
+            if (controllerHintsEnabled) {
+                val press = focusPressBitmap
+                if (press != null && !press.isRecycled) {
+                    val keyW = kr[i] - kl[i]
+                    val keyH = kb[i] - kt[i]
+                    val size = (keyH * 0.32f).coerceAtMost(keyW * 0.26f)
+                        .coerceAtMost(20f * density).coerceAtLeast(8f * density)
+                    val pad = 3f * density
+                    scratch.set(kl[i] + pad, kt[i] + pad, kl[i] + pad + size, kt[i] + pad + size)
+                    canvas.drawBitmap(press, null, scratch, bitmapPaint)
+                }
             }
         }
 
@@ -894,6 +1077,9 @@ class MechKeyboardView(context: Context) : View(context) {
         }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN && focusIndex >= 0) {
+                    focusIndex = -1
+                }
                 if (popupActive) finishPopup(commit = false)
                 val idx = event.actionIndex
                 val pid = event.getPointerId(idx)
@@ -1492,6 +1678,7 @@ class MechKeyboardView(context: Context) : View(context) {
         const val LONG_PRESS_MS = 350L
         const val ONE_HANDED_FRACTION = 0.24f
         const val SPACE_SLIDE_STEP_DP = 18f
+        const val CONTROLLER_PRESS_MS = 90L
         const val MAX_ALTERNATES = 12
         private const val POPUP_CELL_W_DP = 32f
         private const val POPUP_CELL_H_DP = 38f

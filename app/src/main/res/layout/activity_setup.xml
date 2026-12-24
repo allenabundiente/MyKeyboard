@@ -213,49 +213,26 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
-            android:text="Use a gamepad with the keyboard. Defaults: A = Send, X = Delete, Y = Emoji, R1 = Space, L1 = Shift. Tap a row, then press a controller button to rebind it. A button that is already used swaps with the old binding."
+            android:text="Use a gamepad or Joy-Con with the keyboard. The left stick and D-pad move the key highlight. Defaults: A = Send, B = Numbers/letters, X = Delete, Y = Emoji, R1 = Space, L1 = Shift, stick click = type highlighted key, Select/View = switch mode (normal, split, floating), L2/R2 = cursor left/right. Tap a row, then press a controller button to rebind it. A button that is already used swaps with the old binding."
             android:textColor="@color/ink_dim"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnCtrlSend"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:fontFamily="monospace"
-            android:text="SEND / ENTER: A" />
-
-        <Button
-            android:id="@+id/btnCtrlDelete"
+        <CheckBox
+            android:id="@+id/controllerHintsSwitch"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:fontFamily="monospace"
-            android:text="DELETE: X" />
+            android:text="Show controller button hints on keys and in the toolbar"
+            android:textColor="@color/key_cream"
+            android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnCtrlEmoji"
+        <LinearLayout
+            android:id="@+id/controllerRows"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:fontFamily="monospace"
-            android:text="EMOJI PANEL: Y" />
-
-        <Button
-            android:id="@+id/btnCtrlSpace"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:fontFamily="monospace"
-            android:text="SPACE: R1" />
-
-        <Button
-            android:id="@+id/btnCtrlShift"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:fontFamily="monospace"
-            android:text="SHIFT: L1" />
+            android:layout_marginTop="2dp"
+            android:orientation="vertical" />
 
         <Button
             android:id="@+id/btnCtrlReset"

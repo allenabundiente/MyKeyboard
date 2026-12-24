@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.mechboard.layout.LayoutConfig
@@ -30,6 +31,7 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
 
     private val density = resources.displayMetrics.density
     private val settingsButton: TextView
+    private val controllerHint: ImageView
     private val modeButtons = LinkedHashMap<String, TextView>()
     private val oneHandButton: TextView
     private val numberButton: TextView
@@ -50,6 +52,17 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         settingsButton = makeButton("SET", "Keyboard settings") { listener?.onSettingsClicked() }
         addView(settingsButton)
         addView(spacer())
+        // Small icon of the controller button that cycles the keyboard mode.
+        controllerHint = ImageView(context).apply {
+            visibility = View.GONE
+            contentDescription = "Controller button for keyboard mode"
+            layoutParams = LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                marginEnd = (2 * density).toInt()
+            }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        addView(controllerHint)
         addModeButton(LayoutConfig.MODE_WHOLE, "NORMAL")
         addModeButton(LayoutConfig.MODE_SPLIT, "SPLIT")
         addModeButton(LayoutConfig.MODE_FLOATING, "FLOAT")
@@ -120,6 +133,16 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         if (numberRowOn == enabled) return
         numberRowOn = enabled
         refresh()
+    }
+
+    /** Drawable icon of the controller mode button, or null to hide the hint. */
+    fun setControllerModeHint(iconRes: Int?) {
+        if (iconRes == null || iconRes == 0) {
+            if (controllerHint.visibility != View.GONE) controllerHint.visibility = View.GONE
+            return
+        }
+        controllerHint.setImageResource(iconRes)
+        if (controllerHint.visibility != View.VISIBLE) controllerHint.visibility = View.VISIBLE
     }
 
     fun setColors(background: Int, text: Int, activeBackground: Int, activeText: Int) {
