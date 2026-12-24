@@ -358,6 +358,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         bindFloatingControls()
         bindControllerControls()
         bindCursorControls()
+        bindChangelogControls()
         keyCustomizations = store.keyCustomizations()
         loadActivePack()
         loadPackList()
@@ -1404,7 +1405,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             NavSection(R.id.sectionTest, "✎", "Test fields", "Test fields"),
             NavSection(R.id.sectionPreview, "▣", "Preview", "Live preview"),
             NavSection(R.id.sectionSettings, "☰", "Keyboard", "Keyboard settings"),
-            NavSection(R.id.sectionPacks, "⇄", "Packs", "Packs and backup")
+            NavSection(R.id.sectionPacks, "⇄", "Packs", "Packs and backup"),
+            NavSection(R.id.sectionChangelog, "▤", "Changelog", "Changelog")
         )
         val density = resources.displayMetrics.density
         navList.removeAllViews()
@@ -2081,6 +2083,34 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         refreshCursorLabels()
         refreshCursorModeButton()
+    }
+
+    /** Builds the in-app changelog, newest release first, from the first build to now. */
+    private fun bindChangelogControls() {
+        val list = findViewById<LinearLayout>(R.id.changelogList)
+        list.removeAllViews()
+        val density = resources.displayMetrics.density
+        for ((index, release) in Changelog.releases.withIndex()) {
+            val header = TextView(this).apply {
+                text = "v${release.version}  ·  ${release.date}"
+                textSize = 15f
+                typeface = Typeface.MONOSPACE
+                setTextColor(0xFF1CA8A3.toInt())
+                setPadding(0, (if (index == 0) 0 else 18 * density).toInt(), 0, (4 * density).toInt())
+            }
+            list.addView(header)
+            for (change in release.changes) {
+                val item = TextView(this).apply {
+                    text = "• $change"
+                    textSize = 13f
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(0xFF9C967B.toInt())
+                    setLineSpacing(0f, 1.15f)
+                    setPadding((2 * density).toInt(), (1 * density).toInt(), 0, (1 * density).toInt())
+                }
+                list.addView(item)
+            }
+        }
     }
 
     /** Updates the cursor mode button. Cursor mode works with assistive touch hidden. */

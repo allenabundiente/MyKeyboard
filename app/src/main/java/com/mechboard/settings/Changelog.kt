@@ -1,0 +1,155 @@
+package com.mechboard.settings
+
+/** One app release shown in the in-app changelog. */
+data class ChangelogRelease(
+    val version: String,
+    val date: String,
+    val changes: List<String>
+)
+
+/**
+ * In-app changelog, newest first, from the first build to now.
+ * Each entry lists changes that a user can see or use.
+ */
+object Changelog {
+    val releases: List<ChangelogRelease> = listOf(
+        ChangelogRelease(
+            "1.5.0",
+            "2026-12-24",
+            listOf(
+                "Controller combos: press two buttons together for one action.",
+                "Buttons can be reused: a combo keeps the single-button actions.",
+                "Cursor mode: the right stick moves a mouse cursor on the screen.",
+                "Mouse left click (A), right click (B, goes back) and scroll wheel click (X, goes home).",
+                "Mouse buttons can be rebound to one button or a combo.",
+                "Left, right and scroll wheel click each have a switch in Cursor settings.",
+                "Autoscroll: press the right stick click, then scroll with the right stick.",
+                "Cursor speed, cursor size and autoscroll speed settings.",
+                "Custom cursor PNG files for main, pointer, loading and autoscroll.",
+                "Cursor mode works when the assistive touch button is hidden.",
+                "Toggle cursor mode and toggle assistive touch from the controller.",
+                "Outside triggers do not run while typing or during keymap setup.",
+                "Device Back and Home do not close the cursor; it stays like a mouse pointer.",
+                "Open recent apps controller action.",
+                "Setup screen uses a sidebar and content panel layout.",
+                "Fixed shared combo buttons firing a second action on release.",
+                "Removed long subtitles from the setup screen.",
+                "Added this changelog screen."
+            )
+        ),
+        ChangelogRelease(
+            "1.4.0",
+            "2026-12-24",
+            listOf(
+                "Left stick and D-pad move the key highlight.",
+                "Left stick click types the highlighted key.",
+                "Controller actions for keyboard mode (normal, split, floating), numbers/letters layer, cursor left and cursor right.",
+                "Controller button icon hints on keys and in the toolbar, with an on/off switch.",
+                "Keymap rows for every controller action.",
+                "Controller hints show only after controller use (controller sense).",
+                "Emoji grid highlight moves with the controller."
+            )
+        ),
+        ChangelogRelease(
+            "1.3.0",
+            "2026-12-24",
+            listOf(
+                "Game controller support with default bindings: A = Send, X = Delete, Y = Emoji, R1 = Space, L1 = Shift.",
+                "Tap a keymap row to rebind a button, or reset all bindings.",
+                "Floating keyboard reports its top edge so the typing area moves above it.",
+                "Fixed insets updates while dragging the floating keyboard.",
+                "Added a standalone debug build with its own app id and version label."
+            )
+        ),
+        ChangelogRelease(
+            "1.2.4",
+            "2026-12-23",
+            listOf(
+                "Show the hidden floating button again with a double press of the Windows/Meta key.",
+                "The setup switch stays in sync with Hide button.",
+                "NearLink keyboard detection also works from a key event."
+            )
+        ),
+        ChangelogRelease(
+            "1.2.3",
+            "2026-12-23",
+            listOf(
+                "External keyboard floating button with Home, Back, voice typing, screenshot and three app shortcuts.",
+                "Floating button plays hardware key sounds and shows the pressed key.",
+                "Floating menu options: typing sounds, show pressed keys, hide button.",
+                "Pick floating app shortcuts and allow the microphone in the setup screen."
+            )
+        ),
+        ChangelogRelease(
+            "1.2.2",
+            "2026-12-23",
+            listOf(
+                "Fixed a startup crash in the setup screen background view."
+            )
+        ),
+        ChangelogRelease(
+            "1.2.1",
+            "2026-12-23",
+            listOf(
+                "Fixed app load hangs: the app backdrop and liquid glass keys now draw a static look without animation loops."
+            )
+        ),
+        ChangelogRelease(
+            "1.2.0",
+            "2026-12-22",
+            listOf(
+                "Frosted glass and liquid glass themes, with a key surface control.",
+                "App glass color themes and a frosted photo background.",
+                "Key font styles, wider key size range, key image size and tint.",
+                "Space bar: tap types a space, slide left or right to seek in the text.",
+                "Clear IME backgrounds and correct one-handed panel alignment.",
+                "Fixed key color, size and image controls and the floating window background."
+            )
+        ),
+        ChangelogRelease(
+            "1.1.0",
+            "2026-12-22",
+            listOf(
+                "Full Unicode emoji panel with categories, search, recent emoji and skin tones.",
+                "Number keys offer fractions and superscript exponents on long press.",
+                "Legend color setting for letters, symbols and words.",
+                "Eight sample themes with border designs and theme JSON import.",
+                "Key photo or icon labels, key remaps and an optional TAB key.",
+                "Top bar one-handed button cycles off, left and right.",
+                "Fixed floating keyboard width, insets, dragging and saved position.",
+                "Debug build has its own app id and label.",
+                "Hidden secondary symbols while typing; show them on long press."
+            )
+        ),
+        ChangelogRelease(
+            "0.2.0",
+            "2026-12-22",
+            listOf(
+                "Top bar with settings, normal/split/floating modes and number row toggle.",
+                "Hold letters for symbol menus; recorded switch sounds.",
+                "Movable floating panel with saved position and larger toolbar targets.",
+                "Ctrl key and Ctrl combos.",
+                "Key press previews show hidden symbols.",
+                "Drag-swap key editor with per-key color and size.",
+                "Version number shown in the setup screen."
+            )
+        ),
+        ChangelogRelease(
+            "0.1.0",
+            "2026-12-22",
+            listOf(
+                "First build: retro mechanical keyboard with four layers, shift states, auto-cap, enter actions and hold-repeat backspace.",
+                "Spring key animation, switch sounds, haptic ticks and long-press accent popup.",
+                "Key sounds mute in silent and vibrate mode.",
+                "Split mode with adjustable gap, row height, system bar insets and per-orientation settings.",
+                "Field layouts for email, URL and password fields.",
+                "Data-only JSON packs and safe zip import with pack themes and sounds.",
+                "Emoji layer, clipboard paste key (skips password fields) and Direct Boot support.",
+                "Test fields, settings JSON export/import and one-handed mode.",
+                "Space bar cursor slide and .com long-press helper.",
+                "Optional offline suggestions and basic autocorrect (off by default, local only).",
+                "Debug and release builds with release signing."
+            )
+        )
+    )
+}

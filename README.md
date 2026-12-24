@@ -112,9 +112,10 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   (FR4 + Kailh Cocoa)" pack by Laika/Raika. See Sound credits below.
   `tools/generate_sounds.py` is an old placeholder generator; running it overwrites
   the current built-in sounds with synthetic samples.
-- Settings screen: a sidebar navigation with nine sections (Setup, App look, Assistive
-  touch, Controller, Cursor, Test fields, Preview, Keyboard, Packs) and a content panel
-  on the right. The active row has a colored pill outline. Setup has enable/select
+- Settings screen: a sidebar navigation with ten sections (Setup, App look, Assistive
+  touch, Controller, Cursor, Test fields, Preview, Keyboard, Packs, Changelog) and a
+  content panel on the right. Changelog lists every release from the first build
+  (0.1.0) to now. The active row has a colored pill outline. Setup has enable/select
   buttons and status, App look has app look and keyboard theme (13 built-in themes plus
   imported themes), key font style, key glass effect, legend color, space bar seek
   switch and optional TAB key, Assistive touch has the floating button, Controller has
