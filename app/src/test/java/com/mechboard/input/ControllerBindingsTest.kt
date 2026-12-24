@@ -26,6 +26,12 @@ class ControllerBindingsTest {
         assertEquals(0, b.keyCode(ControllerAction.COPY))
         assertFalse(b.chord(ControllerAction.NUMBER_ROW).isBound)
         assertFalse(b.chord(ControllerAction.PASTE).isBound)
+        assertFalse(b.chord(ControllerAction.RECENT_APPS).isBound)
+        assertEquals(
+            ControllerAction.RECENT_APPS,
+            b.withBinding(ControllerAction.RECENT_APPS, ControllerAction.KEYCODE_BUTTON_MODE)
+                .actionFor(ControllerAction.KEYCODE_BUTTON_MODE)
+        )
         assertEquals(ControllerAction.SEND, b.actionFor(ControllerAction.KEYCODE_BUTTON_A))
         assertEquals(ControllerAction.MODE_SELECT, b.actionFor(ControllerAction.KEYCODE_BUTTON_SELECT))
         assertEquals(ControllerAction.CURSOR_SCROLL, b.actionFor(ControllerAction.KEYCODE_BUTTON_THUMBR))

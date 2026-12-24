@@ -678,6 +678,11 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 requestHideSelf(0)
                 return
             }
+            ControllerAction.RECENT_APPS -> {
+                FloatingButtonService.instance?.openRecentApps()
+                feedback?.triggerPress("modifier")
+                return
+            }
             ControllerAction.SELECT_ALL -> runCtrlCommand(CtrlCommand.SELECT_ALL)
             ControllerAction.COPY -> runCtrlCommand(CtrlCommand.COPY)
             ControllerAction.CUT -> runCtrlCommand(CtrlCommand.CUT)

@@ -58,6 +58,7 @@ enum class ControllerAction(val prefKey: String, val label: String) {
     CURSOR_LEFT("ctrl_cursor_left", "Cursor left"),
     CURSOR_RIGHT("ctrl_cursor_right", "Cursor right"),
     EXIT_KEYBOARD("ctrl_exit_keyboard", "Hide keyboard"),
+    RECENT_APPS("ctrl_recent_apps", "Open recent apps"),
     SELECT_ALL("ctrl_select_all", "Select all"),
     COPY("ctrl_copy", "Copy"),
     CUT("ctrl_cut", "Cut"),

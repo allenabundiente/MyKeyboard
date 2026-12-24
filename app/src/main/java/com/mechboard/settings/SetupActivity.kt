@@ -1832,7 +1832,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             controllerStatus.text = "Controller bindings reset to defaults."
         }
         refreshControllerButtons()
-        controllerStatus.text = "Tap a row to set one button, set a two-button combo or remove the binding. Unbound actions (number row, copy, paste, undo, assistive touch and more) start as not set. Left stick and D-pad move the key highlight, and also move a highlight in the emoji grid. Right stick seeks in the text. A two-button combo fires only when both buttons go down together and waits for release. The assistive touch combo works outside the keyboard too: press it to show or hide the floating button. Open the floating button menu and turn Cursor mode on to use the right stick as a mouse. In cursor mode, press the autoscroll button (right stick click by default) to scroll with the right stick, then press A to stop and click. Cursor mode pauses while the keyboard is shown. Touch typing still works when the controller is not connected."
+        controllerStatus.text = "Tap a row to set one button, set a two-button combo or remove the binding. Unbound actions (number row, copy, paste, undo, assistive touch and more) start as not set. Left stick and D-pad move the key highlight, and also move a highlight in the emoji grid. Right stick seeks in the text. A two-button combo fires only when both buttons go down together and waits for release. The assistive touch and open recent apps bindings work outside the keyboard too. Open the floating button menu and turn Cursor mode on to use the right stick as a mouse. In cursor mode, press the autoscroll button (right stick click by default) to scroll with the right stick, then press A to stop and click. Cursor mode pauses while the keyboard is shown. Touch typing still works when the controller is not connected."
     }
 
     /** Controller mouse cursor: speed, size and custom transparent PNG looks. */
@@ -1995,6 +1995,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     }
 
     private fun controllerEvent(event: KeyEvent): Boolean {
+        if (ControllerAction.isControllerButtonCode(event.keyCode)) return true
         val source = event.source
         return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
             (source and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK ||

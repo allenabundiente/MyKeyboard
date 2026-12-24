@@ -82,9 +82,10 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   combo by itself. If a button is already
   used, the old binding moves to another binding or becomes unbound. Extra actions start
   as "not set" so you can add them: Number row on/off, Hide keyboard, Select all, Copy,
-  Cut, Paste, Undo, Redo, Delete word, Tab and Toggle assistive touch. The assistive
-  touch toggle also works when the keyboard is closed: press its combo (or single
-  button) to show or hide the floating button, and the controller use shows the
+  Cut, Paste, Undo, Redo, Delete word, Tab, Open recent apps and Toggle assistive
+  touch. Open recent apps and the assistive touch toggle also work when the keyboard
+  is closed and in cursor mode: press the button (or combo) to open recent apps or
+  show or hide the floating button, and the controller use shows the
   floating button too. Other controller buttons still go to the app or game while the
   keyboard is closed. D-pad, left stick and right stick
   navigation stay fixed. Controller sense: hints show small button icons on keys and

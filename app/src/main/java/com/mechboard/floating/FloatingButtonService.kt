@@ -196,6 +196,13 @@ class FloatingButtonService : AccessibilityService() {
         refreshVisibility()
     }
 
+    /** Opens the recent apps screen. Works while the keyboard is open or closed. */
+    fun openRecentApps(): Boolean = try {
+        performGlobalAction(GLOBAL_ACTION_RECENTS)
+    } catch (_: Exception) {
+        false
+    }
+
     /**
      * Called by the IME when its window opens or closes. Cursor mode pauses
      * while the keyboard is shown, so keys and controller bindings work normally.
@@ -429,9 +436,10 @@ class FloatingButtonService : AccessibilityService() {
 
     /**
      * Controller keys outside the keyboard: controller use shows the assistive
-     * touch, and the assistive touch combo toggles it. Other controller input
-     * still goes to the app or game. While the keyboard is shown the IME handles
-     * controller bindings; while cursor mode is on the cursor overlay does.
+     * touch, the assistive touch binding toggles it, and the recent apps binding
+     * opens recent apps. Other controller input still goes to the app or game.
+     * While the keyboard is shown the IME handles controller bindings; while
+     * cursor mode is on the cursor overlay does.
      */
     private fun handleControllerKey(event: KeyEvent): Boolean {
         val code = event.keyCode
@@ -462,11 +470,16 @@ class FloatingButtonService : AccessibilityService() {
                 toggleAssistiveTouch()
                 return true
             }
+            if (action == ControllerAction.RECENT_APPS) {
+                openRecentApps()
+                return true
+            }
             // Combo members wait for their partner and never reach the app alone.
             return bindings.isComboMember(code)
         }
-        // Key up: consume keys that belong to a combo or to the assistive touch button.
-        return bindings.isComboMember(code) || bindings.actionFor(code) == ControllerAction.ASSISTIVE_TOUCH
+        // Key up: consume keys that belong to a combo or to a handled button.
+        return bindings.isComboMember(code) || bindings.actionFor(code) == ControllerAction.ASSISTIVE_TOUCH ||
+            bindings.actionFor(code) == ControllerAction.RECENT_APPS
     }
 
     /** True while cursor mode is on but paused for a keyboard. */
@@ -799,6 +812,10 @@ class FloatingButtonService : AccessibilityService() {
 
         override fun onAssistiveTouchToggle() {
             toggleAssistiveTouch()
+        }
+
+        override fun onOpenRecentApps() {
+            openRecentApps()
         }
 
         override fun isClickableAt(x: Int, y: Int): Boolean {

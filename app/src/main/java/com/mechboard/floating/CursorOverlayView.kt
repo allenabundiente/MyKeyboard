@@ -44,6 +44,7 @@ class CursorOverlayView(
         fun onCursorBack()
         fun onExitCursorMode()
         fun onAssistiveTouchToggle()
+        fun onOpenRecentApps()
         fun isClickableAt(x: Int, y: Int): Boolean
         fun cursorBindings(): ControllerBindings
         fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int)
@@ -309,6 +310,10 @@ class CursorOverlayView(
             }
             ControllerAction.CURSOR_SCROLL -> {
                 setAutoscroll(!autoscroll)
+                return
+            }
+            ControllerAction.RECENT_APPS -> {
+                callbacks.onOpenRecentApps()
                 return
             }
             else -> {}
