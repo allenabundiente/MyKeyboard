@@ -507,7 +507,7 @@ class FloatingButtonService : AccessibilityService() {
                 recordActivity("Keyboard: voice typing")
             }
             HardwareShortcut.BACK -> {
-                performGlobalAction(GLOBAL_ACTION_BACK)
+                performGlobalBack()
                 recordActivity("Keyboard: Back")
             }
             HardwareShortcut.HOME -> {
@@ -931,6 +931,49 @@ class FloatingButtonService : AccessibilityService() {
         return (location[0] + x) to (location[1] + y)
     }
 
+    /**
+     * Sends Back to the app below. The cursor overlay keeps key focus, so a
+     * normal global Back would come back to the overlay. Drop its focus for a
+     * moment, send Back, then give the focus back to the cursor.
+     */
+    private fun performGlobalBack() {
+        val view = cursorView
+        val params = view?.layoutParams as? WindowManager.LayoutParams
+        if (view == null || params == null) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            return
+        }
+        val oldFlags = params.flags
+        params.flags = oldFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val updated = try {
+            windowManager.updateViewLayout(view, params)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!updated) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            return
+        }
+        view.clearFocus()
+        mainHandler.postDelayed({
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            mainHandler.postDelayed({
+                val current = cursorView
+                if (current === view) {
+                    val currentParams = current.layoutParams as? WindowManager.LayoutParams
+                    if (currentParams != null) {
+                        currentParams.flags = oldFlags
+                        try {
+                            windowManager.updateViewLayout(current, currentParams)
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }, BACK_FOCUS_RESTORE_MS)
+        }, BACK_FOCUS_RELEASE_MS)
+    }
+
     /** Text for the in-app diagnostics screen. */
     fun diagnosticsText(): String {
         val last = if (lastControllerActivity.isEmpty()) {
@@ -950,6 +993,7 @@ class FloatingButtonService : AccessibilityService() {
             append("Cursor mode: ").append(cursorModeLabel(cursorMode)).append('\n')
             append("Cursor overlay: ").append(if (cursorView != null) "shown" else "hidden").append('\n')
             append("Cursor pause: ").append(pause).append('\n')
+            append("Cursor stick: ").append(if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick").append('\n')
             append("Controller connected: ").append(if (controllerConnected) "yes" else "no").append('\n')
             append("External keyboard connected: ").append(if (keyboardConnected) "yes" else "no").append('\n')
             append("Last controller or shortcut action: ").append(last)
@@ -1168,7 +1212,7 @@ class FloatingButtonService : AccessibilityService() {
         }
 
         override fun onCursorBack() {
-            performGlobalAction(GLOBAL_ACTION_BACK)
+            performGlobalBack()
         }
 
         override fun onCursorHome() {
@@ -1217,6 +1261,8 @@ class FloatingButtonService : AccessibilityService() {
         override fun isMouseDoubleEnabled(): Boolean = store.keyboardSettings().mouseDoubleEnabled
 
         override fun isMouseRightMenu(): Boolean = store.keyboardSettings().mouseRightMenu
+
+        override fun isLeftStickCursor(): Boolean = store.keyboardSettings().cursorLeftStick
 
         override fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int) {
             scrollAtCursor(vertical, horizontal, x, y)
@@ -1399,7 +1445,7 @@ class FloatingButtonService : AccessibilityService() {
         }
         addCell(row1, "BACK") {
             hideMenu()
-            performGlobalAction(GLOBAL_ACTION_BACK)
+            performGlobalBack()
         }
         addCell(row1, "VOICE") { startVoiceTyping() }
         addCell(row1, "SHOT") { takeScreenshot() }
@@ -1734,6 +1780,8 @@ class FloatingButtonService : AccessibilityService() {
         private const val CURSOR_SLOT_SCROLL = "scroll"
         private const val CURSOR_CLICK_MS = 60L
         private const val DOUBLE_TAP_GAP_MS = 80L
+        private const val BACK_FOCUS_RELEASE_MS = 90L
+        private const val BACK_FOCUS_RESTORE_MS = 220L
         private const val LONG_PRESS_MS = 650L
         private const val DRAG_SEGMENT_MS = 140L
         private const val DRAG_END_MS = 50L

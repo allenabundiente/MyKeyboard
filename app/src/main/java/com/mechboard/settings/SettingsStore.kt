@@ -61,7 +61,8 @@ class SettingsStore(context: Context) {
             mouseRightEnabled = readBool(KEY_MOUSE_RIGHT, true),
             mouseWheelEnabled = readBool(KEY_MOUSE_WHEEL, true),
             mouseRightMenu = readBool(KEY_MOUSE_RIGHT_MENU, false),
-            mouseDoubleEnabled = readBool(KEY_MOUSE_DOUBLE, true)
+            mouseDoubleEnabled = readBool(KEY_MOUSE_DOUBLE, true),
+            cursorLeftStick = readBool(KEY_CURSOR_LEFT_STICK, false)
         )
     }
 
@@ -136,6 +137,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MOUSE_WHEEL, shared.mouseWheelEnabled)
             .putBoolean(KEY_MOUSE_RIGHT_MENU, shared.mouseRightMenu)
             .putBoolean(KEY_MOUSE_DOUBLE, shared.mouseDoubleEnabled)
+            .putBoolean(KEY_CURSOR_LEFT_STICK, shared.cursorLeftStick)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -280,6 +282,11 @@ class SettingsStore(context: Context) {
     /** Double click in cursor mode. */
     fun saveMouseDoubleEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MOUSE_DOUBLE, enabled).apply()
+    }
+
+    /** Use the left joystick instead of the right joystick to move the cursor. */
+    fun saveCursorLeftStick(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CURSOR_LEFT_STICK, enabled).apply()
     }
 
     /** Cursor mode is remembered across service restarts and reboots. */
@@ -612,6 +619,7 @@ class SettingsStore(context: Context) {
         const val KEY_MOUSE_WHEEL = "mouse_wheel_enabled"
         const val KEY_MOUSE_RIGHT_MENU = "mouse_right_menu"
         const val KEY_MOUSE_DOUBLE = "mouse_double_enabled"
+        const val KEY_CURSOR_LEFT_STICK = "cursor_left_stick"
         const val KEY_CURSOR_ON = "cursor_mode_on"
         const val CURSOR_DIR = "cursor"
         val CURSOR_SLOTS = listOf("main", "pointer", "loading", "scroll")

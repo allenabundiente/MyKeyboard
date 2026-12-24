@@ -340,7 +340,8 @@ class SettingsModelTest {
         val shared = KeyboardSettings(
             mouseRightMenu = true,
             mouseDoubleEnabled = false,
-            controllerHintsEnabled = false
+            controllerHintsEnabled = false,
+            cursorLeftStick = true
         )
         val bindings = ControllerBindings.defaults()
             .withoutBinding(ControllerAction.MOUSE_WHEEL)
@@ -363,6 +364,7 @@ class SettingsModelTest {
         org.junit.Assert.assertTrue(decoded.shared.mouseRightMenu)
         org.junit.Assert.assertFalse(decoded.shared.mouseDoubleEnabled)
         org.junit.Assert.assertFalse(decoded.shared.controllerHintsEnabled)
+        org.junit.Assert.assertTrue(decoded.shared.cursorLeftStick)
         assertEquals(bindings, decoded.controllerBindings)
         assertEquals(shortcuts, decoded.hardwareShortcuts)
         org.junit.Assert.assertFalse(decoded.controllerBindings!!.chord(ControllerAction.MOUSE_WHEEL).isBound)
@@ -375,6 +377,7 @@ class SettingsModelTest {
         org.junit.Assert.assertFalse(old.shared.mouseRightMenu)
         org.junit.Assert.assertTrue(old.shared.mouseDoubleEnabled)
         org.junit.Assert.assertTrue(old.shared.controllerHintsEnabled)
+        org.junit.Assert.assertFalse(old.shared.cursorLeftStick)
         org.junit.Assert.assertNull(old.controllerBindings)
         org.junit.Assert.assertNull(old.cursorImages)
         org.junit.Assert.assertNull(old.hardwareShortcuts)

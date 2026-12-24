@@ -196,6 +196,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var controllerRows: LinearLayout
     private lateinit var controllerHintsSwitch: CheckBox
     private lateinit var cursorStatus: TextView
+    private var leftStickSwitch: CheckBox? = null
     private lateinit var diagnosticsText: TextView
     private val diagnosticsHandler = Handler(Looper.getMainLooper())
     private val diagnosticsRunnable = object : Runnable {
@@ -1109,6 +1110,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         loadPackList()
         applyActivePackToPreview()
         loadSettingsIntoControls()
+        refreshCursorLabels()
         controllerHintsSwitch.isChecked = store.keyboardSettings().controllerHintsEnabled
         refreshControllerButtons()
         refreshShortcutButtons()
@@ -2136,6 +2138,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             isChecked = shared.mouseDoubleEnabled
             setOnCheckedChangeListener { _, checked -> store.saveMouseDoubleEnabled(checked) }
         }
+        leftStickSwitch = findViewById<CheckBox>(R.id.leftStickCursorSwitch).apply {
+            isChecked = shared.cursorLeftStick
+            setOnCheckedChangeListener { _, checked -> store.saveCursorLeftStick(checked) }
+        }
         cursorSensitivitySeek.max = CURSOR_SENSITIVITY_STEPS
         cursorSensitivitySeek.progress = ((shared.cursorSensitivity - SettingsLimits.MIN_CURSOR_SENSITIVITY) / CURSOR_SENSITIVITY_STEP).roundToInt()
         cursorSizeSeek.max = (SettingsLimits.MAX_CURSOR_SIZE_DP - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
@@ -2276,7 +2282,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             append("Two quick left clicks make a double click.\n")
             append("Right click: Back, or a context menu when enabled in Cursor.\n")
             append("Scroll wheel click: Home.\n")
-            append("Autoscroll button: scroll with the right stick.")
+            val stick = if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick"
+            append("Cursor stick: ").append(stick).append(".\n")
+            append("Autoscroll button: scroll with the cursor stick.")
         }
     }
 
@@ -2297,6 +2305,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         cursorSensitivityLabel.text = "Cursor speed: ${(shared.cursorSensitivity * 100f).roundToInt()}%"
         cursorSizeLabel.text = "Cursor size: ${shared.cursorSizeDp.roundToInt()} dp"
         cursorScrollLabel.text = "Autoscroll speed: ${(shared.cursorScrollSpeed * 100f).roundToInt()}%"
+        leftStickSwitch?.let { if (it.isChecked != shared.cursorLeftStick) it.isChecked = shared.cursorLeftStick }
         val service = FloatingButtonService.instance
         cursorStatus.text = when {
             service == null -> "Needs the floating button accessibility service."

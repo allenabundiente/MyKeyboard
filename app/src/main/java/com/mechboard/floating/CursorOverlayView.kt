@@ -21,9 +21,10 @@ import kotlin.math.max
 
 /**
  * Full-screen transparent accessibility overlay that draws the controller mouse
- * cursor. It takes key focus (so the right stick reaches it) but lets touches
- * pass through to the app below. Right stick moves the cursor with a smooth
- * speed curve. A is the left click (hold to drag), B is the right click (Back
+ * cursor. It takes key focus (so the sticks reach it) but lets touches
+ * pass through to the app below. The right stick moves the cursor with a smooth
+ * speed curve; a Cursor setting can use the left stick instead. A is the left
+ * click (hold to drag), B is the right click (Back
  * or context menu), X is the scroll wheel click (home), Y is the double click
  * and the assistive touch combo still toggles the floating button. These
  * cursor actions and the outside toggles can be rebound in setup.
@@ -65,6 +66,7 @@ class CursorOverlayView(
         fun isMouseWheelEnabled(): Boolean
         fun isMouseDoubleEnabled(): Boolean
         fun isMouseRightMenu(): Boolean
+        fun isLeftStickCursor(): Boolean
         fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int)
         fun onAutoscrollChanged(active: Boolean)
     }
@@ -121,6 +123,7 @@ class CursorOverlayView(
     private var lastClickX = 0f
     private var lastClickY = 0f
     private val dragHoldRunnable = Runnable { startDragIfHeld() }
+    private val loadingTimeout = Runnable { finishLoading() }
     private val keys = ControllerKeyTracker()
     private val keyFlush = Runnable {
         for (single in keys.flushPendingSingles(SystemClock.uptimeMillis())) {
@@ -218,12 +221,15 @@ class CursorOverlayView(
         if (look == Look.LOADING) return
         look = Look.LOADING
         removeCallbacks(spinnerTick)
+        removeCallbacks(loadingTimeout)
         post(spinnerTick)
+        postDelayed(loadingTimeout, LOADING_TIMEOUT_MS)
         invalidate()
     }
 
     /** Returns to the main or pointer cursor after a click. */
     fun finishLoading() {
+        removeCallbacks(loadingTimeout)
         if (look != Look.LOADING) return
         removeCallbacks(spinnerTick)
         look = if (autoscroll) Look.SCROLL else Look.MAIN
@@ -254,8 +260,15 @@ class CursorOverlayView(
         if (!isControllerEvent(event)) return super.onGenericMotionEvent(event)
         if (event.action != MotionEvent.ACTION_MOVE) return true
         if (width <= 0 || height <= 0) return true
-        val sx = axisValue(event, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX)
-        val sy = axisValue(event, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RY)
+        val sx: Float
+        val sy: Float
+        if (callbacks.isLeftStickCursor()) {
+            sx = event.getAxisValue(MotionEvent.AXIS_X)
+            sy = event.getAxisValue(MotionEvent.AXIS_Y)
+        } else {
+            sx = axisValue(event, MotionEvent.AXIS_Z, MotionEvent.AXIS_RX)
+            sy = axisValue(event, MotionEvent.AXIS_RZ, MotionEvent.AXIS_RY)
+        }
         val curve = stickCurve(sx, sy)
         val dx = curve.first
         val dy = curve.second
@@ -721,6 +734,7 @@ class CursorOverlayView(
     override fun onDetachedFromWindow() {
         removeCallbacks(keyFlush)
         removeCallbacks(spinnerTick)
+        removeCallbacks(loadingTimeout)
         removeCallbacks(frameTick)
         removeCallbacks(dragHoldRunnable)
         framePosted = false
@@ -738,6 +752,7 @@ class CursorOverlayView(
         const val STOP_SPEED = 8f
         const val HOVER_INTERVAL_MS = 160L
         const val SPIN_INTERVAL_MS = 16L
+        const val LOADING_TIMEOUT_MS = 1500L
         const val DRAG_HOLD_MS = 350L
         const val DOUBLE_CLICK_MS = 320L
         const val DOUBLE_CLICK_SLOP_DP = 24f
