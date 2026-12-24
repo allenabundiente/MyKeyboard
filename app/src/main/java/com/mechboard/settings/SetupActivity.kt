@@ -14,6 +14,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
@@ -34,6 +36,7 @@ import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
 import com.mechboard.floating.FloatingKeyboardDetector
 import com.mechboard.ime.MechInputMethodService
+import com.mechboard.input.ControllerAction
 import com.mechboard.input.ImeActions
 import com.mechboard.input.InputController
 import com.mechboard.input.InputTypes
@@ -169,6 +172,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var spaceSeekSwitch: CheckBox
     private lateinit var floatingStatus: TextView
     private lateinit var floatingEnabledSwitch: CheckBox
+    private lateinit var controllerStatus: TextView
+    private var controllerListening: ControllerAction? = null
+    private var swallowBackUp = false
 
     private lateinit var orientationLabel: TextView
     private lateinit var themeSpinner: Spinner
@@ -321,6 +327,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         bindPackControls()
         bindKeyEditorControls()
         bindFloatingControls()
+        bindControllerControls()
         keyCustomizations = store.keyCustomizations()
         loadActivePack()
         loadPackList()
@@ -1329,6 +1336,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         syncFloatingEnabledSwitch()
         refreshFloatingStatus()
         refreshFloatingAppButtons()
+        if (controllerListening == null) refreshControllerButtons()
         FloatingButtonService.instance?.refreshAll()
     }
 
@@ -1754,6 +1762,103 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 refreshFloatingAppButtons()
             }
             .show()
+    }
+
+    private fun controllerButtonRows(): List<Pair<Int, ControllerAction>> = listOf(
+        R.id.btnCtrlSend to ControllerAction.SEND,
+        R.id.btnCtrlDelete to ControllerAction.DELETE,
+        R.id.btnCtrlEmoji to ControllerAction.EMOJI,
+        R.id.btnCtrlSpace to ControllerAction.SPACE,
+        R.id.btnCtrlShift to ControllerAction.SHIFT
+    )
+
+    private fun bindControllerControls() {
+        controllerStatus = findViewById(R.id.controllerStatus)
+        for ((id, action) in controllerButtonRows()) {
+            findViewById<Button>(id).setOnClickListener { startControllerRebind(action) }
+        }
+        findViewById<Button>(R.id.btnCtrlReset).setOnClickListener {
+            store.resetControllerBindings()
+            controllerListening = null
+            refreshControllerButtons()
+            controllerStatus.text = "Controller bindings reset to defaults: A Send, X Delete, Y Emoji, R1 Space, L1 Shift."
+        }
+        refreshControllerButtons()
+        controllerStatus.text = "Tap a row, then press a controller button. Touch typing still works when the controller is not connected."
+    }
+
+    private fun controllerEvent(event: KeyEvent): Boolean {
+        val source = event.source
+        return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+    }
+
+    private fun controllerKeyName(code: Int): String {
+        val raw = try {
+            KeyEvent.keyCodeToString(code)
+        } catch (_: Exception) {
+            "KEYCODE_$code"
+        }
+        return raw.removePrefix("KEYCODE_")
+    }
+
+    private fun refreshControllerButtons() {
+        if (!::controllerStatus.isInitialized) return
+        val bindings = store.controllerBindings()
+        val listening = controllerListening
+        for ((id, action) in controllerButtonRows()) {
+            val button = findViewById<Button>(id)
+            button.text = if (action == listening) {
+                "${action.label.uppercase()}: press a controller button..."
+            } else {
+                "${action.label.uppercase()}: ${controllerKeyName(bindings.keyCode(action))}"
+            }
+        }
+    }
+
+    private fun startControllerRebind(action: ControllerAction) {
+        controllerListening = action
+        refreshControllerButtons()
+        controllerStatus.text = "Press a controller button to bind ${action.label}. Press Back to cancel."
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val listening = controllerListening
+        if (listening != null) {
+            val fromController = controllerEvent(event)
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && !fromController) {
+                    controllerListening = null
+                    swallowBackUp = true
+                    refreshControllerButtons()
+                    controllerStatus.text = "Rebind canceled."
+                    return true
+                }
+                if (fromController) {
+                    val before = store.controllerBindings()
+                    val usedBy = before.actionFor(event.keyCode)
+                    val swapped = usedBy != null && usedBy != listening
+                    val updated = before.withBinding(listening, event.keyCode)
+                    store.saveControllerBindings(updated)
+                    controllerListening = null
+                    refreshControllerButtons()
+                    val message = "Bound ${listening.label} to ${controllerKeyName(event.keyCode)}."
+                    controllerStatus.text = if (swapped && usedBy != null) {
+                        "$message Swapped: ${usedBy.label} now uses ${controllerKeyName(updated.keyCode(usedBy))}."
+                    } else {
+                        message
+                    }
+                    return true
+                }
+            }
+            // Swallow controller events while listening so they do not click buttons.
+            if (fromController) return true
+        }
+        if (swallowBackUp && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP) swallowBackUp = false
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun refreshStatus() {

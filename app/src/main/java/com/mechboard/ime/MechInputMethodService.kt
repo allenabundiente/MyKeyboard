@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -27,6 +28,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
+import com.mechboard.input.ControllerAction
 import com.mechboard.input.CtrlCommand
 import com.mechboard.input.EditorBridge
 import com.mechboard.input.InputController
@@ -278,23 +280,27 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         if (keyboardMode != LayoutConfig.MODE_FLOATING) return
         val win = window?.window ?: return
         val decorHeight = win.decorView.height
-        outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
-        // A floating keyboard floats over the app. Report the full window height so
-        // the app does not resize or pan, and make only the panel touchable.
-        outInsets.contentTopInsets = decorHeight
-        outInsets.visibleTopInsets = decorHeight
+                outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION
         val panel = panelView
         if (panel == null || panel.visibility != View.VISIBLE || panel.width <= 0 || panel.height <= 0) {
+            outInsets.contentTopInsets = decorHeight
+            outInsets.visibleTopInsets = decorHeight
             outInsets.touchableRegion.setEmpty()
             return
         }
         val location = IntArray(2)
         panel.getLocationInWindow(location)
+        val panelTop = location[1].coerceIn(0, decorHeight)
+        // When the panel is in the lower half, report its top edge as the visible
+        // content edge. Apps then resize or pan, so the focused field and the typing
+        // area stay above the floating keys. When the panel floats in the upper
+        // half, keep the app at full height so it is not squeezed to nothing.
+        val contentTop = if (panelTop >= decorHeight / 2) panelTop else decorHeight
+        outInsets.contentTopInsets = contentTop
+        outInsets.visibleTopInsets = contentTop
         outInsets.touchableRegion.set(
-            location[0],
-            location[1],
-            location[0] + panel.width,
-            location[1] + panel.height
+            location[0], location[1],
+            location[0] + panel.width, location[1] + panel.height
         )
     }
 
@@ -344,6 +350,93 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onFinishInputView(finishingInput: Boolean) {
         stopBackspaceRepeat()
         super.onFinishInputView(finishingInput)
+    }
+
+    private fun isControllerEvent(event: KeyEvent): Boolean {
+        val source = event.source
+        return (source and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+            (source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyDown(keyCode, event)
+        val action = settingsStore.controllerBindings().actionFor(keyCode)
+            ?: return super.onKeyDown(keyCode, event)
+        // Guard holds on toggle and submit actions. Delete repeats while held.
+        if (action != ControllerAction.DELETE && event.repeatCount > 0) return true
+        handleControllerAction(action)
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyUp(keyCode, event)
+        // Consume the key up for handled buttons so the app below does not get it.
+        if (settingsStore.controllerBindings().actionFor(keyCode) != null) return true
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun handleControllerAction(action: ControllerAction) {
+        if (!::controller.isInitialized) return
+        val now = SystemClock.uptimeMillis()
+        if (controller.layer == Layer.EMOJI && emojiSearchMode) {
+            when (action) {
+                ControllerAction.DELETE -> {
+                    emojiPanel?.deleteSearch()
+                    return
+                }
+                ControllerAction.SPACE -> {
+                    emojiPanel?.appendSearch(" ")
+                    return
+                }
+                ControllerAction.EMOJI, ControllerAction.SEND -> {
+                    emojiSearchMode = false
+                    controller.showLetters()
+                    syncView(forceLayer = true)
+                    return
+                }
+                ControllerAction.SHIFT -> return
+            }
+        }
+        when (action) {
+            ControllerAction.SEND -> {
+                controller.handleKey(
+                    KeySpec(id = "ctrl_send", label = "Send", action = KeyAction.ENTER, category = "accent"),
+                    now
+                )
+                feedback?.triggerPress("accent")
+            }
+            ControllerAction.DELETE -> {
+                controller.backspace()
+                feedback?.triggerPress("modifier")
+            }
+            ControllerAction.EMOJI -> {
+                if (controller.layer == Layer.EMOJI) {
+                    emojiSearchMode = false
+                    controller.showLetters()
+                } else {
+                    controller.handleKey(
+                        KeySpec(id = "ctrl_emoji", label = ": )", action = KeyAction.EMOJI, category = "modifier"),
+                        now
+                    )
+                }
+                feedback?.triggerPress("modifier")
+            }
+            ControllerAction.SPACE -> {
+                controller.handleKey(
+                    KeySpec(id = "space_l", label = "SPACE", code = " ", action = KeyAction.SPACE, category = "space"),
+                    now
+                )
+                feedback?.triggerPress("space")
+            }
+            ControllerAction.SHIFT -> {
+                controller.handleKey(
+                    KeySpec(id = "shift", label = "SHIFT", action = KeyAction.SHIFT, category = "modifier"),
+                    now
+                )
+                feedback?.triggerPress("modifier")
+            }
+        }
+        syncView(forceLayer = action == ControllerAction.EMOJI)
     }
 
     override fun onKeyDown(key: KeySpec) {
@@ -645,6 +738,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         applyFloatingWindowLayout(force)
         positionPanelForMode()
         root.requestLayout()
+        root.requestApplyInsets()
     }
 
     /** Full docked width, narrower one-handed width, or the floating panel width. */
@@ -778,7 +872,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         panel.translationY = barInsets.top + y
         floatingX = FloatingKeyboardPolicy.fractionOf(x, freeWidth)
         floatingY = FloatingKeyboardPolicy.fractionOf(y, freeHeight)
-        refreshFloatingInsets()
+        // Do not request new window insets on every move: that causes layout
+        // passes while the finger moves and makes the panel shake. Update once
+        // when the drag ends.
     }
 
     private fun endFloatingDrag() {

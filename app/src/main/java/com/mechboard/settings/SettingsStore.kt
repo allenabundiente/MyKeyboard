@@ -2,6 +2,8 @@ package com.mechboard.settings
 
 import android.content.Context
 import android.content.res.Configuration
+import com.mechboard.input.ControllerAction
+import com.mechboard.input.ControllerBindings
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyCustomizationLimits
 import com.mechboard.pack.Json
@@ -166,6 +168,34 @@ class SettingsStore(context: Context) {
     fun saveFloatingButtonEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_FLOATING_ENABLED, enabled).apply()
     }
+
+    /** Controller button bindings. Missing or bad values fall back to the defaults. */
+    fun controllerBindings(): ControllerBindings {
+        val out = LinkedHashMap<ControllerAction, Int>()
+        for (action in ControllerAction.entries) {
+            val fallback = ControllerAction.defaults.getValue(action)
+            val stored = readInt(controllerKey(action), fallback)
+            out[action] = if (stored > 0) stored else fallback
+        }
+        val bindings = ControllerBindings(out)
+        return if (bindings.isValid()) bindings else ControllerBindings.defaults()
+    }
+
+    fun saveControllerBindings(bindings: ControllerBindings) {
+        val editor = prefs.edit()
+        for (action in ControllerAction.entries) {
+            editor.putInt(controllerKey(action), bindings.keyCode(action))
+        }
+        editor.apply()
+    }
+
+    fun resetControllerBindings() {
+        val editor = prefs.edit()
+        for (action in ControllerAction.entries) editor.remove(controllerKey(action))
+        editor.apply()
+    }
+
+    private fun controllerKey(action: ControllerAction): String = "controller_${action.prefKey}"
 
     /** Floating button position on screen in pixels, or null for the default spot. */
     fun floatingButtonPosition(): Pair<Int, Int>? {

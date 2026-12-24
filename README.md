@@ -18,13 +18,15 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Floating mode uses a full-height transparent IME window inside the normal IME bounds.
   No overlay permission is needed. Only the movable panel paints; the rest of the window
   stays clear so the app behind is visible and touchable. Touches inside the panel go to
-  keys, and touches outside the panel go to the app behind it. The IME reports the full
-  window height as covered, so the app keeps its full size behind the floating panel
-  and does not resize. All IME window and container backgrounds are cleared, including
-  the system IME containers, so no dark block covers the screen.
-  Drag the top bar: the panel follows the finger smoothly, stays inside the screen and
-  saves its position per orientation. Switching to normal or split restores the full
-  width and the original wrapped docked size.
+  keys, and touches outside the panel go to the app behind it. All IME window and
+  container backgrounds are cleared, including the system IME containers, so no dark
+  block covers the screen. When the panel is in the lower half of the screen, the IME
+  reports the panel's top edge as the visible content edge, so apps with adjustResize or
+  adjustPan move the typing area above the floating keys. When the panel floats in the
+  upper half, the app keeps its full height.
+  Drag the top bar: the panel follows the finger smoothly without layout requests while
+  moving, stays inside the screen and saves its position per orientation. Switching to
+  normal or split restores the full width and the original wrapped docked size.
 - One-handed mode narrows the keyboard panel to 76% of the width and aligns it to the
   left or right thumb. The unused side stays clear instead of showing a black keyboard
   background. Height, mode and one-handed side save per orientation.
@@ -62,6 +64,15 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   search box, type letters with the normal keys, then tap an emoji. Only emoji recents
   and the chosen tone are saved; typed search text is not stored. The PASTE key reads
   the clipboard once and commits its text. Nothing is stored.
+- Game controller: a gamepad or D-pad controls the keyboard while it is visible.
+  Defaults: A = Send / Enter, X = Delete, Y = Emoji panel, R1 = Space, L1 = Shift.
+  Change them in the GAME CONTROLLER section of the settings screen: tap a row, then
+  press a controller button. If the button is already used, the two bindings swap.
+  RESET CONTROLLER BINDINGS TO DEFAULTS clears all custom bindings. Held buttons do not
+  repeat Send, Emoji or Shift. Button up events for handled buttons are consumed too, so
+  the app underneath does not get them. Touch typing still works when the controller is
+  off or disconnected. Controller bindings are kept in device-protected storage and are
+  not part of the settings backup file.
 - Feel: spring key-cap travel, SoundPool switch sound per key type with small pitch
   jitter, and a 9 ms haptic tick. Sound is off in silent and vibrate mode (ringer mode
   is read with no extra permission). Haptics follow the system haptic setting.
@@ -252,10 +263,14 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.2.4 (versionCode 8)
+- App version 1.3.0 (versionCode 9)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
+- Standalone debug build: `applicationId com.mechboard.debug`, label
+  "MechBoard Debug v1.3.0". It installs next to the main app as a second keyboard and
+  does not replace it. Build with `./gradlew assembleDebugStandalone`; output:
+  `app/build/outputs/apk/debugStandalone/app-debugStandalone.apk`.
 - JDK 17 or newer (built with Temurin 21)
 - Android SDK Platform 37 (`platforms;android-37.0`) and Build-Tools 36.0.0
 - Set `ANDROID_HOME`, or create `local.properties` with `sdk.dir=/path/to/android-sdk`
@@ -358,7 +373,7 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 ```
 app/src/main/java/com/mechboard/
   layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt, KeyCustomization.kt  pure Kotlin, JVM-testable
-  input/    InputLogic.kt, Suggestions.kt                       controller, shift, enter, layers, emoji, paste, local dictionary
+  input/    InputLogic.kt, Suggestions.kt, ControllerMapping.kt  controller, shift, enter, layers, emoji, paste, dictionary, gamepad bindings
   render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt, FloatingDragBar.kt, FloatingKeyboardPolicy.kt  Canvas view, popup, suggestion strip, top bar, floating drag handle and geometry
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
   floating/ FloatingButtonService.kt, FloatingButtonView.kt,    external keyboard overlay, key sounds, shortcuts
@@ -370,7 +385,7 @@ app/src/main/java/com/mechboard/
 tools/generate_sounds.py                                        CC0 placeholder sound generator
 app/src/test/java/com/mechboard/
   layout/LayoutEngineTest.kt, BuiltinLayoutsTest.kt, KeyCustomizationTest.kt
-  input/InputControllerTest.kt, SuggestionsTest.kt
+  input/InputControllerTest.kt, SuggestionsTest.kt, ControllerBindingsTest.kt
   render/FloatingKeyboardPolicyTest.kt
   settings/SettingsModelTest.kt
   pack/PackParserTest.kt, PackZipTest.kt
