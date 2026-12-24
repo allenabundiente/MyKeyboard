@@ -99,16 +99,6 @@
                         android:textSize="24sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:id="@+id/sectionSubtitle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:fontFamily="monospace"
-                        android:text="Enable and select the keyboard. Check the current status."
-                        android:textColor="@color/ink_dim"
-                        android:textSize="12sp" />
-
                 </LinearLayout>
 
                 <ScrollView
@@ -135,14 +125,6 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="Retro mechanical keyboard. Test fields, one-handed mode and settings backup."
-                                android:textColor="@color/accent_orange"
-                                android:textSize="12sp" />
 
                             <Button
                                 android:id="@+id/btnEnable"
@@ -177,23 +159,6 @@
                             android:layout_height="wrap_content"
                             android:orientation="vertical"
                             android:visibility="gone">
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="APP LOOK"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:fontFamily="monospace"
-                                android:text="Color theme, liquid glass backdrop and a frosted photo background."
-                                android:textColor="@color/ink_dim"
-                                android:textSize="12sp" />
 
                             <Spinner
                                 android:id="@+id/appThemeSpinner"
@@ -321,23 +286,6 @@
                             android:orientation="vertical"
                             android:visibility="gone">
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="EXTERNAL KEYBOARD FLOATING BUTTON"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:fontFamily="monospace"
-                                android:text="Shows a semi-transparent floating button when an external keyboard or a game controller is connected. Using a controller also shows it. Tap it for Home, Back, voice typing, screenshot, app shortcuts and options. Turn on the MechBoard accessibility service to use it."
-                                android:textColor="@color/ink_dim"
-                                android:textSize="12sp" />
-
                             <Button
                                 android:id="@+id/btnFloatingAccessibility"
                                 android:layout_width="match_parent"
@@ -405,30 +353,13 @@
                             android:orientation="vertical"
                             android:visibility="gone">
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="GAME CONTROLLER"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:fontFamily="monospace"
-                                android:text="Use a gamepad or Joy-Con with the keyboard. The left stick and D-pad move the key highlight, and also move a highlight in the emoji grid. Tilt the right stick left or right to seek in the text. Defaults: A = Send, B = Numbers/letters layer, X = Delete, Y = Emoji, R1 = Space, L1 = Shift, left stick click = type highlighted key, Select/View = switch mode (normal, split, floating), L2/R2 = cursor left/right, Start/Menu = hide keyboard. Tap a row to set one button, set a two-button combo, or remove the binding. Buttons can be reused: a combo never disables or changes the single-button actions, so Shift can stay on L1 while L1 + R1 is a combo. Extra actions such as Number row on/off, Copy, Cut, Paste, Undo, Redo, Delete word, Tab, Open recent apps and Toggle cursor mode start as not set. Toggle assistive touch and Toggle cursor mode also work outside the keyboard. In cursor mode (toggle from the floating button menu, the setup button in Cursor, or the Toggle cursor mode binding) the right stick moves a mouse cursor, A clicks and B goes back. Cursor mode pauses while the keyboard is shown."
-                                android:textColor="@color/ink_dim"
-                                android:textSize="12sp" />
-
                             <CheckBox
                                 android:id="@+id/controllerHintsSwitch"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
                                 android:fontFamily="monospace"
-                                android:text="Show controller hints only after I use a controller (controller sense). Touch typing hides them again."
+                                android:text="Show controller hints after controller use"
                                 android:textColor="@color/key_cream"
                                 android:textSize="12sp" />
 
@@ -466,30 +397,35 @@
                             android:orientation="vertical"
                             android:visibility="gone">
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="CONTROLLER CURSOR (MOUSE MODE)"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:fontFamily="monospace"
-                                android:text="Turn on Cursor mode with the button below, from the floating button menu, or with the Toggle cursor mode controller binding. Cursor mode works even when the assistive touch button is hidden; only the floating button accessibility service must be on. The right stick moves a mouse cursor with smooth speed. A clicks and B goes back. Hold or press the autoscroll button (right stick click by default) to scroll like a mouse: the right stick then scrolls the page under the cursor. Press A to stop and click there, or B to stop. Change the autoscroll button in the controller list. A hardware keyboard key pauses cursor mode so typing starts again. Set the cursor speed, size and autoscroll speed here, and pick transparent PNG files for the main cursor, the pointer cursor (over buttons), the loading cursor (while a click is sent) and the autoscroll cursor."
-                                android:textColor="@color/ink_dim"
-                                android:textSize="12sp" />
-
                             <Button
                                 android:id="@+id/btnCursorToggle"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
+                                android:layout_marginTop="4dp"
                                 android:fontFamily="monospace"
                                 android:text="CURSOR MODE: OFF" />
+
+                            <CheckBox
+                                android:id="@+id/mouseLeftSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:fontFamily="monospace"
+                                android:text="Left click" />
+
+                            <CheckBox
+                                android:id="@+id/mouseRightSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Right click (back)" />
+
+                            <CheckBox
+                                android:id="@+id/mouseWheelSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Scroll wheel click (home)" />
 
                             <TextView
                                 android:id="@+id/cursorSensitivityLabel"
@@ -598,19 +534,10 @@
                             android:orientation="vertical"
                             android:visibility="gone">
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="TEST FIELD"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
                             <EditText
                                 android:id="@+id/testField"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
                                 android:background="@drawable/edit_bg"
                                 android:fontFamily="monospace"
                                 android:hint="Tap the preview keys. Hold a key for symbols and accents."
@@ -621,29 +548,11 @@
                                 android:textColorHint="@color/ink_dim"
                                 android:textSize="16sp" />
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="20dp"
-                                android:fontFamily="monospace"
-                                android:text="FIELD TEST FIELDS"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:fontFamily="monospace"
-                                android:text="Tap one to test the real keyboard and its field layout."
-                                android:textColor="@color/ink_dim"
-                                android:textSize="12sp" />
-
                             <EditText
                                 android:id="@+id/fieldEmail"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
+                                android:layout_marginTop="16dp"
                                 android:background="@drawable/edit_bg"
                                 android:fontFamily="monospace"
                                 android:hint="Email field"
@@ -734,19 +643,10 @@
                             android:orientation="vertical"
                             android:visibility="gone">
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="LIVE PREVIEW"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
                             <FrameLayout
                                 android:id="@+id/previewContainer"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
                                 android:background="@drawable/panel_bg"
                                 android:padding="6dp" />
 
@@ -935,18 +835,9 @@
                             android:visibility="gone">
 
                             <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="SETTINGS"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
-                            <TextView
                                 android:id="@+id/orientationLabel"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
                                 android:fontFamily="monospace"
                                 android:textColor="@color/ink_dim"
                                 android:textSize="12sp" />
@@ -1063,19 +954,10 @@
                             android:orientation="vertical"
                             android:visibility="gone">
 
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="monospace"
-                                android:text="PACKS"
-                                android:textColor="@color/accent_teal"
-                                android:textSize="12sp" />
-
                             <Button
                                 android:id="@+id/btnImportPack"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="6dp"
                                 android:fontFamily="monospace"
                                 android:text="IMPORT PACK (.zip)" />
 

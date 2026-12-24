@@ -13,6 +13,7 @@ import android.view.MotionEvent
 import android.view.View
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
+import com.mechboard.input.ControllerKeyCapture
 import com.mechboard.input.ControllerKeyTracker
 import kotlin.math.abs
 import kotlin.math.exp
@@ -22,17 +23,20 @@ import kotlin.math.max
  * Full-screen transparent accessibility overlay that draws the controller mouse
  * cursor. It takes key focus (so the right stick reaches it) but lets touches
  * pass through to the app below. Right stick moves the cursor with a smooth
- * speed curve, A clicks, B goes back, and the assistive touch combo still toggles
- * the floating button.
+ * speed curve. A is the left click, B is the right click (back), X is the scroll
+ * wheel click (home) and the assistive touch combo still toggles the floating
+ * button. The mouse buttons and the outside toggles can be rebound in setup.
  *
  * Autoscroll works like a mouse: press the autoscroll button (right stick click
  * by default) to turn it on. The right stick then scrolls the page under the
- * cursor. Press A to stop scrolling and click there. Press B or the autoscroll
- * button again to stop without a click. Autoscroll speed and button binding can
- * be changed in MechBoard setup.
+ * cursor. Press the left click to stop scrolling and click there. Press the
+ * right click or the autoscroll button again to stop without a click. Autoscroll
+ * speed and button binding can be changed in MechBoard setup.
  *
- * A hardware keyboard key pauses cursor mode so typing starts again at once.
- * Press a controller button, or close the keyboard, to get the cursor back.
+ * A hardware keyboard typing key pauses cursor mode so typing starts again at
+ * once. Device Back, Home and recent apps keys never close the cursor: the
+ * cursor stays on screen like a mouse pointer. Press a controller button, or
+ * close the keyboard, to get the cursor back after typing.
  */
 class CursorOverlayView(
     context: Context,
@@ -42,12 +46,16 @@ class CursorOverlayView(
     interface Callbacks {
         fun onCursorClick(x: Float, y: Float)
         fun onCursorBack()
+        fun onCursorHome()
         fun onExitCursorMode()
         fun onAssistiveTouchToggle()
         fun onOpenRecentApps()
         fun onToggleCursorMode()
         fun isClickableAt(x: Int, y: Int): Boolean
         fun cursorBindings(): ControllerBindings
+        fun isMouseLeftEnabled(): Boolean
+        fun isMouseRightEnabled(): Boolean
+        fun isMouseWheelEnabled(): Boolean
         fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int)
         fun onAutoscrollChanged(active: Boolean)
     }
@@ -286,11 +294,9 @@ class CursorOverlayView(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (!isControllerEvent(event)) {
-            // A hardware keyboard key: pause cursor mode so typing works at once.
-            if (event.action == KeyEvent.ACTION_DOWN) callbacks.onExitCursorMode()
-            return true
-        }
+        // Keymap setup owns every controller key while it waits for a binding.
+        if (ControllerKeyCapture.active) return true
+        if (!isControllerEvent(event)) return handleOtherKey(event)
         val code = event.keyCode
         when (event.action) {
             KeyEvent.ACTION_DOWN -> {
@@ -306,10 +312,43 @@ class CursorOverlayView(
         return true
     }
 
+    /**
+     * Non-controller keys. Device Back, Home and recent apps act as usual and
+     * never close the cursor. A typing key pauses cursor mode until the keyboard
+     * closes or a controller button is pressed again.
+     */
+    private fun handleOtherKey(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_BACK -> {
+                if (down) callbacks.onCursorBack()
+                return true
+            }
+            KeyEvent.KEYCODE_HOME -> {
+                if (down) callbacks.onCursorHome()
+                return true
+            }
+            KeyEvent.KEYCODE_APP_SWITCH -> {
+                if (down) callbacks.onOpenRecentApps()
+                return true
+            }
+            KeyEvent.KEYCODE_VOLUME_UP,
+            KeyEvent.KEYCODE_VOLUME_DOWN,
+            KeyEvent.KEYCODE_VOLUME_MUTE,
+            KeyEvent.KEYCODE_POWER,
+            KeyEvent.KEYCODE_CAMERA,
+            KeyEvent.KEYCODE_MENU,
+            KeyEvent.KEYCODE_SEARCH,
+            KeyEvent.KEYCODE_ASSIST -> return false
+        }
+        if (down) callbacks.onExitCursorMode()
+        return true
+    }
+
     /** Resolves a new controller button press. Combo members wait for their partner. */
     private fun pressControllerButton(code: Int) {
         val bindings = callbacks.cursorBindings()
-        val action = keys.press(bindings, code, SystemClock.uptimeMillis())
+        val action = keys.press(bindings, code, SystemClock.uptimeMillis(), ControllerAction.outsidePreference)
         if (action != null && runAction(action)) return
         if (action == null && keys.hasPending()) {
             removeCallbacks(keyFlush)
@@ -322,23 +361,41 @@ class CursorOverlayView(
 
     /**
      * Runs the single action of a button that was pressed alone and did not
-     * start a combo. A and B keep their cursor click and back behavior on
-     * release, the same way they act on press.
+     * start a combo. A and B keep their left click and right click (back)
+     * behavior on release, the same way they act on press.
      */
     private fun handleSingleAction(code: Int, action: ControllerAction) {
         if (runAction(action)) return
         runRawCursorAction(code)
     }
 
-    /** A clicks at the cursor (stopping autoscroll), B goes back or stops autoscroll. */
+    /** Default mouse buttons for the shared controller buttons A and B. */
     private fun runRawCursorAction(code: Int) {
-        if (code == ControllerAction.KEYCODE_BUTTON_A) {
-            if (autoscroll) setAutoscroll(false)
-            showLoading()
-            callbacks.onCursorClick(cursorX, cursorY)
-        } else if (code == ControllerAction.KEYCODE_BUTTON_B) {
-            if (autoscroll) setAutoscroll(false) else callbacks.onCursorBack()
+        when (code) {
+            ControllerAction.KEYCODE_BUTTON_A -> leftClick()
+            ControllerAction.KEYCODE_BUTTON_B -> rightClick()
         }
+    }
+
+    /** Left click: tap at the cursor and stop autoscroll. */
+    private fun leftClick() {
+        if (!callbacks.isMouseLeftEnabled()) return
+        if (autoscroll) setAutoscroll(false)
+        showLoading()
+        callbacks.onCursorClick(cursorX, cursorY)
+    }
+
+    /** Right click: stop autoscroll, or go back like an Android mouse right click. */
+    private fun rightClick() {
+        if (!callbacks.isMouseRightEnabled()) return
+        if (autoscroll) setAutoscroll(false) else callbacks.onCursorBack()
+    }
+
+    /** Scroll wheel click: stop autoscroll and go to the home screen. */
+    private fun wheelClick() {
+        if (!callbacks.isMouseWheelEnabled()) return
+        if (autoscroll) setAutoscroll(false)
+        callbacks.onCursorHome()
     }
 
     /** Runs cursor actions that need the service. True when handled. */
@@ -357,6 +414,18 @@ class CursorOverlayView(
         }
         ControllerAction.CURSOR_TOGGLE -> {
             callbacks.onToggleCursorMode()
+            true
+        }
+        ControllerAction.MOUSE_LEFT -> {
+            leftClick()
+            true
+        }
+        ControllerAction.MOUSE_RIGHT -> {
+            rightClick()
+            true
+        }
+        ControllerAction.MOUSE_WHEEL -> {
+            wheelClick()
             true
         }
         else -> false

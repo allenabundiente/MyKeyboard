@@ -85,7 +85,8 @@ class ControllerBindingsTest {
     fun unboundActionCanBeRemovedAndAdded() {
         val removed = ControllerBindings.defaults().withoutBinding(ControllerAction.SEND)
         assertEquals(0, removed.keyCode(ControllerAction.SEND))
-        assertNull(removed.actionFor(ControllerAction.KEYCODE_BUTTON_A))
+        // A stays the mouse left click in cursor mode after Send is unbound.
+        assertEquals(ControllerAction.MOUSE_LEFT, removed.actionFor(ControllerAction.KEYCODE_BUTTON_A))
         assertTrue(removed.isValid())
         // Add a new special key to an unbound action.
         val added = removed.withBinding(ControllerAction.COPY, ControllerAction.KEYCODE_BUTTON_A)
@@ -306,6 +307,84 @@ class ControllerBindingsTest {
         assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L1, 1100L))
         t.clear()
         assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_R1, 1200L))
+    }
+
+    @Test
+    fun mouseButtonsUseOutsideScopeAndReuseKeyboardButtons() {
+        val b = ControllerBindings.defaults()
+        assertEquals(ControllerAction.KEYCODE_BUTTON_A, b.keyCode(ControllerAction.MOUSE_LEFT))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_B, b.keyCode(ControllerAction.MOUSE_RIGHT))
+        assertEquals(ControllerAction.KEYCODE_BUTTON_X, b.keyCode(ControllerAction.MOUSE_WHEEL))
+        // Keyboard resolves the same buttons to the keyboard actions.
+        assertEquals(
+            ControllerAction.SEND,
+            b.actionFor(ControllerAction.KEYCODE_BUTTON_A, ControllerAction.keyboardPreference)
+        )
+        assertEquals(
+            ControllerAction.LAYER_SWITCH,
+            b.actionFor(ControllerAction.KEYCODE_BUTTON_B, ControllerAction.keyboardPreference)
+        )
+        assertEquals(
+            ControllerAction.DELETE,
+            b.actionFor(ControllerAction.KEYCODE_BUTTON_X, ControllerAction.keyboardPreference)
+        )
+        // Cursor mode resolves them to the mouse buttons.
+        assertEquals(
+            ControllerAction.MOUSE_LEFT,
+            b.actionFor(ControllerAction.KEYCODE_BUTTON_A, ControllerAction.outsidePreference)
+        )
+        assertEquals(
+            ControllerAction.MOUSE_RIGHT,
+            b.actionFor(ControllerAction.KEYCODE_BUTTON_B, ControllerAction.outsidePreference)
+        )
+        assertEquals(
+            ControllerAction.MOUSE_WHEEL,
+            b.actionFor(ControllerAction.KEYCODE_BUTTON_X, ControllerAction.outsidePreference)
+        )
+        // Outside triggers never run while typing; keyboard actions never run outside.
+        assertFalse(ControllerAction.MOUSE_LEFT.worksInKeyboard)
+        assertFalse(ControllerAction.CURSOR_TOGGLE.worksInKeyboard)
+        assertFalse(ControllerAction.ASSISTIVE_TOUCH.worksInKeyboard)
+        assertFalse(ControllerAction.CURSOR_SCROLL.worksInKeyboard)
+        assertTrue(ControllerAction.MOUSE_LEFT.worksOutsideKeyboard)
+        assertTrue(ControllerAction.SEND.worksInKeyboard)
+        assertFalse(ControllerAction.SEND.worksOutsideKeyboard)
+        assertTrue(ControllerAction.RECENT_APPS.worksInKeyboard)
+        assertTrue(ControllerAction.RECENT_APPS.worksOutsideKeyboard)
+        assertTrue(b.isValid())
+    }
+
+    @Test
+    fun outsidePreferenceResolvesReusedButtonForTracker() {
+        val b = ControllerBindings.defaults()
+            .withBinding(ControllerAction.CURSOR_TOGGLE, ControllerAction.KEYCODE_BUTTON_MODE)
+            .withBinding(ControllerAction.SEND, ControllerAction.KEYCODE_BUTTON_MODE)
+        val t = ControllerKeyTracker()
+        assertEquals(
+            ControllerAction.CURSOR_TOGGLE,
+            t.press(b, ControllerAction.KEYCODE_BUTTON_MODE, 1000L, ControllerAction.outsidePreference)
+        )
+        t.clear()
+        assertEquals(
+            ControllerAction.SEND,
+            t.press(b, ControllerAction.KEYCODE_BUTTON_MODE, 2000L, ControllerAction.keyboardPreference)
+        )
+    }
+
+    @Test
+    fun comboFiresForMouseActionInCursorMode() {
+        val b = ControllerBindings.defaults().withChord(
+            ControllerAction.MOUSE_LEFT,
+            ControllerChord.combo(ControllerAction.KEYCODE_BUTTON_L2, ControllerAction.KEYCODE_BUTTON_R2)
+        )
+        val t = ControllerKeyTracker()
+        assertNull(t.press(b, ControllerAction.KEYCODE_BUTTON_L2, 1000L, ControllerAction.outsidePreference))
+        assertEquals(
+            ControllerAction.MOUSE_LEFT,
+            t.press(b, ControllerAction.KEYCODE_BUTTON_R2, 1100L, ControllerAction.outsidePreference)
+        )
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_R2))
+        assertNull(t.release(b, ControllerAction.KEYCODE_BUTTON_L2))
     }
 
     @Test

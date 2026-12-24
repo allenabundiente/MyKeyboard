@@ -38,9 +38,11 @@ import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
 import com.mechboard.floating.FloatingKeyboardDetector
 import com.mechboard.ime.MechInputMethodService
+import com.mechboard.input.ActionScope
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
 import com.mechboard.input.ControllerChord
+import com.mechboard.input.ControllerKeyCapture
 import com.mechboard.input.ImeActions
 import com.mechboard.input.InputController
 import com.mechboard.input.InputTypes
@@ -172,10 +174,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var navScroll: ScrollView
     private lateinit var navList: LinearLayout
     private lateinit var sectionTitle: TextView
-    private lateinit var sectionSubtitle: TextView
     private val sectionPanels = LinkedHashMap<Int, LinearLayout>()
     private val navItems = LinkedHashMap<Int, LinearLayout>()
-    private val sectionTexts = LinkedHashMap<Int, Pair<String, String>>()
+    private val sectionTexts = LinkedHashMap<Int, String>()
     private var currentSection = 0
     private lateinit var btnCursorToggle: Button
     private lateinit var setupContent: LinearLayout
@@ -1394,17 +1395,16 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         navScroll = findViewById(R.id.navScroll)
         navList = findViewById(R.id.navList)
         sectionTitle = findViewById(R.id.sectionTitle)
-        sectionSubtitle = findViewById(R.id.sectionSubtitle)
         val sections = listOf(
-            NavSection(R.id.sectionSetup, "⚙", "Setup", "MechBoard", "Enable and select the keyboard. Check the current status."),
-            NavSection(R.id.sectionLook, "◐", "App look", "App look", "Customize the visual style of your workspace."),
-            NavSection(R.id.sectionFloating, "◎", "Assistive touch", "Assistive touch", "Floating button and quick actions outside the keyboard."),
-            NavSection(R.id.sectionController, "✦", "Controller", "Controller keymap", "Set one button or a two-button combo for each action."),
-            NavSection(R.id.sectionCursor, "➤", "Cursor", "Cursor mode", "Mouse cursor, autoscroll and cursor looks."),
-            NavSection(R.id.sectionTest, "✎", "Test fields", "Test fields", "Tap a field to test the real keyboard and its field layout."),
-            NavSection(R.id.sectionPreview, "▣", "Preview", "Live preview", "Try the keys and edit key color, size, image or action."),
-            NavSection(R.id.sectionSettings, "☰", "Keyboard", "Keyboard settings", "Sound, haptics, height, mode and one-handed layout."),
-            NavSection(R.id.sectionPacks, "⇄", "Packs", "Packs and backup", "Import packs and themes, export or import settings.")
+            NavSection(R.id.sectionSetup, "⚙", "Setup", "MechBoard"),
+            NavSection(R.id.sectionLook, "◐", "App look", "App look"),
+            NavSection(R.id.sectionFloating, "◎", "Assistive touch", "Assistive touch"),
+            NavSection(R.id.sectionController, "✦", "Controller", "Controller keymap"),
+            NavSection(R.id.sectionCursor, "➤", "Cursor", "Cursor mode"),
+            NavSection(R.id.sectionTest, "✎", "Test fields", "Test fields"),
+            NavSection(R.id.sectionPreview, "▣", "Preview", "Live preview"),
+            NavSection(R.id.sectionSettings, "☰", "Keyboard", "Keyboard settings"),
+            NavSection(R.id.sectionPacks, "⇄", "Packs", "Packs and backup")
         )
         val density = resources.displayMetrics.density
         navList.removeAllViews()
@@ -1446,7 +1446,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             row.addView(label)
             navList.addView(row)
             navItems[section.id] = row
-            sectionTexts[section.id] = section.title to section.subtitle
+            sectionTexts[section.id] = section.title
         }
         val compact = resources.configuration.screenWidthDp < 600
         sidebarBar.layoutParams = (sidebarBar.layoutParams as LinearLayout.LayoutParams).apply {
@@ -1461,7 +1461,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         selectSection(R.id.sectionSetup)
     }
 
-    private data class NavSection(val id: Int, val icon: String, val label: String, val title: String, val subtitle: String)
+    private data class NavSection(val id: Int, val icon: String, val label: String, val title: String)
 
     /** Switches the content panel and highlights the active navigation row. */
     private fun selectSection(id: Int) {
@@ -1470,11 +1470,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         for ((sectionId, panel) in sectionPanels) {
             panel.visibility = if (sectionId == id) View.VISIBLE else View.GONE
         }
-        val texts = sectionTexts[id]
-        if (texts != null) {
-            sectionTitle.text = texts.first
-            sectionSubtitle.text = texts.second
-        }
+        sectionTexts[id]?.let { sectionTitle.text = it }
         refreshNavStyles()
         findViewById<ScrollView>(R.id.setupScroll)?.scrollTo(0, 0)
     }
@@ -1588,7 +1584,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         feedback?.triggerPopupTick()
     }
 
+    override fun onPause() {
+        if (controllerListening != null) cancelControllerRebind("")
+        super.onPause()
+    }
+
     override fun onDestroy() {
+        endControllerCapture()
         feedback?.release()
         feedback = null
         super.onDestroy()
@@ -1675,7 +1677,6 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         }
         findViewById<TextView>(R.id.versionText).setTextColor(appTheme.muted)
         sectionTitle.setTextColor(appTheme.text)
-        sectionSubtitle.setTextColor(appTheme.muted)
         refreshNavStyles()
         refreshCursorModeButton()
         refreshStatus()
@@ -1951,7 +1952,16 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         controllerRows.removeAllViews()
         controllerButtons.clear()
         val density = resources.displayMetrics.density
-        for (action in ControllerAction.entries) {
+        fun addHeader(text: String) {
+            controllerRows.addView(TextView(this).apply {
+                this.text = text
+                textSize = 11f
+                typeface = Typeface.MONOSPACE
+                setTextColor(0xFF1CA8A3.toInt())
+                setPadding(0, (10 * density).toInt(), 0, (2 * density).toInt())
+            })
+        }
+        fun addRow(action: ControllerAction) {
             val button = Button(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1964,6 +1974,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             controllerRows.addView(button)
             controllerButtons[action] = button
         }
+        addHeader("KEYBOARD KEYMAP")
+        for (action in ControllerAction.entries.filter { it.scope != ActionScope.OUTSIDE }) addRow(action)
+        addHeader("OUTSIDE TRIGGERS (KEYBOARD CLOSED)")
+        for (action in ControllerAction.entries.filter { it.scope == ActionScope.OUTSIDE }) addRow(action)
         controllerHintsSwitch.isChecked = store.keyboardSettings().controllerHintsEnabled
         controllerHintsSwitch.setOnCheckedChangeListener { _, checked ->
             store.saveControllerHintsEnabled(checked)
@@ -1976,7 +1990,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             controllerStatus.text = "Controller bindings reset to defaults."
         }
         refreshControllerButtons()
-        controllerStatus.text = "Tap a row to set one button, set a two-button combo or remove the binding. Buttons can be reused: a combo never disables or changes the single-button actions. Unbound actions (number row, copy, paste, undo, assistive touch, toggle cursor mode and more) start as not set. Left stick and D-pad move the key highlight, and also move a highlight in the emoji grid. Right stick seeks in the text. A two-button combo fires when both buttons go down together and both stay held. A single action on a combo button fires when you press it alone; a combo cancels it. The assistive touch, open recent apps and toggle cursor mode bindings work outside the keyboard too, even when the floating button is hidden. Turn on cursor mode with the Cursor section button, the floating button menu or the toggle cursor mode binding. In cursor mode, press the autoscroll button (right stick click by default) to scroll with the right stick, then press A to stop and click. Cursor mode pauses while the keyboard is shown. Touch typing still works when the controller is not connected."
+        controllerStatus.text = "Tap a row to bind a button or combo."
     }
 
     /** Controller mouse cursor: speed, size and custom transparent PNG looks. */
@@ -2000,6 +2014,18 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         cursorScrollLabel = findViewById(R.id.cursorScrollLabel)
         cursorScrollSeek = findViewById(R.id.cursorScrollSeek)
         val shared = store.keyboardSettings()
+        findViewById<CheckBox>(R.id.mouseLeftSwitch).apply {
+            isChecked = shared.mouseLeftEnabled
+            setOnCheckedChangeListener { _, checked -> store.saveMouseLeftEnabled(checked) }
+        }
+        findViewById<CheckBox>(R.id.mouseRightSwitch).apply {
+            isChecked = shared.mouseRightEnabled
+            setOnCheckedChangeListener { _, checked -> store.saveMouseRightEnabled(checked) }
+        }
+        findViewById<CheckBox>(R.id.mouseWheelSwitch).apply {
+            isChecked = shared.mouseWheelEnabled
+            setOnCheckedChangeListener { _, checked -> store.saveMouseWheelEnabled(checked) }
+        }
         cursorSensitivitySeek.max = CURSOR_SENSITIVITY_STEPS
         cursorSensitivitySeek.progress = ((shared.cursorSensitivity - SettingsLimits.MIN_CURSOR_SENSITIVITY) / CURSOR_SENSITIVITY_STEP).roundToInt()
         cursorSizeSeek.max = (SettingsLimits.MAX_CURSOR_SIZE_DP - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
@@ -2074,17 +2100,12 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         cursorSensitivityLabel.text = "Cursor speed: ${(shared.cursorSensitivity * 100f).roundToInt()}%"
         cursorSizeLabel.text = "Cursor size: ${shared.cursorSizeDp.roundToInt()} dp"
         cursorScrollLabel.text = "Autoscroll speed: ${(shared.cursorScrollSpeed * 100f).roundToInt()}%"
-        val main = if (store.cursorImage(CURSOR_SLOT_MAIN) != null) "custom PNG" else "built-in"
-        val pointer = if (store.cursorImage(CURSOR_SLOT_POINTER) != null) "custom PNG" else "built-in"
-        val loading = if (store.cursorImage(CURSOR_SLOT_LOADING) != null) "custom PNG" else "built-in"
-        val scroll = if (store.cursorImage(CURSOR_SLOT_SCROLL) != null) "custom PNG" else "built-in"
         val service = FloatingButtonService.instance
-        val modeText = when {
-            service == null -> "Cursor mode: needs the floating button accessibility service."
-            service.isCursorModeOn() -> "Cursor mode: ON. It works even when the assistive touch button is hidden."
-            else -> "Cursor mode: OFF."
+        cursorStatus.text = when {
+            service == null -> "Needs the floating button accessibility service."
+            service.isCursorModeOn() -> "Cursor mode: ON"
+            else -> "Cursor mode: OFF"
         }
-        cursorStatus.text = "$modeText Cursor look: main = $main, pointer = $pointer, loading = $loading, autoscroll = $scroll. The built-in cursors are drawn by MechBoard. Custom cursors use transparent PNG files saved on this device."
     }
 
     private fun launchCursorPicker(requestCode: Int) {
@@ -2160,11 +2181,19 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     }
 
     private fun cancelControllerRebind(message: String) {
+        endControllerCapture()
+        refreshControllerButtons()
+        if (message.isNotEmpty()) controllerStatus.text = message
+    }
+
+    /** Releases the keymap capture gate so outside triggers and cursor work again. */
+    private fun endControllerCapture() {
+        if (controllerListening == null && !ControllerKeyCapture.active) return
+        ControllerKeyCapture.active = false
         controllerListening = null
         controllerListeningCombo = false
         controllerComboFirst = 0
-        refreshControllerButtons()
-        if (message.isNotEmpty()) controllerStatus.text = message
+        FloatingButtonService.instance?.onKeymapCaptureChanged(false)
     }
 
     private fun controllerEvent(event: KeyEvent): Boolean {
@@ -2225,11 +2254,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         controllerListening = action
         controllerListeningCombo = combo
         controllerComboFirst = 0
+        ControllerKeyCapture.active = true
+        FloatingButtonService.instance?.onKeymapCaptureChanged(true)
         refreshControllerButtons()
         controllerStatus.text = if (combo) {
-            "Press the first button for ${action.label}, then the second button. Press Back to cancel."
+            "Press two buttons for ${action.label}. Back cancels."
         } else {
-            "Press a controller button to bind ${action.label}. Press Back to cancel."
+            "Press a button for ${action.label}. Back cancels."
         }
     }
 
@@ -2237,9 +2268,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val before = store.controllerBindings()
         val updated = before.withChord(action, chord)
         store.saveControllerBindings(updated)
-        controllerListening = null
-        controllerListeningCombo = false
-        controllerComboFirst = 0
+        endControllerCapture()
         refreshControllerButtons()
         applySharedToPreview()
         val message = "Bound ${action.label} to ${controllerChordName(updated.chord(action))}."
@@ -2264,7 +2293,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                     return true
                 }
                 if (fromController && event.keyCode in ControllerAction.navigationKeyCodes) {
-                    controllerStatus.text = "D-pad and left stick move the key highlight. Press another controller button."
+                    controllerStatus.text = "Use another controller button."
                     return true
                 }
                 if (fromController) {

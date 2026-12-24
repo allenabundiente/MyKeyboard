@@ -32,6 +32,7 @@ import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
 import com.mechboard.input.ControllerAction
+import com.mechboard.input.ControllerKeyCapture
 import com.mechboard.input.ControllerKeyTracker
 import com.mechboard.input.CtrlCommand
 import com.mechboard.input.EditorBridge
@@ -109,7 +110,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private val controllerKeys = ControllerKeyTracker()
     private val controllerFlush = object : Runnable {
         override fun run() {
-            if (!isInputViewShown) return
+            if (!isInputViewShown || ControllerKeyCapture.active) return
             for (action in controllerKeys.flushPending(SystemClock.uptimeMillis())) {
                 handleControllerAction(action)
             }
@@ -456,6 +457,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (!isInputViewShown || !isControllerEvent(event)) return super.onKeyDown(keyCode, event)
+        // Keymap setup owns controller keys while it waits for a binding.
+        if (ControllerKeyCapture.active) return super.onKeyDown(keyCode, event)
         markControllerUsed()
         if (keyCode in ControllerAction.navigationKeyCodes) {
             val (dx, dy) = navigationDirection(keyCode)
@@ -464,7 +467,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         }
         val bindings = settingsStore.controllerBindings()
         if (event.repeatCount == 0) {
-            val action = controllerKeys.press(bindings, keyCode, SystemClock.uptimeMillis())
+            val action = controllerKeys.press(
+                bindings,
+                keyCode,
+                SystemClock.uptimeMillis(),
+                ControllerAction.keyboardPreference
+            )
             if (action != null) {
                 handleControllerAction(action)
                 return true
@@ -480,7 +488,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             return super.onKeyDown(keyCode, event)
         }
         // Guard holds on toggle and submit actions. Delete repeats while held.
-        val single = bindings.actionFor(keyCode)
+        val single = bindings.actionFor(keyCode, ControllerAction.keyboardPreference)
         if (single == ControllerAction.DELETE) {
             handleControllerAction(single)
             return true
@@ -493,13 +501,17 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val bindings = settingsStore.controllerBindings()
         val controllerEvent = isControllerEvent(event)
         if (controllerEvent) {
+            if (ControllerKeyCapture.active) {
+                controllerKeys.clear()
+                return super.onKeyUp(keyCode, event)
+            }
             val released = controllerKeys.release(bindings, keyCode)
             if (released != null && isInputViewShown) handleControllerAction(released)
         }
         if (!isInputViewShown || !controllerEvent) return super.onKeyUp(keyCode, event)
         // Consume the key up for handled buttons so the app below does not get it.
         if (keyCode in ControllerAction.navigationKeyCodes) return true
-        if (bindings.actionFor(keyCode) != null || bindings.isComboMember(keyCode)) return true
+        if (bindings.actionFor(keyCode, ControllerAction.keyboardPreference) != null || bindings.isComboMember(keyCode)) return true
         return super.onKeyUp(keyCode, event)
     }
 
@@ -589,6 +601,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
     private fun handleControllerAction(action: ControllerAction) {
         if (!::controller.isInitialized) return
+        // Outside triggers (toggles, autoscroll and mouse buttons) never run
+        // while the keyboard is shown. Only keyboard actions run while typing.
+        if (!action.worksInKeyboard) return
         val now = SystemClock.uptimeMillis()
         if (controller.layer == Layer.EMOJI && emojiSearchMode) {
             when (action) {
@@ -716,20 +731,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 )
                 feedback?.triggerPress("modifier")
             }
-            ControllerAction.ASSISTIVE_TOUCH -> {
-                FloatingButtonService.instance?.toggleAssistiveTouch()
-                feedback?.triggerPress("modifier")
-                return
-            }
-            ControllerAction.CURSOR_SCROLL -> {
-                // Autoscroll works only in cursor mode; the cursor overlay handles it.
-                return
-            }
-            ControllerAction.CURSOR_TOGGLE -> {
-                FloatingButtonService.instance?.toggleCursorModeExternal()
-                feedback?.triggerPress("modifier")
-                return
-            }
+            ControllerAction.ASSISTIVE_TOUCH,
+            ControllerAction.CURSOR_SCROLL,
+            ControllerAction.CURSOR_TOGGLE,
+            ControllerAction.MOUSE_LEFT,
+            ControllerAction.MOUSE_RIGHT,
+            ControllerAction.MOUSE_WHEEL -> return
         }
         syncView(forceLayer = action == ControllerAction.EMOJI)
     }

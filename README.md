@@ -82,15 +82,19 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   can be reused: binding a combo never disables or changes the single-button actions.
   A button that is part of a combo keeps its own single action. When you press it
   alone, that single action runs on release (or after the 0.9 s combo window if you
-  hold it). A combo cancels the waiting single actions of its two buttons. Extra
+  hold it). A combo cancels the waiting single actions of its two buttons.   Extra
   actions start as "not set" so you can add them: Number row on/off, Hide keyboard,
   Select all, Copy, Cut, Paste, Undo, Redo, Delete word, Tab, Open recent apps, Toggle
-  assistive touch and Toggle cursor mode. Open recent apps, Toggle assistive touch and
-  Toggle cursor mode also work when the keyboard is closed and in cursor mode, even
-  when the floating assistive touch button is hidden: press the button (or combo) to
-  open recent apps, show or hide the floating button, or turn the mouse cursor on or
-  off. The controller use shows the floating button too. Other controller buttons
-  still go to the app or game while the keyboard is closed. D-pad, left stick and right stick
+  assistive touch, Toggle autoscroll, Toggle cursor mode, Mouse left click, Mouse right
+  click and Mouse wheel click. The keymap list groups keyboard actions and outside
+  triggers. Keyboard actions work only while the keyboard is shown. Outside triggers
+  (assistive touch, autoscroll, cursor mode and the three mouse clicks) work only
+  while the keyboard is closed, even when the floating assistive touch button is
+  hidden. While keymap setup waits for a new button, all other controller handling
+  pauses, so a press only binds a key. Reused buttons pick the keyboard action while
+  typing and the outside action when the keyboard is closed or in cursor mode. The
+  controller use shows the floating button too. Other controller buttons still go to
+  the app or game while the keyboard is closed. D-pad, left stick and right stick
   navigation stay fixed. Controller sense: hints show small button icons on keys and
   in the toolbar only after you use a controller, and they hide again on touch typing.
   The controller hints switch turns this on or off. RESET CONTROLLER BINDINGS TO
@@ -114,7 +118,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   buttons and status, App look has app look and keyboard theme (13 built-in themes plus
   imported themes), key font style, key glass effect, legend color, space bar seek
   switch and optional TAB key, Assistive touch has the floating button, Controller has
-  the keymap, Cursor has the cursor toggle and cursor looks, Test fields has the test
+  the keymap in keyboard and outside groups, Cursor has the cursor toggle, mouse
+  button switches, speed, size and cursor looks, Test fields has the test
   fields, Preview has the live preview and key editor, Keyboard has sound volume, haptic
   strength, key height, key mode (normal, split, floating), split gap and one-handed
   mode, and Packs has imported packs, themes and settings backup. Height, mode, gap and
@@ -150,15 +155,19 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   full-screen transparent accessibility overlay draws the cursor and takes key focus
   for the controller's right stick; touches still go to the app behind it. The right
   stick moves the cursor with a smooth speed curve (radial deadzone, slow near the
-  center, frame-smoothed motion), A clicks at the cursor position, B goes back, and
-  the assistive touch combo still toggles the floating button. Press the autoscroll
-  button (right stick click by default) to scroll like a mouse: the right stick then
-  scrolls the page under the cursor, A stops scrolling and clicks there, and B stops
-  without a click. Autoscroll uses the scrollable view under the cursor, or a swipe
-  gesture when the app has none. B goes back and never turns cursor mode off. Cursor
-  mode pauses while the MechBoard keyboard is shown, so the keyboard and controller
-  work normally; the cursor returns when the keyboard closes. A hardware keyboard key
-  also pauses the cursor until the next controller button or keyboard close.
+  center, frame-smoothed motion). The mouse buttons are A = left click (tap at the
+  cursor), B = right click (back), X = scroll wheel click (home), and the assistive
+  touch combo still toggles the floating button. Rebind them in the Controller list.
+  Each mouse button has its own switch in the Cursor section. Device Back, Home and
+  recent apps never close the cursor: it stays on screen like a mouse pointer.
+  Press the autoscroll button (right stick click by default) to scroll like a mouse:
+  the right stick then scrolls the page under the cursor, the left click stops
+  scrolling and clicks there, and the right click stops without a click. Autoscroll
+  uses the scrollable view under the cursor, or a swipe gesture when the app has
+  none. Right click goes back and never turns cursor mode off. Cursor mode pauses
+  while the MechBoard keyboard is shown, so the keyboard and controller work
+  normally; the cursor returns when the keyboard closes. A hardware keyboard typing
+  key also pauses the cursor until the next controller button or keyboard close.
   Cursor speed (20% to 300%), size (16 to 96 dp) and autoscroll
   speed (20% to 300%) are settings. The main cursor, pointer cursor (over clickable
   items), loading cursor (while a click is sent) and autoscroll cursor can each use a

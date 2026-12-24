@@ -49,6 +49,7 @@ import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.ime.MechInputMethodService
 import com.mechboard.input.ControllerAction
 import com.mechboard.input.ControllerBindings
+import com.mechboard.input.ControllerKeyCapture
 import com.mechboard.input.ControllerKeyTracker
 import com.mechboard.pack.PackRepository
 import com.mechboard.settings.KeyboardSettings
@@ -93,6 +94,7 @@ class FloatingButtonService : AccessibilityService() {
     private var scrollGestureBusy = false
     private var imeKeyboardShown = false
     private var typingPaused = false
+    private var keymapCapture = false
     private val controllerKeys = ControllerKeyTracker()
     private val controllerFlush = Runnable { runControllerFlush() }
     private var loadedPackId: String? = null
@@ -434,14 +436,15 @@ class FloatingButtonService : AccessibilityService() {
 
     /**
      * Controller keys outside the keyboard: controller use shows the assistive
-     * touch, the assistive touch binding toggles it, the cursor mode binding
-     * toggles the mouse cursor and the recent apps binding opens recent apps.
-     * These actions work even when the assistive touch button is hidden. Other
-     * controller input still goes to the app or game. While the keyboard is shown
-     * the IME handles controller bindings; while cursor mode is on the cursor
-     * overlay does.
+     * touch, and the outside trigger bindings (assistive touch, cursor mode and
+     * recent apps) work even when the assistive touch button is hidden. Keyboard
+     * actions never run outside the keyboard. Other controller input still goes
+     * to the app or game. While the keyboard is shown the IME handles controller
+     * bindings; while cursor mode is on the cursor overlay does; while keymap
+     * setup waits for a button, nothing else handles controller keys.
      */
     private fun handleControllerKey(event: KeyEvent): Boolean {
+        if (ControllerKeyCapture.active) return false
         val code = event.keyCode
         val down = event.action == KeyEvent.ACTION_DOWN
         val up = event.action == KeyEvent.ACTION_UP
@@ -452,7 +455,7 @@ class FloatingButtonService : AccessibilityService() {
         if (cursorMode) {
             // The cursor overlay handles controller buttons while it is shown.
             // A controller button brings the cursor back after hardware keyboard typing.
-            if (typingPaused && freshPress) {
+            if (typingPaused && freshPress && !keymapCapture) {
                 typingPaused = false
                 syncCursorOverlay()
                 if (cursorView != null) buttonView?.showKey("CURSOR ON")
@@ -463,7 +466,7 @@ class FloatingButtonService : AccessibilityService() {
         val bindings = store.controllerBindings()
         var action: ControllerAction? = null
         if (freshPress) {
-            action = controllerKeys.press(bindings, code, SystemClock.uptimeMillis())
+            action = controllerKeys.press(bindings, code, SystemClock.uptimeMillis(), ControllerAction.outsidePreference)
             if (action == null && controllerKeys.hasPending()) scheduleControllerFlush()
         }
         if (up) {
@@ -480,7 +483,7 @@ class FloatingButtonService : AccessibilityService() {
             return bindings.isComboMember(code)
         }
         // Key up: consume keys that belong to a combo or to a handled button.
-        return bindings.isComboMember(code) || isOutsideAction(bindings.actionFor(code))
+        return bindings.isComboMember(code) || isOutsideAction(bindings.actionFor(code, ControllerAction.outsidePreference))
     }
 
     /** Runs actions that also work when the keyboard is closed. True when handled. */
@@ -510,10 +513,24 @@ class FloatingButtonService : AccessibilityService() {
     }
 
     private fun runControllerFlush() {
-        if (MechInputMethodService.keyboardShown || cursorMode) return
+        if (MechInputMethodService.keyboardShown || cursorMode || ControllerKeyCapture.active) return
         for (action in controllerKeys.flushPending(SystemClock.uptimeMillis())) {
             runOutsideAction(action)
         }
+    }
+
+    /**
+     * Called by the setup screen when it starts or stops waiting for a controller
+     * button. Keymap setup pauses the cursor overlay and all outside triggers.
+     */
+    fun onKeymapCaptureChanged(active: Boolean) {
+        if (!initialized) return
+        keymapCapture = active
+        if (active) {
+            mainHandler.removeCallbacks(controllerFlush)
+            controllerKeys.clear()
+        }
+        syncCursorOverlay()
     }
 
     /** True while cursor mode is on, even if the assistive touch button is hidden. */
@@ -530,8 +547,8 @@ class FloatingButtonService : AccessibilityService() {
         return true
     }
 
-    /** True while cursor mode is on but paused for a keyboard. */
-    private fun cursorPaused(): Boolean = imeKeyboardShown || typingPaused
+    /** True while cursor mode is on but paused for a keyboard, text typing or keymap setup. */
+    private fun cursorPaused(): Boolean = imeKeyboardShown || typingPaused || keymapCapture || ControllerKeyCapture.active
 
     private fun syncCursorOverlay() {
         if (cursorMode && !cursorPaused()) {
@@ -846,6 +863,10 @@ class FloatingButtonService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_BACK)
         }
 
+        override fun onCursorHome() {
+            performGlobalAction(GLOBAL_ACTION_HOME)
+        }
+
         override fun onExitCursorMode() {
             if (!cursorMode) return
             mainHandler.post {
@@ -877,6 +898,12 @@ class FloatingButtonService : AccessibilityService() {
         }
 
         override fun cursorBindings(): ControllerBindings = store.controllerBindings()
+
+        override fun isMouseLeftEnabled(): Boolean = store.keyboardSettings().mouseLeftEnabled
+
+        override fun isMouseRightEnabled(): Boolean = store.keyboardSettings().mouseRightEnabled
+
+        override fun isMouseWheelEnabled(): Boolean = store.keyboardSettings().mouseWheelEnabled
 
         override fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int) {
             scrollAtCursor(vertical, horizontal, x, y)

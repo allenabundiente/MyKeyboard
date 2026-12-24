@@ -60,7 +60,13 @@ data class KeyboardSettings(
     /** Controller mouse cursor size in dp (16 to 96). */
     val cursorSizeDp: Float = SettingsLimits.DEFAULT_CURSOR_SIZE_DP,
     /** Controller cursor autoscroll speed multiplier (0.2 to 3.0). */
-    val cursorScrollSpeed: Float = SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED
+    val cursorScrollSpeed: Float = SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED,
+    /** Controller mouse left click in cursor mode. */
+    val mouseLeftEnabled: Boolean = true,
+    /** Controller mouse right click (back) in cursor mode. */
+    val mouseRightEnabled: Boolean = true,
+    /** Controller scroll wheel click (home) in cursor mode. */
+    val mouseWheelEnabled: Boolean = true
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -361,6 +367,9 @@ object SettingsBackup {
         root["cursorSensitivity"] = shared.cursorSensitivity
         root["cursorSizeDp"] = shared.cursorSizeDp
         root["cursorScrollSpeed"] = shared.cursorScrollSpeed
+        root["mouseLeftEnabled"] = shared.mouseLeftEnabled
+        root["mouseRightEnabled"] = shared.mouseRightEnabled
+        root["mouseWheelEnabled"] = shared.mouseWheelEnabled
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -421,6 +430,9 @@ object SettingsBackup {
         val cursorScrollSpeed = SettingsLimits.cursorScrollSpeed(
             (obj["cursorScrollSpeed"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED
         )
+        val mouseLeftEnabled = obj["mouseLeftEnabled"] as? Boolean ?: true
+        val mouseRightEnabled = obj["mouseRightEnabled"] as? Boolean ?: true
+        val mouseWheelEnabled = obj["mouseWheelEnabled"] as? Boolean ?: true
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -443,7 +455,10 @@ object SettingsBackup {
             controllerHintsEnabled,
             cursorSensitivity,
             cursorSizeDp,
-            cursorScrollSpeed
+            cursorScrollSpeed,
+            mouseLeftEnabled,
+            mouseRightEnabled,
+            mouseWheelEnabled
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

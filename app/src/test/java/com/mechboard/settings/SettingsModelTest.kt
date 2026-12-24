@@ -215,6 +215,29 @@ class SettingsModelTest {
     }
 
     @Test
+    fun backupRoundTripsMouseToggles() {
+        val shared = KeyboardSettings(
+            mouseLeftEnabled = false,
+            mouseRightEnabled = true,
+            mouseWheelEnabled = false
+        )
+        val text = SettingsBackup.encode(
+            shared,
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        org.junit.Assert.assertFalse(decoded.shared.mouseLeftEnabled)
+        org.junit.Assert.assertTrue(decoded.shared.mouseRightEnabled)
+        org.junit.Assert.assertFalse(decoded.shared.mouseWheelEnabled)
+        val old = SettingsBackup.decode("""{"version":1}""", 400)!!
+        org.junit.Assert.assertTrue(old.shared.mouseLeftEnabled)
+        org.junit.Assert.assertTrue(old.shared.mouseRightEnabled)
+        org.junit.Assert.assertTrue(old.shared.mouseWheelEnabled)
+    }
+
+    @Test
     fun orientationAndThemeLookups() {
         assertEquals(ScreenOrientation.PORTRAIT, SettingsLimits.orientationFor(isLandscape = false))
         assertEquals(ScreenOrientation.LANDSCAPE, SettingsLimits.orientationFor(isLandscape = true))

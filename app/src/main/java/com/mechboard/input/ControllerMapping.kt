@@ -35,17 +35,35 @@ data class ControllerChord(val first: Int = 0, val second: Int = 0) {
 }
 
 /**
+ * Where a controller action works. Keyboard actions never run outside the
+ * keyboard, and outside triggers never run while the keyboard is shown or while
+ * the setup screen waits for a new key binding.
+ */
+enum class ActionScope {
+    /** Works only while the MechBoard keyboard is shown. */
+    KEYBOARD,
+    /** Works only outside the keyboard: standalone toggles and mouse buttons. */
+    OUTSIDE,
+    /** Works in the keyboard and outside it. */
+    BOTH
+}
+
+/**
  * Game controller actions for the keyboard and their default button bindings.
  * Shared by the IME and the setup screen so button names never drift.
  *
  * The left stick and the D-pad always move the key highlight. The right stick
  * always seeks in the text. Every button action can be rebound to one button
  * or to a two-button combo. Actions without a default binding start as "not set".
- * Toggle assistive touch also works when the keyboard is closed: press its combo
- * (or single button) to show or hide the floating button. In cursor mode, cursor
- * autoscroll turns the right stick into a scroll control until a click or cancel.
+ * Outside triggers (assistive touch, cursor mode, autoscroll and the mouse
+ * buttons) work only when the keyboard is closed. In cursor mode, autoscroll
+ * turns the right stick into a scroll control until a click or cancel.
  */
-enum class ControllerAction(val prefKey: String, val label: String) {
+enum class ControllerAction(
+    val prefKey: String,
+    val label: String,
+    val scope: ActionScope = ActionScope.KEYBOARD
+) {
     SEND("ctrl_send", "Send / Enter"),
     NAV_PRESS("ctrl_nav_press", "Type selected key"),
     MODE_SELECT("ctrl_mode_select", "Switch mode (normal/split/float)"),
@@ -58,7 +76,7 @@ enum class ControllerAction(val prefKey: String, val label: String) {
     CURSOR_LEFT("ctrl_cursor_left", "Cursor left"),
     CURSOR_RIGHT("ctrl_cursor_right", "Cursor right"),
     EXIT_KEYBOARD("ctrl_exit_keyboard", "Hide keyboard"),
-    RECENT_APPS("ctrl_recent_apps", "Open recent apps"),
+    RECENT_APPS("ctrl_recent_apps", "Open recent apps", ActionScope.BOTH),
     SELECT_ALL("ctrl_select_all", "Select all"),
     COPY("ctrl_copy", "Copy"),
     CUT("ctrl_cut", "Cut"),
@@ -67,9 +85,18 @@ enum class ControllerAction(val prefKey: String, val label: String) {
     REDO("ctrl_redo", "Redo"),
     DELETE_WORD("ctrl_delete_word", "Delete word"),
     TAB("ctrl_tab", "Tab"),
-    ASSISTIVE_TOUCH("ctrl_assistive_touch", "Toggle assistive touch (works outside keyboard)"),
-    CURSOR_SCROLL("ctrl_cursor_scroll", "Cursor autoscroll (mouse mode)"),
-    CURSOR_TOGGLE("ctrl_cursor_toggle", "Toggle cursor mode (works outside keyboard)");
+    ASSISTIVE_TOUCH("ctrl_assistive_touch", "Toggle assistive touch", ActionScope.OUTSIDE),
+    CURSOR_SCROLL("ctrl_cursor_scroll", "Toggle autoscroll", ActionScope.OUTSIDE),
+    CURSOR_TOGGLE("ctrl_cursor_toggle", "Toggle cursor mode", ActionScope.OUTSIDE),
+    MOUSE_LEFT("ctrl_mouse_left", "Mouse left click", ActionScope.OUTSIDE),
+    MOUSE_RIGHT("ctrl_mouse_right", "Mouse right click (back)", ActionScope.OUTSIDE),
+    MOUSE_WHEEL("ctrl_mouse_wheel", "Mouse wheel click (home)", ActionScope.OUTSIDE);
+
+    /** True when the action can run while the keyboard is shown. */
+    val worksInKeyboard: Boolean get() = scope != ActionScope.OUTSIDE
+
+    /** True when the action can run while the keyboard is closed. */
+    val worksOutsideKeyboard: Boolean get() = scope != ActionScope.KEYBOARD
 
     companion object {
         const val KEYCODE_BUTTON_A = 96
@@ -110,9 +137,34 @@ enum class ControllerAction(val prefKey: String, val label: String) {
             CURSOR_LEFT to ControllerChord.single(KEYCODE_BUTTON_L2),
             CURSOR_RIGHT to ControllerChord.single(KEYCODE_BUTTON_R2),
             EXIT_KEYBOARD to ControllerChord.single(KEYCODE_BUTTON_START),
-            CURSOR_SCROLL to ControllerChord.single(KEYCODE_BUTTON_THUMBR)
+            CURSOR_SCROLL to ControllerChord.single(KEYCODE_BUTTON_THUMBR),
+            // Mouse buttons reuse keyboard buttons. They run only in cursor mode,
+            // so A still sends and X still deletes while the keyboard is shown.
+            MOUSE_LEFT to ControllerChord.single(KEYCODE_BUTTON_A),
+            MOUSE_RIGHT to ControllerChord.single(KEYCODE_BUTTON_B),
+            MOUSE_WHEEL to ControllerChord.single(KEYCODE_BUTTON_X)
         )
+
+        /** Actions that win when a button is reused in the keyboard. */
+        val keyboardPreference: Set<ControllerAction> by lazy {
+            ControllerAction.entries.filter { it.worksInKeyboard }.toSet()
+        }
+
+        /** Actions that win when a button is reused outside the keyboard or in cursor mode. */
+        val outsidePreference: Set<ControllerAction> by lazy {
+            ControllerAction.entries.filter { it.worksOutsideKeyboard }.toSet()
+        }
     }
+}
+
+/**
+ * Shared gate for keymap setup. While the setup screen waits for a controller
+ * button, every other controller handler pauses, so a press only binds a key
+ * and never toggles the cursor, assistive touch or any other action.
+ */
+object ControllerKeyCapture {
+    @Volatile
+    var active: Boolean = false
 }
 
 /**
@@ -129,9 +181,18 @@ data class ControllerBindings(
     /** First button code of the binding, or 0 when the action is not bound. */
     fun keyCode(action: ControllerAction): Int = chord(action).first
 
-    /** Action bound to one button alone, or null. Combo buttons are skipped. */
-    fun actionFor(keyCode: Int): ControllerAction? {
+    /**
+     * Action bound to one button alone, or null. Combo buttons are skipped.
+     * Actions in [prefer] win when several actions share the same button.
+     */
+    fun actionFor(keyCode: Int, prefer: Set<ControllerAction> = emptySet()): ControllerAction? {
         if (keyCode <= 0) return null
+        if (prefer.isNotEmpty()) {
+            val preferred = ControllerAction.entries.firstOrNull { action ->
+                action in prefer && chord(action).let { !it.isCombo && it.first == keyCode }
+            }
+            if (preferred != null) return preferred
+        }
         return ControllerAction.entries.firstOrNull {
             val c = chord(it)
             !c.isCombo && c.first == keyCode
@@ -149,13 +210,24 @@ data class ControllerBindings(
      * A two-button combo wins when both of its buttons are held. A button that is
      * part of a combo does nothing when it is pressed alone.
      */
-    fun actionForPress(keyCode: Int, held: Collection<Int>): ControllerAction? {
+    fun actionForPress(
+        keyCode: Int,
+        held: Collection<Int>,
+        prefer: Set<ControllerAction> = emptySet()
+    ): ControllerAction? {
         if (keyCode <= 0) return null
-        for (action in ControllerAction.entries) {
+        for (action in ordered(prefer)) {
             val c = chord(action)
             if (c.isCombo && c.contains(keyCode) && held.any { it != keyCode && c.contains(it) }) return action
         }
-        return actionFor(keyCode)
+        return actionFor(keyCode, prefer)
+    }
+
+    /** Actions in [prefer] first, then the rest in enum order. */
+    private fun ordered(prefer: Set<ControllerAction>): List<ControllerAction> {
+        if (prefer.isEmpty()) return ControllerAction.entries
+        return prefer.filter { it in ControllerAction.entries } +
+            ControllerAction.entries.filter { it !in prefer }
     }
 
     /** Binds [keyCode] to [action]. Bad codes and the same code change nothing. */
@@ -244,10 +316,15 @@ class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
      * once, or null when the button waits for its combo partner or for its
      * single action to finish the combo window.
      */
-    fun press(bindings: ControllerBindings, keyCode: Int, nowMs: Long): ControllerAction? {
+    fun press(
+        bindings: ControllerBindings,
+        keyCode: Int,
+        nowMs: Long,
+        prefer: Set<ControllerAction> = emptySet()
+    ): ControllerAction? {
         if (keyCode <= 0) return null
         downAt[keyCode] = nowMs
-        for (action in ControllerAction.entries) {
+        for (action in ordered(bindings, prefer)) {
             val chord = bindings.chord(action)
             if (!chord.isCombo || !chord.contains(keyCode)) continue
             if (action in latched) continue
@@ -265,12 +342,22 @@ class ControllerKeyTracker(private val comboWindowMs: Long = COMBO_WINDOW_MS) {
             pending.remove(keyCode)
             return null
         }
-        val single = bindings.actionFor(keyCode) ?: return null
+        val single = bindings.actionFor(keyCode, prefer) ?: return null
         if (bindings.isComboMember(keyCode)) {
             pending[keyCode] = single
             return null
         }
         return single
+    }
+
+    /** Actions in [prefer] first, then the rest in enum order. */
+    private fun ordered(
+        bindings: ControllerBindings,
+        prefer: Set<ControllerAction>
+    ): List<ControllerAction> {
+        if (prefer.isEmpty()) return ControllerAction.entries
+        return prefer.filter { it in ControllerAction.entries } +
+            ControllerAction.entries.filter { it !in prefer }
     }
 
     /**

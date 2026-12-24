@@ -54,7 +54,10 @@ class SettingsStore(context: Context) {
             controllerHintsEnabled = readBool(KEY_CONTROLLER_HINTS, true),
             cursorSensitivity = SettingsLimits.cursorSensitivity(readFloat(KEY_CURSOR_SENSITIVITY, SettingsLimits.DEFAULT_CURSOR_SENSITIVITY)),
             cursorSizeDp = SettingsLimits.cursorSizeDp(readFloat(KEY_CURSOR_SIZE_DP, SettingsLimits.DEFAULT_CURSOR_SIZE_DP)),
-            cursorScrollSpeed = SettingsLimits.cursorScrollSpeed(readFloat(KEY_CURSOR_SCROLL_SPEED, SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED))
+            cursorScrollSpeed = SettingsLimits.cursorScrollSpeed(readFloat(KEY_CURSOR_SCROLL_SPEED, SettingsLimits.DEFAULT_CURSOR_SCROLL_SPEED)),
+            mouseLeftEnabled = readBool(KEY_MOUSE_LEFT, true),
+            mouseRightEnabled = readBool(KEY_MOUSE_RIGHT, true),
+            mouseWheelEnabled = readBool(KEY_MOUSE_WHEEL, true)
         )
     }
 
@@ -121,6 +124,9 @@ class SettingsStore(context: Context) {
             .putFloat(KEY_CURSOR_SENSITIVITY, shared.cursorSensitivity)
             .putFloat(KEY_CURSOR_SIZE_DP, shared.cursorSizeDp)
             .putFloat(KEY_CURSOR_SCROLL_SPEED, shared.cursorScrollSpeed)
+            .putBoolean(KEY_MOUSE_LEFT, shared.mouseLeftEnabled)
+            .putBoolean(KEY_MOUSE_RIGHT, shared.mouseRightEnabled)
+            .putBoolean(KEY_MOUSE_WHEEL, shared.mouseWheelEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -196,6 +202,19 @@ class SettingsStore(context: Context) {
     /** Controller autoscroll speed multiplier (0.2 to 3.0). */
     fun saveCursorScrollSpeed(value: Float) {
         prefs.edit().putFloat(KEY_CURSOR_SCROLL_SPEED, SettingsLimits.cursorScrollSpeed(value)).apply()
+    }
+
+    /** Standalone toggles for the controller mouse buttons in cursor mode. */
+    fun saveMouseLeftEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_LEFT, enabled).apply()
+    }
+
+    fun saveMouseRightEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_RIGHT, enabled).apply()
+    }
+
+    fun saveMouseWheelEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_WHEEL, enabled).apply()
     }
 
     /** Custom transparent PNG name for a cursor state: main, pointer, loading or scroll. */
@@ -484,6 +503,9 @@ class SettingsStore(context: Context) {
         const val KEY_CURSOR_SENSITIVITY = "cursor_sensitivity"
         const val KEY_CURSOR_SIZE_DP = "cursor_size_dp"
         const val KEY_CURSOR_SCROLL_SPEED = "cursor_scroll_speed"
+        const val KEY_MOUSE_LEFT = "mouse_left_enabled"
+        const val KEY_MOUSE_RIGHT = "mouse_right_enabled"
+        const val KEY_MOUSE_WHEEL = "mouse_wheel_enabled"
         val CURSOR_SLOTS = setOf("main", "pointer", "loading", "scroll")
         val CURSOR_IMAGE_PATTERN = Regex("^[a-z0-9_]{1,32}\\.png$")
         const val KEY_FLOATING_BUTTON_X = "floating_button_x"
