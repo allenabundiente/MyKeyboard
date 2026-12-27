@@ -97,7 +97,7 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   typing and the outside action when the keyboard is closed or in cursor mode. The
   controller use shows the floating button too. Other controller buttons still go to
   the app or game while the keyboard is closed. D-pad, left stick and right stick
-  navigation stay fixed. In cursor mode, D-pad up and down scroll the app. Controller sense: hints show small button icons on keys and
+  navigation stay fixed. In cursor mode, D-pad up and down scroll the app; a Cursor setting turns this off so D-pad up and down use their controller bindings (D-pad up/down can be bound in the keymap). Controller sense: hints show small button icons on keys and
   in the toolbar only after you use a controller, and they hide again on touch typing.
   The controller hints switch turns this on or off. RESET CONTROLLER BINDINGS TO
   DEFAULTS clears all custom bindings. Held buttons do not repeat Send, Emoji or Shift.
@@ -125,7 +125,7 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   switch and optional TAB key, Assistive touch has the floating button, Controller has
   the keymap in keyboard and outside groups plus the remappable hardware keyboard
   shortcuts, Cursor has the cursor toggle, mouse
-  button switches, speed, size and cursor looks, Test fields has the test
+  button switches, D-pad scroll switch, speed, size and cursor looks, Test fields has the test
   fields, Preview has the live preview and key editor, Keyboard has sound volume, haptic
   strength, key height, key mode (normal, split, floating), split gap and one-handed
   mode, and Packs has imported packs, themes and settings backup. Height, mode, gap and

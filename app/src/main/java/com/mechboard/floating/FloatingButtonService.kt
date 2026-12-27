@@ -1066,6 +1066,7 @@ class FloatingButtonService : AccessibilityService() {
             append("Cursor overlay: ").append(if (cursorView != null) "shown" else "hidden").append('\n')
             append("Cursor pause: ").append(pause).append('\n')
             append("Cursor stick: ").append(if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick").append('\n')
+            append("D-pad scroll in cursor mode: ").append(if (store.keyboardSettings().cursorDpadScroll) "on" else "off (controller bindings)").append('\n')
             append("Controller connected: ").append(if (controllerConnected) "yes" else "no").append('\n')
             append("External keyboard connected: ").append(if (keyboardConnected) "yes" else "no").append('\n')
             append("Last controller or shortcut action: ").append(last)
@@ -1468,6 +1469,8 @@ class FloatingButtonService : AccessibilityService() {
         override fun isMouseRightMenu(): Boolean = store.keyboardSettings().mouseRightMenu
 
         override fun isLeftStickCursor(): Boolean = store.keyboardSettings().cursorLeftStick
+
+        override fun isDpadScrollEnabled(): Boolean = store.keyboardSettings().cursorDpadScroll
 
         override fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int) {
             scrollAtCursor(vertical, horizontal, x, y)

@@ -57,8 +57,9 @@ enum class ActionScope {
  * or to a two-button combo. Actions without a default binding start as "not set".
  * Outside triggers (assistive touch, cursor mode, autoscroll and the mouse
  * buttons) work only when the keyboard is closed. In cursor mode, autoscroll
- * turns the right stick into a scroll control until a click or cancel, and
- * D-pad up and down scroll the app.
+ * turns the right stick into a scroll control until a click or cancel. D-pad up
+ * and down scroll the app when the Cursor D-pad scroll setting is on; when it
+ * is off they use their controller bindings.
  */
 enum class ControllerAction(
     val prefKey: String,

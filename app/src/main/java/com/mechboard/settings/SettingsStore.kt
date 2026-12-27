@@ -62,7 +62,8 @@ class SettingsStore(context: Context) {
             mouseWheelEnabled = readBool(KEY_MOUSE_WHEEL, true),
             mouseRightMenu = readBool(KEY_MOUSE_RIGHT_MENU, false),
             mouseDoubleEnabled = readBool(KEY_MOUSE_DOUBLE, true),
-            cursorLeftStick = readBool(KEY_CURSOR_LEFT_STICK, false)
+            cursorLeftStick = readBool(KEY_CURSOR_LEFT_STICK, false),
+            cursorDpadScroll = readBool(KEY_CURSOR_DPAD_SCROLL, true)
         )
     }
 
@@ -138,6 +139,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MOUSE_RIGHT_MENU, shared.mouseRightMenu)
             .putBoolean(KEY_MOUSE_DOUBLE, shared.mouseDoubleEnabled)
             .putBoolean(KEY_CURSOR_LEFT_STICK, shared.cursorLeftStick)
+            .putBoolean(KEY_CURSOR_DPAD_SCROLL, shared.cursorDpadScroll)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -287,6 +289,11 @@ class SettingsStore(context: Context) {
     /** Use the left joystick instead of the right joystick to move the cursor. */
     fun saveCursorLeftStick(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_CURSOR_LEFT_STICK, enabled).apply()
+    }
+
+    /** D-pad up and down scroll the app in cursor mode. Off: they use controller bindings. */
+    fun saveCursorDpadScroll(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CURSOR_DPAD_SCROLL, enabled).apply()
     }
 
     /** Cursor mode is remembered across service restarts and reboots. */
@@ -620,6 +627,7 @@ class SettingsStore(context: Context) {
         const val KEY_MOUSE_RIGHT_MENU = "mouse_right_menu"
         const val KEY_MOUSE_DOUBLE = "mouse_double_enabled"
         const val KEY_CURSOR_LEFT_STICK = "cursor_left_stick"
+        const val KEY_CURSOR_DPAD_SCROLL = "cursor_dpad_scroll"
         const val KEY_CURSOR_ON = "cursor_mode_on"
         const val CURSOR_DIR = "cursor"
         val CURSOR_SLOTS = listOf("main", "pointer", "loading", "scroll")

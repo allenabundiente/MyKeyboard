@@ -77,7 +77,9 @@ data class KeyboardSettings(
     /** Two quick left clicks, or the double click action, send a double click. */
     val mouseDoubleEnabled: Boolean = true,
     /** Use the left joystick instead of the right joystick to move the cursor. */
-    val cursorLeftStick: Boolean = false
+    val cursorLeftStick: Boolean = false,
+    /** D-pad up and down scroll the app in cursor mode. Off: they use controller bindings. */
+    val cursorDpadScroll: Boolean = true
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -397,6 +399,7 @@ object SettingsBackup {
         root["mouseRightMenu"] = shared.mouseRightMenu
         root["mouseDoubleEnabled"] = shared.mouseDoubleEnabled
         root["cursorLeftStick"] = shared.cursorLeftStick
+        root["cursorDpadScroll"] = shared.cursorDpadScroll
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -564,6 +567,7 @@ object SettingsBackup {
         val mouseRightMenu = obj["mouseRightMenu"] as? Boolean ?: false
         val mouseDoubleEnabled = obj["mouseDoubleEnabled"] as? Boolean ?: true
         val cursorLeftStick = obj["cursorLeftStick"] as? Boolean ?: false
+        val cursorDpadScroll = obj["cursorDpadScroll"] as? Boolean ?: true
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -592,7 +596,8 @@ object SettingsBackup {
             mouseWheelEnabled,
             mouseRightMenu,
             mouseDoubleEnabled,
-            cursorLeftStick
+            cursorLeftStick,
+            cursorDpadScroll
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

@@ -2142,6 +2142,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             isChecked = shared.cursorLeftStick
             setOnCheckedChangeListener { _, checked -> store.saveCursorLeftStick(checked) }
         }
+        findViewById<CheckBox>(R.id.dpadScrollSwitch).apply {
+            isChecked = shared.cursorDpadScroll
+            setOnCheckedChangeListener { _, checked -> store.saveCursorDpadScroll(checked) }
+        }
         cursorSensitivitySeek.max = CURSOR_SENSITIVITY_STEPS
         cursorSensitivitySeek.progress = ((shared.cursorSensitivity - SettingsLimits.MIN_CURSOR_SENSITIVITY) / CURSOR_SENSITIVITY_STEP).roundToInt()
         cursorSizeSeek.max = (SettingsLimits.MAX_CURSOR_SIZE_DP - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
@@ -2286,7 +2290,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             val stick = if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick"
             append("Cursor stick: ").append(stick).append(".\n")
             append("Autoscroll: press the autoscroll button, then push the cursor stick in the scroll direction. A larger tilt scrolls faster; the center stops.\n")
-            append("D-pad up and down scroll the app in cursor mode.")
+            if (store.keyboardSettings().cursorDpadScroll) {
+                append("D-pad up and down scroll the app in cursor mode.")
+            } else {
+                append("D-pad up and down use their controller key bindings in cursor mode.")
+            }
         }
     }
 
@@ -2539,7 +2547,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                     cancelControllerRebind("Rebind canceled.")
                     return true
                 }
-                if (fromController && event.keyCode in ControllerAction.navigationKeyCodes) {
+                // D-pad up and down can be bound for cursor mode; left and right stay fixed.
+                if (fromController && event.keyCode in ControllerAction.navigationKeyCodes &&
+                    event.keyCode != KeyEvent.KEYCODE_DPAD_UP && event.keyCode != KeyEvent.KEYCODE_DPAD_DOWN
+                ) {
                     controllerStatus.text = "Use another controller button."
                     return true
                 }

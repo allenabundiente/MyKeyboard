@@ -481,6 +481,13 @@
                                 android:fontFamily="monospace"
                                 android:text="Left joystick moves cursor (off: right joystick)" />
 
+                            <CheckBox
+                                android:id="@+id/dpadScrollSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="D-pad up/down scrolls the app (off: D-pad uses controller bindings)" />
+
                             <TextView
                                 android:id="@+id/cursorSensitivityLabel"
                                 android:layout_width="match_parent"

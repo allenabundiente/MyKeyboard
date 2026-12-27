@@ -34,8 +34,9 @@ import kotlin.math.max
  * a direction to scroll the app that way; a larger tilt scrolls faster and the
  * center stops. Press the left click to stop scrolling and click there. Press
  * the right click or the autoscroll button again to stop without a click.
- * D-pad up and down also scroll the app under the cursor while held. Autoscroll
- * speed and button binding can be changed in MechBoard setup.
+ * D-pad up and down also scroll the app under the cursor while held; a Cursor
+ * setting turns this off so D-pad up and down run their controller bindings.
+ * Autoscroll speed and button binding can be changed in MechBoard setup.
  *
  * A hardware keyboard typing key pauses cursor mode so typing starts again at
  * once. Device Back, Home and recent apps keys never close the cursor: the
@@ -69,6 +70,7 @@ class CursorOverlayView(
         fun isMouseDoubleEnabled(): Boolean
         fun isMouseRightMenu(): Boolean
         fun isLeftStickCursor(): Boolean
+        fun isDpadScrollEnabled(): Boolean
         fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int)
         fun onAutoscrollChanged(active: Boolean)
     }
@@ -362,7 +364,9 @@ class CursorOverlayView(
         if (ControllerKeyCapture.active) return true
         if (!isControllerEvent(event)) return handleOtherKey(event)
         val code = event.keyCode
-        if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+        if ((code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) &&
+            callbacks.isDpadScrollEnabled()
+        ) {
             return handleDpadScrollKey(event)
         }
         when (event.action) {
