@@ -22,6 +22,7 @@ object Changelog {
                 "Buttons can be reused: a combo keeps the single-button actions.",
                 "Cursor mode: the right stick moves a mouse cursor on the screen.",
                 "Cursor mode: a left click on a text field (password, search, email and more) opens the keyboard. The cursor hides while the keyboard is open and returns when it closes, and it takes controller input again right away.",
+                "Real Bluetooth or USB mouse on Android 14 and newer: the mouse drives the cursor with the same actions: move to position, left click, right click (Back or context menu), wheel click (Home) and wheel scroll. Drag with the mouse: hold left for 0.35 s, release, move, then left click to drop. The mouse works natively while the cursor is hidden or the keyboard is open.",
                 "Cursor setting: use the left joystick instead of the right joystick to move the cursor and scroll.",
                 "Fixed mouse left click, double click, menu and drag gestures not reaching the app.",
                 "Fixed right click Back not reaching the app below the cursor.",

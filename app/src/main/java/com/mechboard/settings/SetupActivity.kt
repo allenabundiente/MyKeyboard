@@ -2287,6 +2287,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             append("Right click: Back, or a context menu when enabled in Cursor.\n")
             append("Scroll wheel click: Home.\n")
             append("Left click on a text field opens the keyboard; the cursor hides while the keyboard is open.\n")
+            append("Real Bluetooth or USB mouse (Android 14 and newer): move to position the cursor, left click to click, right click for Back or the menu, wheel click for Home, wheel to scroll. To drag: hold left for 0.35 s, release, move, then left click to drop.\n")
             val stick = if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick"
             append("Cursor stick: ").append(stick).append(".\n")
             append("Autoscroll: press the autoscroll button, then push the cursor stick in the scroll direction. A larger tilt scrolls faster; the center stops.\n")

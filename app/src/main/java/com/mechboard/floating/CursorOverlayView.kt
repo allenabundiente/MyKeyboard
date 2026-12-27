@@ -36,6 +36,12 @@ import kotlin.math.max
  * the right click or the autoscroll button again to stop without a click.
  * D-pad up and down also scroll the app under the cursor while held; a Cursor
  * setting turns this off so D-pad up and down run their controller bindings.
+ * A real Bluetooth or USB mouse also drives the cursor on Android 14 and newer:
+ * movement moves the cursor, left click clicks, right click uses Back or the
+ * context menu setting, the wheel click goes home, and the wheel scrolls the
+ * app under the cursor. A long left hold (0.35 s) picks up a drag; move the
+ * mouse, then left click again to drop. Android 14 cancels injected gestures
+ * when a held mouse moves, so the drop sends the drag as one gesture.
  * Autoscroll speed and button binding can be changed in MechBoard setup.
  *
  * A hardware keyboard typing key pauses cursor mode so typing starts again at
@@ -119,6 +125,15 @@ class CursorOverlayView(
     private var scrollVX = 0f
     private var scrollVY = 0f
     private var dpadScrollY = 0
+    private var mouseButtons = 0
+    private var mouseLeftHeld = false
+    private var mouseDragSelecting = false
+    private var mouseDropPending = false
+    private var mouseDragStartX = 0f
+    private var mouseDragStartY = 0f
+    private val mouseWheelStop = Runnable {
+        callbacks.onCursorScroll(0f, 0f, cursorX.toInt(), cursorY.toInt())
+    }
     private var scrollInputSent = false
     private var lastFrameTime = 0L
     private var framePosted = false
@@ -384,6 +399,147 @@ class CursorOverlayView(
         return true
     }
 
+    /**
+     * Handles a real mouse or trackpad event from the accessibility service.
+     * The cursor actions are the same as for the controller: left click or hold to
+     * drag, right click (Back or context menu), wheel click (home) and wheel scroll.
+     */
+    fun onMouseEvent(event: MotionEvent) {
+        if (width <= 0 || height <= 0) return
+        val location = IntArray(2)
+        getLocationOnScreen(location)
+        moveCursorTo(event.x - location[0], event.y - location[1])
+        val action = event.actionMasked
+        var buttons = event.buttonState
+        if (action == MotionEvent.ACTION_BUTTON_PRESS) buttons = buttons or event.actionButton
+        if (action == MotionEvent.ACTION_BUTTON_RELEASE) buttons = buttons and event.actionButton.inv()
+        val pressed = buttons and mouseButtons.inv()
+        val released = mouseButtons and buttons.inv()
+        mouseButtons = buttons
+        if (pressed and MotionEvent.BUTTON_PRIMARY != 0) mouseLeftPress()
+        if (released and MotionEvent.BUTTON_PRIMARY != 0) mouseLeftRelease()
+        if (pressed and MotionEvent.BUTTON_SECONDARY != 0) {
+            if (mouseDragSelecting) {
+                cancelMouseDragSelection()
+                callbacks.onCursorActivity("Mouse drag cancel")
+            } else {
+                rightClick()
+            }
+        }
+        if (pressed and MotionEvent.BUTTON_TERTIARY != 0) {
+            if (mouseDragSelecting) cancelMouseDragSelection()
+            wheelClick()
+        }
+        if (pressed and MotionEvent.BUTTON_BACK != 0) {
+            if (mouseDragSelecting) cancelMouseDragSelection()
+            callbacks.onCursorBack()
+            callbacks.onCursorActivity("Mouse back")
+        }
+        if (action == MotionEvent.ACTION_SCROLL && !leftDown && !dragging && !mouseDragSelecting) {
+            val vertical = -event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            val horizontal = -event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+            if (vertical != 0f || horizontal != 0f) {
+                callbacks.onCursorScroll(
+                    vertical.coerceIn(-1f, 1f), horizontal.coerceIn(-1f, 1f),
+                    cursorX.toInt(), cursorY.toInt()
+                )
+                callbacks.onCursorActivity("Mouse wheel scroll")
+                removeCallbacks(mouseWheelStop)
+                postDelayed(mouseWheelStop, MOUSE_WHEEL_SCROLL_MS)
+            }
+        }
+    }
+
+    /** Moves the cursor to a mouse pointer position in view coordinates. */
+    private fun moveCursorTo(x: Float, y: Float) {
+        val maxX = (width - 1).coerceAtLeast(0).toFloat()
+        val maxY = (height - 1).coerceAtLeast(0).toFloat()
+        val nextX = x.coerceIn(0f, maxX)
+        val nextY = y.coerceIn(0f, maxY)
+        if (nextX == cursorX && nextY == cursorY) return
+        cursorX = nextX
+        cursorY = nextY
+        targetVX = 0f
+        targetVY = 0f
+        velocityX = 0f
+        velocityY = 0f
+        updateHover(force = false)
+        if (dragging) callbacks.onCursorDragMove(cursorX, cursorY)
+        invalidate()
+    }
+
+    /**
+     * Left mouse button. A short press clicks. Hold it for 0.35 s to pick up a
+     * drag; then release, move the mouse and left click again to drop.
+     * Android 14 cancels injected touch gestures when a held mouse moves, so
+     * the drop dispatches the drag as one gesture after the second click.
+     */
+    private fun mouseLeftPress() {
+        if (!callbacks.isMouseLeftEnabled()) return
+        if (autoscroll) {
+            setAutoscroll(false)
+            clickAtCursor()
+            return
+        }
+        if (mouseDragSelecting) {
+            mouseDropPending = true
+            mouseLeftHeld = true
+            return
+        }
+        if (leftDown) return
+        leftDown = true
+        leftCode = MOUSE_POINTER_CODE
+        mouseLeftHeld = true
+        removeCallbacks(dragHoldRunnable)
+        postDelayed(dragHoldRunnable, DRAG_HOLD_MS)
+    }
+
+    private fun mouseLeftRelease() {
+        if (mouseDragSelecting) {
+            mouseLeftHeld = false
+            if (mouseDropPending) {
+                mouseDropPending = false
+                finishMouseDragDrop()
+            }
+            return
+        }
+        if (!mouseLeftHeld) return
+        mouseLeftHeld = false
+        if (leftCode == MOUSE_POINTER_CODE) endLeftPress()
+    }
+
+    private fun finishMouseDragDrop() {
+        if (!mouseDragSelecting) return
+        val startX = mouseDragStartX
+        val startY = mouseDragStartY
+        mouseDragSelecting = false
+        mouseDropPending = false
+        leftDown = false
+        leftCode = 0
+        removeCallbacks(dragHoldRunnable)
+        dragging = true
+        callbacks.onCursorDragStart(startX, startY)
+        callbacks.onCursorDragMove(cursorX, cursorY)
+        dragging = false
+        callbacks.onCursorDragEnd(cursorX, cursorY)
+        callbacks.onCursorActivity("Left drop")
+        lastHoverCheck = 0L
+        updateHover(force = true)
+        invalidate()
+    }
+
+    private fun cancelMouseDragSelection() {
+        if (!mouseDragSelecting) return
+        mouseDragSelecting = false
+        mouseDropPending = false
+        leftDown = false
+        leftCode = 0
+        mouseLeftHeld = false
+        removeCallbacks(dragHoldRunnable)
+        finishLoading()
+        invalidate()
+    }
+
     /** D-pad up and down scroll the app under the cursor while held. */
     private fun handleDpadScrollKey(event: KeyEvent): Boolean {
         val dir = if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) 1 else -1
@@ -493,6 +649,21 @@ class CursorOverlayView(
 
     private fun startDragIfHeld() {
         if (!leftDown || dragging || autoscroll) return
+        if (leftCode == MOUSE_POINTER_CODE) {
+            if (!mouseLeftHeld) return
+            leftDown = false
+            leftCode = 0
+            mouseDragSelecting = true
+            mouseDropPending = false
+            mouseDragStartX = cursorX
+            mouseDragStartY = cursorY
+            lastClickAt = 0L
+            showLoading()
+            removeCallbacks(loadingTimeout)
+            callbacks.onCursorActivity("Mouse drag pick")
+            invalidate()
+            return
+        }
         dragging = true
         lastClickAt = 0L
         callbacks.onCursorDragStart(cursorX, cursorY)
@@ -582,6 +753,11 @@ class CursorOverlayView(
         removeCallbacks(dragHoldRunnable)
         leftDown = false
         leftCode = 0
+        mouseLeftHeld = false
+        val selecting = mouseDragSelecting
+        mouseDragSelecting = false
+        mouseDropPending = false
+        if (selecting) finishLoading()
         if (dragging) {
             dragging = false
             callbacks.onCursorDragCancel()
@@ -645,6 +821,9 @@ class CursorOverlayView(
             scrollVX = 0f
             scrollVY = 0f
             dpadScrollY = 0
+            mouseButtons = 0
+            removeCallbacks(mouseWheelStop)
+            callbacks.onCursorScroll(0f, 0f, cursorX.toInt(), cursorY.toInt())
             sendScrollInput()
         }
     }
@@ -799,9 +978,14 @@ class CursorOverlayView(
         removeCallbacks(loadingTimeout)
         removeCallbacks(frameTick)
         removeCallbacks(dragHoldRunnable)
+        removeCallbacks(mouseWheelStop)
         framePosted = false
         leftDown = false
         leftCode = 0
+        mouseLeftHeld = false
+        mouseButtons = 0
+        mouseDragSelecting = false
+        mouseDropPending = false
         dragging = false
         dpadScrollY = 0
         scrollInputSent = false
@@ -821,5 +1005,7 @@ class CursorOverlayView(
         const val DOUBLE_CLICK_MS = 320L
         const val DOUBLE_CLICK_SLOP_DP = 24f
         const val DPAD_SCROLL_STRENGTH = 0.7f
+        const val MOUSE_POINTER_CODE = -1
+        const val MOUSE_WHEEL_SCROLL_MS = 120L
     }
 }

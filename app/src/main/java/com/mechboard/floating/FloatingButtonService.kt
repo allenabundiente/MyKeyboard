@@ -114,7 +114,8 @@ class FloatingButtonService : AccessibilityService() {
     private var dragTargetY = 0f
     private var dragActive = false
     private var dragEnding = false
-    private var dragFinalSent = false
+    private var dragEndingSent = false
+    private var dragInFlight = false
     private var lastControllerActivity = ""
     private var lastControllerAt = 0L
     private val shortcutKeysHeld = HashSet<Int>()
@@ -204,6 +205,31 @@ class FloatingButtonService : AccessibilityService() {
                 syncCursorOverlay()
                 buttonView?.showKey(if (cursorView != null) "CURSOR ON" else "CURSOR PAUSED")
             }
+        }
+    }
+
+    /**
+     * Real mouse events reach the cursor overlay on Android 14 and newer. The
+     * service takes the mouse while the cursor is shown, and gives it back to
+     * the system when the cursor hides (for example while the keyboard is open).
+     */
+    override fun onMotionEvent(event: MotionEvent) {
+        if (Build.VERSION.SDK_INT < 34) return
+        if (!event.isFromSource(InputDevice.SOURCE_MOUSE)) return
+        if (!cursorMode || cursorPaused()) return
+        cursorView?.onMouseEvent(event)
+    }
+
+    /** Turns mouse capture on or off while the cursor overlay is shown or hidden. */
+    private fun updateMouseCapture(active: Boolean, force: Boolean = false) {
+        if (Build.VERSION.SDK_INT < 34) return
+        try {
+            val info = serviceInfo ?: return
+            val sources = if (active) InputDevice.SOURCE_MOUSE else 0
+            if (!force && info.motionEventSources == sources) return
+            info.motionEventSources = sources
+            setServiceInfo(info)
+        } catch (_: Exception) {
         }
     }
 
@@ -769,6 +795,10 @@ class FloatingButtonService : AccessibilityService() {
             return
         }
         cursorView = view
+        updateMouseCapture(true)
+        view.postDelayed({
+            if (cursorView === view) updateMouseCapture(true, force = true)
+        }, MOUSE_CAPTURE_RETRY_MS)
         controllerKeys.clear()
         // Take key focus so controller input works at once. Check it a few times:
         // when the keyboard closes, focus can go to the app window instead.
@@ -825,6 +855,7 @@ class FloatingButtonService : AccessibilityService() {
 
     private fun removeCursorOverlay() {
         val view = cursorView ?: return
+        updateMouseCapture(false)
         cancelCursorDrag()
         cancelScrollStroke()
         mainHandler.removeCallbacks(cursorFocusCheck)
@@ -970,12 +1001,15 @@ class FloatingButtonService : AccessibilityService() {
     /**
      * Drag gesture: dispatch a down stroke and keep it alive with continued
      * strokes until the left click is released. Each segment follows the cursor.
+     * Segments are short and only sent when the cursor moved a whole pixel, so
+     * Android 14 does not cancel the open stroke while the pointer moves.
      */
     private fun startCursorDrag(x: Float, y: Float) {
         if (dragActive) cancelCursorDrag()
         dragActive = true
         dragEnding = false
-        dragFinalSent = false
+        dragEndingSent = false
+        dragInFlight = true
         dragLastX = x
         dragLastY = y
         dragTargetX = x
@@ -991,71 +1025,120 @@ class FloatingButtonService : AccessibilityService() {
         }
         if (!sent) {
             dragActive = false
+            dragInFlight = false
             dragStroke = null
         }
     }
 
     private val dragCallback = object : GestureResultCallback() {
         override fun onCompleted(gestureDescription: GestureDescription?) {
+            dragInFlight = false
             if (!dragActive) return
-            if (dragEnding) {
-                if (dragFinalSent) {
-                    finishCursorDrag()
-                } else {
-                    dragFinalSent = true
-                    if (!dispatchDragSegment(true)) finishCursorDrag()
-                }
+            if (dragEndingSent) {
+                finishCursorDrag()
                 return
             }
-            if (!dispatchDragSegment(false)) finishCursorDrag()
+            if (dragEnding) {
+                if (!dispatchDragEnd()) finishCursorDrag()
+                return
+            }
+            if (dragTargetMoved() && !dispatchDragSegment()) finishCursorDrag()
         }
 
         override fun onCancelled(gestureDescription: GestureDescription?) {
+            dragInFlight = false
             finishCursorDrag()
         }
     }
 
-    private fun dispatchDragSegment(ending: Boolean): Boolean {
+    private fun dragTargetMoved(): Boolean =
+        Math.round(dragTargetX) != Math.round(dragLastX) ||
+            Math.round(dragTargetY) != Math.round(dragLastY)
+
+    private fun dispatchDragSegment(): Boolean {
+        if (!dragActive || dragInFlight || dragEnding) return true
+        if (!dragTargetMoved()) return true
         val base = dragStroke ?: return false
-        val still = abs(dragTargetX - dragLastX) < 0.01f && abs(dragTargetY - dragLastY) < 0.01f
-        // A tiny move keeps the continued stroke valid while the cursor is still.
-        val endX = if (still) dragTargetX + 0.05f else dragTargetX
-        val endY = dragTargetY
+        val path = Path().apply {
+            moveTo(dragLastX, dragLastY)
+            lineTo(dragTargetX, dragTargetY)
+        }
+        val next = try {
+            base.continueStroke(path, 0L, DRAG_SEGMENT_MS, true)
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        dragStroke = next
+        dragLastX = dragTargetX
+        dragLastY = dragTargetY
+        val ok = sendDragGesture(next)
+        return ok
+    }
+
+    private fun dispatchDragEnd(): Boolean {
+        if (!dragActive || dragInFlight || dragEndingSent) return true
+        val base = dragStroke ?: return false
+        var endX = dragTargetX
+        var endY = dragTargetY
+        // Gesture paths round to whole pixels. An empty continuation sends no
+        // event, and Android 14 cancels it, so nudge one pixel when still.
+        if (Math.round(endX) == Math.round(dragLastX) &&
+            Math.round(endY) == Math.round(dragLastY)
+        ) {
+            endX += 1f
+        }
         val path = Path().apply {
             moveTo(dragLastX, dragLastY)
             lineTo(endX, endY)
         }
         val next = try {
-            base.continueStroke(path, 0L, if (ending) DRAG_END_MS else DRAG_SEGMENT_MS, !ending)
+            base.continueStroke(path, 0L, DRAG_END_MS, false)
         } catch (_: Exception) {
             null
         } ?: return false
         dragStroke = next
         dragLastX = endX
         dragLastY = endY
-        val gesture = GestureDescription.Builder().addStroke(next).build()
-        return try {
+        dragEndingSent = true
+        val ok = sendDragGesture(next)
+        return ok
+    }
+
+    private fun sendDragGesture(stroke: GestureDescription.StrokeDescription): Boolean {
+        dragInFlight = true
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        val ok = try {
             dispatchGesture(gesture, dragCallback, mainHandler)
         } catch (_: Exception) {
             false
         }
+        if (!ok) dragInFlight = false
+        return ok
     }
 
     private fun updateCursorDrag(x: Float, y: Float) {
         dragTargetX = x
         dragTargetY = y
+        if (dragActive && !dragEnding && !dragInFlight && dragTargetMoved()) {
+            if (!dispatchDragSegment()) finishCursorDrag()
+        }
     }
 
     private fun endCursorDrag(x: Float, y: Float) {
         dragTargetX = x
         dragTargetY = y
-        if (dragActive) dragEnding = true
+        if (!dragActive) return
+        dragEnding = true
+        if (!dragInFlight && !dragEndingSent) {
+            if (!dispatchDragEnd()) finishCursorDrag()
+        }
     }
 
     private fun finishCursorDrag() {
         dragActive = false
         dragEnding = false
-        dragFinalSent = false
+        dragEndingSent = false
+        dragInFlight = false
         dragStroke = null
         cursorView?.finishLoading()
     }
@@ -1063,7 +1146,8 @@ class FloatingButtonService : AccessibilityService() {
     private fun cancelCursorDrag() {
         dragActive = false
         dragEnding = false
-        dragFinalSent = false
+        dragEndingSent = false
+        dragInFlight = false
         dragStroke = null
     }
 
@@ -1134,6 +1218,7 @@ class FloatingButtonService : AccessibilityService() {
             append("Floating button service: on\n")
             append("Cursor mode: ").append(cursorModeLabel(cursorMode)).append('\n')
             append("Cursor overlay: ").append(if (cursorView != null) "shown" else "hidden").append('\n')
+            append("Mouse controls: ").append(mouseControlsStatus()).append('\n')
             append("Cursor pause: ").append(pause).append('\n')
             append("Cursor stick: ").append(if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick").append('\n')
             append("D-pad scroll in cursor mode: ").append(if (store.keyboardSettings().cursorDpadScroll) "on" else "off (controller bindings)").append('\n')
@@ -1141,6 +1226,12 @@ class FloatingButtonService : AccessibilityService() {
             append("External keyboard connected: ").append(if (keyboardConnected) "yes" else "no").append('\n')
             append("Last controller or shortcut action: ").append(last)
         }
+    }
+
+    private fun mouseControlsStatus(): String = when {
+        Build.VERSION.SDK_INT < 34 -> "system pointer only (cursor mouse controls need Android 14)"
+        cursorView != null -> "cursor actions (mouse captured while cursor is shown)"
+        else -> "system pointer while cursor is hidden"
     }
 
     /**
@@ -2064,10 +2155,11 @@ class FloatingButtonService : AccessibilityService() {
         private const val CURSOR_RESHOW_DELAY_MS = 80L
         private const val CURSOR_FOCUS_RETRY_MS = 150L
         private const val CURSOR_FOCUS_RELEASE_MS = 60L
-        private const val CURSOR_FOCUS_CHECKS = 8
+        private         const val CURSOR_FOCUS_CHECKS = 8
+        const val MOUSE_CAPTURE_RETRY_MS = 400L
         private const val LONG_PRESS_MS = 650L
-        private const val DRAG_SEGMENT_MS = 140L
-        private const val DRAG_END_MS = 50L
+        private const val DRAG_SEGMENT_MS = 1L
+        private const val DRAG_END_MS = 150L
         private const val SCROLL_INPUT_DEADZONE = 0.05f
         private const val SCROLL_BASE_FRACTION = 0.7f
         private const val SCROLL_SEGMENT_MS = 80L

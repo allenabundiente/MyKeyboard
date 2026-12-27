@@ -191,6 +191,18 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   scrolls during autoscroll. Right click goes back and never turns
   cursor mode off. A left click on a text field (password, search, email and
   more) opens the MechBoard keyboard, even with a hardware keyboard connected.
+  On Android 14 and newer, a real Bluetooth or USB mouse also drives the cursor
+  while cursor mode is on. Move the mouse to move the cursor, left click to
+  click, right click for Back or the context menu (per the Cursor setting),
+  wheel click for Home, and turn the wheel to scroll the app under the cursor.
+  To drag with a real mouse, hold the left button for 0.35 s, release it, move
+  the mouse, then left click again to drop. These use the same cursor actions
+  and Cursor switches as the controller.
+  The service takes the mouse events while the cursor is shown and gives them
+  back to the system when the cursor hides, so the mouse works natively while the
+  keyboard is open, while the cursor is paused, and when cursor mode is off. On
+  Android 13 and older MechBoard cannot take the mouse; only the system pointer
+  works.
   Cursor mode pauses
   while the MechBoard keyboard is shown, so the keyboard and controller work
   normally; the cursor returns when the keyboard closes. A hardware keyboard typing
