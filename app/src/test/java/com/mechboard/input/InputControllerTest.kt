@@ -15,6 +15,7 @@ private class FakeEditor(initial: String = "") : EditorBridge {
     var deletedSelections = 0
     var lastDeleteCodePoints = 0
     var pastes = 0
+    var enterKeys = 0
     val actions = mutableListOf<Int>()
     val cursorMoves = mutableListOf<Int>()
     val ctrlCommands = mutableListOf<CtrlCommand>()
@@ -49,6 +50,11 @@ private class FakeEditor(initial: String = "") : EditorBridge {
 
     override fun performEditorAction(action: Int) {
         actions.add(action)
+    }
+
+    override fun sendEnterKey(): Boolean {
+        enterKeys++
+        return true
     }
 
     override fun pasteFromClipboard() {
@@ -240,10 +246,11 @@ class InputControllerTest {
         assertEquals("\n", editor.text.toString())
         assertTrue(editor.actions.isEmpty())
 
-        // IME_ACTION_NONE means no action -> newline.
+        // IME_ACTION_NONE means no action: a single-line field gets an Enter key.
         c.onStartInput(InputTypes.CLASS_TEXT, ImeActions.NONE)
         c.handleKey(lettersKey("enter"), 2)
-        assertEquals("\n\n", editor.text.toString())
+        assertEquals("\n", editor.text.toString())
+        assertEquals(1, editor.enterKeys)
         assertTrue(editor.actions.isEmpty())
     }
 
@@ -262,11 +269,35 @@ class InputControllerTest {
     fun enterNoEnterActionFlagForcesNewline() {
         val editor = FakeEditor()
         val c = InputController(editor)
-        c.onStartInput(InputTypes.CLASS_TEXT, ImeActions.DONE or ImeActions.FLAG_NO_ENTER_ACTION)
+        c.onStartInput(InputTypes.CLASS_TEXT or InputTypes.TYPE_TEXT_FLAG_MULTI_LINE, ImeActions.DONE or ImeActions.FLAG_NO_ENTER_ACTION)
         assertEquals("Enter", c.enterLabel)
         assertEquals(EnterDecision.Newline, enterDecisionFor(c.inputType, c.imeOptions))
         c.handleKey(lettersKey("enter"), 1)
         assertEquals("\n", editor.text.toString())
+        assertTrue(editor.actions.isEmpty())
+    }
+
+    @Test
+    fun enterKeepsSearchActionWhenNoFullscreenFlagIsSet() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, ImeActions.SEARCH or ImeActions.FLAG_NO_FULLSCREEN)
+        assertEquals("Search", c.enterLabel)
+        c.handleKey(lettersKey("enter"), 1)
+        assertEquals(listOf(ImeActions.SEARCH), editor.actions)
+        assertEquals("", editor.text.toString())
+        assertEquals(0, editor.enterKeys)
+    }
+
+    @Test
+    fun enterSendsEnterKeyInSingleLineFieldWithoutAction() {
+        val editor = FakeEditor()
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, ImeActions.UNSPECIFIED)
+        assertEquals("Enter", c.enterLabel)
+        c.handleKey(lettersKey("enter"), 1)
+        assertEquals(1, editor.enterKeys)
+        assertEquals("", editor.text.toString())
         assertTrue(editor.actions.isEmpty())
     }
 

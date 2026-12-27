@@ -47,7 +47,8 @@ object ImeActions {
     const val DONE = 6
     const val PREVIOUS = 7
     const val MASK_ACTION = 0xFF
-    const val FLAG_NO_ENTER_ACTION = 0x02000000
+    const val FLAG_NO_FULLSCREEN = 0x02000000
+    const val FLAG_NO_ENTER_ACTION = 0x40000000
 }
 
 enum class ShiftState { OFF, ONE_SHOT, CAPS_LOCK }
@@ -152,6 +153,11 @@ fun enterDecisionFor(inputType: Int, imeOptions: Int): EnterDecision {
     val action = enterActionFor(imeOptions)
     return if (action != ImeActions.UNSPECIFIED) EnterDecision.Action(action) else EnterDecision.Newline
 }
+
+/** True when the field accepts new lines in the text. */
+fun isMultiLineField(inputType: Int): Boolean =
+    (inputType and InputTypes.MASK_CLASS) == InputTypes.CLASS_TEXT &&
+        (inputType and InputTypes.TYPE_TEXT_FLAG_MULTI_LINE) != 0
 
 fun enterLabelFor(imeOptions: Int): String = when (enterActionFor(imeOptions)) {
     ImeActions.GO -> "Go"
@@ -382,7 +388,13 @@ class InputController(
             KeyAction.ENTER -> {
                 when (val decision = enterDecisionFor(inputType, imeOptions)) {
                     EnterDecision.Newline -> {
-                        if (!autocorrectAndCommit("\n")) editor.commitText("\n")
+                        if (isMultiLineField(inputType)) {
+                            if (!autocorrectAndCommit("\n")) editor.commitText("\n")
+                        } else {
+                            // Single-line fields such as search bars expect a real Enter key.
+                            autocorrectAndCommit("")
+                            if (!editor.sendEnterKey()) editor.commitText("\n")
+                        }
                         onLineBreak()
                     }
                     is EnterDecision.Action -> {
@@ -613,6 +625,8 @@ interface EditorBridge {
     fun deleteBackwardCodePoints(codePoints: Int)
     fun textBeforeCursor(maxChars: Int): CharSequence?
     fun performEditorAction(action: Int)
+    /** Sends a hardware Enter key to the editor. Returns false when it cannot be sent. */
+    fun sendEnterKey(): Boolean = false
     /** Reads the clipboard once and commits its text. Never stores it. */
     fun pasteFromClipboard() {}
     /** Moves the editor cursor by one step left (-1) or right (+1). */

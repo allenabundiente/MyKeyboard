@@ -31,7 +31,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   left or right thumb. The unused side stays clear instead of showing a black keyboard
   background. Height, mode and one-handed side save per orientation.
 - Enter follows the field action (Go, Search, Send, Next, Done, Prev) and shows the
-  action on the key. It inserts a newline only when no action applies.
+  action on the key. In a single-line field with no action it sends a real Enter key,
+  so search bars start the search. It inserts a newline only in multi-line fields.
 - Backspace deletes the selection first, then one whole character. It never splits an
   emoji or a letter with a combining accent. Hold repeats after 350 ms.
 - Touch: keys fire on finger down, so fast two-thumb typing keeps the event order.

@@ -17,6 +17,7 @@ object Changelog {
             "1.5.0",
             "2026-12-24",
             listOf(
+                "Fixed the Enter key in search bars: it now starts the search instead of typing a space or moving to the next field.",
                 "Controller combos: press two buttons together for one action.",
                 "Buttons can be reused: a combo keeps the single-button actions.",
                 "Cursor mode: the right stick moves a mouse cursor on the screen.",

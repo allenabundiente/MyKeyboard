@@ -1440,6 +1440,14 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             currentInputConnection?.performEditorAction(action)
         }
 
+        override fun sendEnterKey(): Boolean {
+            val ic = currentInputConnection ?: return false
+            val now = SystemClock.uptimeMillis()
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0))
+            ic.sendKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0))
+            return true
+        }
+
         override fun pasteFromClipboard() {
             val cm = getSystemService(ClipboardManager::class.java) ?: return
             val clip = try {
