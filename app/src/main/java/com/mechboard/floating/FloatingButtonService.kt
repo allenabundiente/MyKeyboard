@@ -90,6 +90,7 @@ class FloatingButtonService : AccessibilityService() {
     private var controllerConnected = false
     private var cursorMode = false
     private var cursorView: CursorOverlayView? = null
+    private var cursorFocusChecks = 0
     private var lastCursorX = -1f
     private var lastCursorY = -1f
     private var scrollStroke: GestureDescription.StrokeDescription? = null
@@ -137,6 +138,13 @@ class FloatingButtonService : AccessibilityService() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val touchSlop by lazy { ViewConfiguration.get(this).scaledTouchSlop }
+    private val reshowCursor = Runnable {
+        if (!initialized || !cursorMode) return@Runnable
+        syncCursorOverlay()
+        buttonView?.showKey(if (cursorView != null) "CURSOR ON" else "CURSOR PAUSED")
+    }
+    private val cursorFocusCheck = Runnable { checkCursorFocus() }
+    private val cursorFocusRestore = Runnable { restoreCursorFocus() }
 
     private val inputDeviceListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = refreshKeyboardState()
@@ -270,8 +278,16 @@ class FloatingButtonService : AccessibilityService() {
         controllerKeys.clear()
         typingPaused = false
         if (!cursorMode) return
-        syncCursorOverlay()
-        buttonView?.showKey(if (cursorView != null) "CURSOR ON" else "CURSOR PAUSED")
+        if (shown) {
+            mainHandler.removeCallbacks(reshowCursor)
+            syncCursorOverlay()
+            buttonView?.showKey(if (cursorView != null) "CURSOR ON" else "CURSOR PAUSED")
+        } else {
+            // The keyboard window may still be hiding. Add the cursor back after it
+            // is gone, so the cursor window takes key focus again.
+            mainHandler.removeCallbacks(reshowCursor)
+            mainHandler.postDelayed(reshowCursor, CURSOR_RESHOW_DELAY_MS)
+        }
     }
 
     private fun refreshVisibility() {
@@ -754,12 +770,66 @@ class FloatingButtonService : AccessibilityService() {
         }
         cursorView = view
         controllerKeys.clear()
+        // Take key focus so controller input works at once. Check it a few times:
+        // when the keyboard closes, focus can go to the app window instead.
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
+        view.requestFocus()
+        view.post { if (cursorView === view) view.requestFocus() }
+        cursorFocusChecks = 0
+        mainHandler.removeCallbacks(cursorFocusCheck)
+        mainHandler.removeCallbacks(cursorFocusRestore)
+        mainHandler.postDelayed(cursorFocusCheck, CURSOR_FOCUS_RETRY_MS)
+    }
+
+    /** Makes sure the cursor window has key focus after it is added back. */
+    private fun checkCursorFocus() {
+        val view = cursorView ?: return
+        if (cursorPaused()) return
+        cursorFocusChecks++
+        if (!view.hasWindowFocus()) {
+            val params = view.layoutParams as? WindowManager.LayoutParams
+            if (params != null && params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE == 0) {
+                // Drop focus for a moment, then take it again: the window manager
+                // moves key focus to the cursor even when another window kept it.
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                try {
+                    windowManager.updateViewLayout(view, params)
+                    view.clearFocus()
+                    mainHandler.removeCallbacks(cursorFocusRestore)
+                    mainHandler.postDelayed(cursorFocusRestore, CURSOR_FOCUS_RELEASE_MS)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        if (cursorFocusChecks < CURSOR_FOCUS_CHECKS) {
+            mainHandler.removeCallbacks(cursorFocusCheck)
+            mainHandler.postDelayed(cursorFocusCheck, CURSOR_FOCUS_RETRY_MS)
+        }
+    }
+
+    /** Gives focus back to the cursor window after [checkCursorFocus] dropped it. */
+    private fun restoreCursorFocus() {
+        val view = cursorView ?: return
+        if (cursorPaused()) return
+        val params = view.layoutParams as? WindowManager.LayoutParams ?: return
+        params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        try {
+            windowManager.updateViewLayout(view, params)
+            view.isFocusable = true
+            view.isFocusableInTouchMode = true
+            view.requestFocus()
+        } catch (_: Exception) {
+        }
     }
 
     private fun removeCursorOverlay() {
         val view = cursorView ?: return
         cancelCursorDrag()
         cancelScrollStroke()
+        mainHandler.removeCallbacks(cursorFocusCheck)
+        mainHandler.removeCallbacks(cursorFocusRestore)
+        cursorFocusChecks = 0
         cursorView = null
         val pos = view.position()
         if (pos.first >= 0f && pos.second >= 0f) {
@@ -1991,6 +2061,10 @@ class FloatingButtonService : AccessibilityService() {
         private const val TEXT_FIELD_KEYBOARD_DELAY_MS = 120L
         private const val BACK_FOCUS_RELEASE_MS = 90L
         private const val BACK_FOCUS_RESTORE_MS = 220L
+        private const val CURSOR_RESHOW_DELAY_MS = 80L
+        private const val CURSOR_FOCUS_RETRY_MS = 150L
+        private const val CURSOR_FOCUS_RELEASE_MS = 60L
+        private const val CURSOR_FOCUS_CHECKS = 8
         private const val LONG_PRESS_MS = 650L
         private const val DRAG_SEGMENT_MS = 140L
         private const val DRAG_END_MS = 50L
