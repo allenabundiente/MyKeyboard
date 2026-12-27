@@ -58,6 +58,7 @@ import com.mechboard.settings.SettingsStore
 import com.mechboard.settings.SetupActivity
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * Accessibility service for the external keyboard floating button.
@@ -102,6 +103,9 @@ class FloatingButtonService : AccessibilityService() {
     private var scrollInputAt = 0L
     private var scrollCursorX = 0f
     private var scrollCursorY = 0f
+    private var scrollStrokeVX = 0f
+    private var scrollStrokeVY = 0f
+    private var scrollStrokeTravelPx = 0f
     private var dragStroke: GestureDescription.StrokeDescription? = null
     private var dragLastX = 0f
     private var dragLastY = 0f
@@ -1112,20 +1116,45 @@ class FloatingButtonService : AccessibilityService() {
         scrollInputAt = 0L
     }
 
-    /** Safe screen area for the scroll drag: away from the system bars and screen edges. */
+    /** Minimum drag distance in one stroke. Below it the app can treat the drag as a tap. */
+    private fun scrollMinTravelPx(): Float = dp(SCROLL_MIN_TRAVEL_DP).toFloat()
+
+    /** True while a short drag still needs a little more travel before it can end. */
+    private fun needsScrollTail(): Boolean =
+        scrollStrokeTravelPx < scrollMinTravelPx() && (scrollStrokeVX != 0f || scrollStrokeVY != 0f)
+
+    /**
+     * Safe area for the scroll drag: inside the app area and away from the
+     * screen edges. The status bar, navigation bar and cutouts stay clear, so
+     * the drag never lands on a system bar or a side Back gesture.
+     */
     private fun scrollSafeBounds(): FloatArray? {
         val view = cursorView ?: return null
-        val w = view.width.toFloat()
-        val h = view.height.toFloat()
-        if (w <= 0f || h <= 0f) return null
-        val location = IntArray(2)
-        view.getLocationOnScreen(location)
+        if (view.width <= 0 || view.height <= 0) return null
+        val usable = screenBounds()
+        val left = usable.left.toFloat()
+        val top = usable.top.toFloat()
+        val width = usable.width().toFloat()
+        val height = usable.height().toFloat()
+        if (width < 2f || height < 2f) return null
         return floatArrayOf(
-            location[0] + w * SCROLL_SAFE_MIN_FRACTION,
-            location[1] + h * SCROLL_SAFE_MIN_FRACTION,
-            location[0] + w * SCROLL_SAFE_MAX_FRACTION,
-            location[1] + h * SCROLL_SAFE_MAX_FRACTION
+            left + width * SCROLL_SAFE_MIN_FRACTION,
+            top + height * SCROLL_SAFE_MIN_FRACTION,
+            left + width * SCROLL_SAFE_MAX_FRACTION,
+            top + height * SCROLL_SAFE_MAX_FRACTION
         )
+    }
+
+    /** Keeps the drag start at least [inset] from the edge the finger moves toward. */
+    private fun scrollStartAxis(pos: Float, fingerVelocity: Float, min: Float, max: Float, inset: Float): Float {
+        var p = pos.coerceIn(min, max)
+        if (max - min <= inset * 2f) return p
+        if (fingerVelocity < 0f) {
+            if (p - min < inset) p = min + inset
+        } else if (fingerVelocity > 0f) {
+            if (max - p < inset) p = max - inset
+        }
+        return p
     }
 
     /** Starts the continuous drag that scrolls the app. [restart] starts at the far edge. */
@@ -1134,16 +1163,28 @@ class FloatingButtonService : AccessibilityService() {
         val cursor = cursorScreenPoint(scrollCursorX, scrollCursorY)
         val cursorXIn = cursor.first.coerceIn(bounds[0], bounds[2])
         val cursorYIn = cursor.second.coerceIn(bounds[1], bounds[3])
-        if (restart && abs(scrollFingerVY) >= abs(scrollFingerVX)) {
-            scrollLastX = cursorXIn
-            scrollLastY = if (scrollFingerVY < 0f) bounds[3] else bounds[1]
-        } else if (restart) {
-            scrollLastX = if (scrollFingerVX < 0f) bounds[2] else bounds[0]
-            scrollLastY = cursorYIn
+        // When the cursor sits on a system bar, the drag starts in the app area.
+        val inset = dp(SCROLL_START_INSET_DP).toFloat()
+        val vertical = abs(scrollFingerVY) >= abs(scrollFingerVX)
+        var startX = cursorXIn
+        var startY = cursorYIn
+        if (restart) {
+            // Start a little inside the far edge, not on the edge itself: the edge
+            // can sit on an app top bar (no scroll) or become a tap.
+            if (vertical) startY = if (scrollFingerVY < 0f) bounds[3] - inset else bounds[1] + inset
+            else startX = if (scrollFingerVX < 0f) bounds[2] - inset else bounds[0] + inset
         } else {
-            scrollLastX = cursorXIn
-            scrollLastY = cursorYIn
+            // Keep the drag start inside the content: nudge it just enough to get
+            // room before the edge the finger moves toward. A start at the edge
+            // moves nothing and can become a tap.
+            if (vertical) startY = scrollStartAxis(startY, scrollFingerVY, bounds[1], bounds[3], inset)
+            else startX = scrollStartAxis(startX, scrollFingerVX, bounds[0], bounds[2], inset)
         }
+        scrollLastX = startX
+        scrollLastY = startY
+        scrollStrokeVX = 0f
+        scrollStrokeVY = 0f
+        scrollStrokeTravelPx = 0f
         val path = Path().apply { moveTo(scrollLastX, scrollLastY) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, SCROLL_TOUCH_DOWN_MS, true)
         scrollStroke = stroke
@@ -1169,7 +1210,7 @@ class FloatingButtonService : AccessibilityService() {
                 if (active) startScrollStroke(restart = restart)
                 return
             }
-            if (!scrollInputActive()) {
+            if (!scrollInputActive() && !needsScrollTail()) {
                 endScrollStroke(restart = false)
                 return
             }
@@ -1190,8 +1231,18 @@ class FloatingButtonService : AccessibilityService() {
         val base = scrollStroke ?: return false
         val bounds = scrollSafeBounds() ?: return false
         val step = SCROLL_SEGMENT_MS / 1000f
-        val rawX = scrollLastX + scrollFingerVX * step
-        val rawY = scrollLastY + scrollFingerVY * step
+        var fingerVX = scrollFingerVX
+        var fingerVY = scrollFingerVY
+        if (fingerVX == 0f && fingerVY == 0f) {
+            // After a stop, finish a short drag so it never becomes a tap.
+            if (!needsScrollTail()) return false
+            val stored = hypot(scrollStrokeVX, scrollStrokeVY)
+            val boost = if (stored > 0f) maxOf(1f, SCROLL_TAIL_MIN_SPEED_PX / stored) else 1f
+            fingerVX = scrollStrokeVX * boost
+            fingerVY = scrollStrokeVY * boost
+        }
+        val rawX = scrollLastX + fingerVX * step
+        val rawY = scrollLastY + fingerVY * step
         val nextX = rawX.coerceIn(bounds[0], bounds[2])
         val nextY = rawY.coerceIn(bounds[1], bounds[3])
         val hitEdge = nextX != rawX || nextY != rawY
@@ -1200,6 +1251,9 @@ class FloatingButtonService : AccessibilityService() {
             endScrollStroke(restart = hitEdge)
             return true
         }
+        scrollStrokeVX = fingerVX
+        scrollStrokeVY = fingerVY
+        scrollStrokeTravelPx += hypot(nextX - scrollLastX, nextY - scrollLastY)
         val path = Path().apply {
             moveTo(scrollLastX, scrollLastY)
             lineTo(nextX, nextY)
@@ -1269,6 +1323,9 @@ class FloatingButtonService : AccessibilityService() {
         scrollStrokeActive = false
         scrollStrokeEnding = false
         scrollRestartAfterEnd = false
+        scrollStrokeVX = 0f
+        scrollStrokeVY = 0f
+        scrollStrokeTravelPx = 0f
     }
 
     /** Ends a scroll drag now, for example when the cursor overlay is removed. */
@@ -1941,6 +1998,9 @@ class FloatingButtonService : AccessibilityService() {
         private const val SCROLL_END_MS = 20L
         private const val SCROLL_IDLE_MS = 60L
         private const val SCROLL_MIN_STEP_PX = 0.05f
+        private const val SCROLL_MIN_TRAVEL_DP = 24f
+        private const val SCROLL_START_INSET_DP = 32f
+        private const val SCROLL_TAIL_MIN_SPEED_PX = 240f
         private const val SCROLL_SAFE_MIN_FRACTION = 0.08f
         private const val SCROLL_SAFE_MAX_FRACTION = 0.92f
     }

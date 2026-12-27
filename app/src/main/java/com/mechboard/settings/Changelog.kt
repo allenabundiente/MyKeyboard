@@ -32,7 +32,7 @@ object Changelog {
                 "Mouse actions can be rebound to one button or a combo.",
                 "Left, right, wheel and double click each have a switch in Cursor settings.",
                 "Autoscroll works like mouse middle-click autoscroll: press the autoscroll button, then push the cursor stick in a direction. A larger tilt scrolls faster; the center stops.",
-                "D-pad up and down scroll the app in cursor mode.",
+                "D-pad up and down scroll the app in cursor mode. A quick D-pad tap scrolls a small step and does not open the item under the cursor. D-pad and autoscroll drags stay inside the app area and do not use the status or navigation bar.",
                 "Cursor speed, cursor size and autoscroll speed settings.",
                 "Custom cursor PNG files for main, pointer, loading and autoscroll.",
                 "Cursor mode works when the assistive touch button is hidden.",
