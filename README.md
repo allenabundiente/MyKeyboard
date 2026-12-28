@@ -125,7 +125,8 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   switch and optional TAB key, Assistive touch has the floating button, Controller has
   the keymap in keyboard and outside groups plus the remappable hardware keyboard
   shortcuts, Cursor has the cursor toggle, mouse
-  button switches, D-pad scroll switch, speed, size and cursor looks, Test fields has the test
+  button switches, mouse scroll speed, invert scroll, swap buttons, side-button switches,
+  drag hold time, double-click speed, D-pad scroll switch, speed, size and cursor looks, Test fields has the test
   fields, Preview has the live preview and key editor, Keyboard has sound volume, haptic
   strength, key height, key mode (normal, split, floating), split gap and one-handed
   mode, and Packs has imported packs, themes and settings backup. Height, mode, gap and
@@ -168,9 +169,10 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   these actions in the Controller list. Left, right, wheel and double click each have
   a switch in the Cursor section. Device Back, Home and recent apps never close the
   cursor: it stays on screen like a mouse pointer.
-  Hold the left click for 0.35 s and move the cursor to drag; release to drop. Two
-  quick left clicks make a double click, and the double click action (Y by default)
-  sends it at the cursor. The Cursor section can make the right click open a context
+  Hold the left click for the drag hold time (0.35 s by default) and move the
+  cursor to drag; release to drop. Two left clicks within the double-click time
+  make a double click, and the double click action (Y by default) sends it at the
+  cursor. The Cursor section can make the right click open a context
   menu (long press at the cursor) instead of going Back. Cursor mode
   is remembered after the accessibility service restarts or the device reboots, and
   comes back when the keyboard closes. With an external hardware keyboard, Meta + Alt
@@ -195,9 +197,14 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   while cursor mode is on. Move the mouse to move the cursor, left click to
   click, right click for Back or the context menu (per the Cursor setting),
   wheel click for Home, and turn the wheel to scroll the app under the cursor.
-  To drag with a real mouse, hold the left button for 0.35 s, release it, move
-  the mouse, then left click again to drop. These use the same cursor actions
-  and Cursor switches as the controller.
+  To drag with a real mouse, hold the left button for the drag hold time, release
+  it, move the mouse, then left click again to drop. These use the same cursor
+  actions and Cursor switches as the controller. Mouse side-button Back goes
+  Back. Mouse side-button Forward scrolls the app forward under the cursor;
+  Android has no system Forward action. Cursor settings also control mouse
+  scroll speed (20% to 300%), inverted scroll, swapped left and right buttons,
+  the side-button switches, drag hold time (150 to 1500 ms) and double-click
+  speed (120 to 720 ms).
   The service takes the mouse events while the cursor is shown and gives them
   back to the system when the cursor hides, so the mouse works natively while the
   keyboard is open, while the cursor is paused, and when cursor mode is off. On

@@ -212,6 +212,12 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var cursorSizeSeek: SeekBar
     private lateinit var cursorScrollLabel: TextView
     private lateinit var cursorScrollSeek: SeekBar
+    private lateinit var mouseScrollLabel: TextView
+    private lateinit var mouseScrollSeek: SeekBar
+    private lateinit var mouseDragHoldLabel: TextView
+    private lateinit var mouseDragHoldSeek: SeekBar
+    private lateinit var mouseDoubleClickLabel: TextView
+    private lateinit var mouseDoubleClickSeek: SeekBar
     private val controllerButtons = LinkedHashMap<ControllerAction, Button>()
     private var controllerListening: ControllerAction? = null
     private var controllerListeningCombo = false
@@ -2138,6 +2144,22 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             isChecked = shared.mouseDoubleEnabled
             setOnCheckedChangeListener { _, checked -> store.saveMouseDoubleEnabled(checked) }
         }
+        findViewById<CheckBox>(R.id.mouseScrollInvertSwitch).apply {
+            isChecked = shared.mouseScrollInverted
+            setOnCheckedChangeListener { _, checked -> store.saveMouseScrollInverted(checked) }
+        }
+        findViewById<CheckBox>(R.id.mouseButtonsSwapSwitch).apply {
+            isChecked = shared.mouseButtonsSwapped
+            setOnCheckedChangeListener { _, checked -> store.saveMouseButtonsSwapped(checked) }
+        }
+        findViewById<CheckBox>(R.id.mouseSideBackSwitch).apply {
+            isChecked = shared.mouseSideBackEnabled
+            setOnCheckedChangeListener { _, checked -> store.saveMouseSideBackEnabled(checked) }
+        }
+        findViewById<CheckBox>(R.id.mouseSideForwardSwitch).apply {
+            isChecked = shared.mouseSideForwardEnabled
+            setOnCheckedChangeListener { _, checked -> store.saveMouseSideForwardEnabled(checked) }
+        }
         leftStickSwitch = findViewById<CheckBox>(R.id.leftStickCursorSwitch).apply {
             isChecked = shared.cursorLeftStick
             setOnCheckedChangeListener { _, checked -> store.saveCursorLeftStick(checked) }
@@ -2152,6 +2174,18 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         cursorSizeSeek.progress = (shared.cursorSizeDp - SettingsLimits.MIN_CURSOR_SIZE_DP).roundToInt()
         cursorScrollSeek.max = CURSOR_SCROLL_STEPS
         cursorScrollSeek.progress = ((shared.cursorScrollSpeed - SettingsLimits.MIN_CURSOR_SCROLL_SPEED) / CURSOR_SCROLL_STEP).roundToInt()
+        mouseScrollLabel = findViewById(R.id.mouseScrollLabel)
+        mouseScrollSeek = findViewById(R.id.mouseScrollSeek)
+        mouseDragHoldLabel = findViewById(R.id.mouseDragHoldLabel)
+        mouseDragHoldSeek = findViewById(R.id.mouseDragHoldSeek)
+        mouseDoubleClickLabel = findViewById(R.id.mouseDoubleClickLabel)
+        mouseDoubleClickSeek = findViewById(R.id.mouseDoubleClickSeek)
+        mouseScrollSeek.max = MOUSE_SCROLL_STEPS
+        mouseScrollSeek.progress = ((shared.mouseScrollSpeed - SettingsLimits.MIN_MOUSE_SCROLL_SPEED) / MOUSE_SCROLL_STEP).roundToInt()
+        mouseDragHoldSeek.max = ((SettingsLimits.MAX_MOUSE_DRAG_HOLD_MS - SettingsLimits.MIN_MOUSE_DRAG_HOLD_MS) / MOUSE_DRAG_HOLD_STEP).toInt()
+        mouseDragHoldSeek.progress = ((shared.mouseDragHoldMs - SettingsLimits.MIN_MOUSE_DRAG_HOLD_MS) / MOUSE_DRAG_HOLD_STEP).toInt()
+        mouseDoubleClickSeek.max = ((SettingsLimits.MAX_MOUSE_DOUBLE_CLICK_MS - SettingsLimits.MIN_MOUSE_DOUBLE_CLICK_MS) / MOUSE_DOUBLE_CLICK_STEP).toInt()
+        mouseDoubleClickSeek.progress = ((shared.mouseDoubleClickMs - SettingsLimits.MIN_MOUSE_DOUBLE_CLICK_MS) / MOUSE_DOUBLE_CLICK_STEP).toInt()
         cursorSensitivitySeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
@@ -2178,6 +2212,39 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
                 store.saveCursorScrollSpeed(SettingsLimits.MIN_CURSOR_SCROLL_SPEED + progress * CURSOR_SCROLL_STEP)
+                refreshCursorLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        mouseScrollSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                store.saveMouseScrollSpeed(SettingsLimits.MIN_MOUSE_SCROLL_SPEED + progress * MOUSE_SCROLL_STEP)
+                refreshCursorLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        mouseDragHoldSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                store.saveMouseDragHoldMs(SettingsLimits.MIN_MOUSE_DRAG_HOLD_MS + progress * MOUSE_DRAG_HOLD_STEP)
+                refreshCursorLabels()
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+        })
+        mouseDoubleClickSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                store.saveMouseDoubleClickMs(SettingsLimits.MIN_MOUSE_DOUBLE_CLICK_MS + progress * MOUSE_DOUBLE_CLICK_STEP)
                 refreshCursorLabels()
             }
 
@@ -2281,13 +2348,20 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 val code = shortcutKeys[action] ?: action.defaultKeyCode
                 append(controllerKeyName(code)).append(": ").append(action.label).append('\n')
             }
+            val mouse = store.keyboardSettings()
             append("\nController mouse cursor\n")
-            append("Hold left click 0.35 s to drag; release to drop.\n")
-            append("Two quick left clicks make a double click.\n")
+            append("Hold left click ").append(mouse.mouseDragHoldMs).append(" ms to drag; release to drop.\n")
+            append("Two left clicks within ").append(mouse.mouseDoubleClickMs).append(" ms make a double click.\n")
             append("Right click: Back, or a context menu when enabled in Cursor.\n")
             append("Scroll wheel click: Home.\n")
             append("Left click on a text field opens the keyboard; the cursor hides while the keyboard is open.\n")
-            append("Real Bluetooth or USB mouse (Android 14 and newer): move to position the cursor, left click to click, right click for Back or the menu, wheel click for Home, wheel to scroll. To drag: hold left for 0.35 s, release, move, then left click to drop.\n")
+            append("Real Bluetooth or USB mouse (Android 14 and newer): move to position the cursor, left click to click, right click for Back or the menu, wheel click for Home, wheel to scroll. To drag: hold left for ").append(mouse.mouseDragHoldMs).append(" ms, release, move, then left click to drop.\n")
+            append("Mouse side buttons: Back ").append(if (mouse.mouseSideBackEnabled) "goes Back" else "off")
+            append("; Forward ").append(if (mouse.mouseSideForwardEnabled) "scrolls the app forward (Android has no system Forward)" else "off").append(".\n")
+            append("Mouse scroll speed ").append((mouse.mouseScrollSpeed * 100f).roundToInt()).append("%")
+            if (mouse.mouseScrollInverted) append(", scroll inverted")
+            if (mouse.mouseButtonsSwapped) append(", left and right buttons swapped")
+            append(".\n")
             val stick = if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick"
             append("Cursor stick: ").append(stick).append(".\n")
             append("Autoscroll: press the autoscroll button, then push the cursor stick in the scroll direction. A larger tilt scrolls faster; the center stops.\n")
@@ -2316,6 +2390,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         cursorSensitivityLabel.text = "Cursor speed: ${(shared.cursorSensitivity * 100f).roundToInt()}%"
         cursorSizeLabel.text = "Cursor size: ${shared.cursorSizeDp.roundToInt()} dp"
         cursorScrollLabel.text = "Autoscroll speed: ${(shared.cursorScrollSpeed * 100f).roundToInt()}%"
+        mouseScrollLabel.text = "Mouse scroll speed: ${(shared.mouseScrollSpeed * 100f).roundToInt()}%"
+        mouseDragHoldLabel.text = "Drag hold time: ${shared.mouseDragHoldMs} ms"
+        mouseDoubleClickLabel.text = "Double-click speed: ${shared.mouseDoubleClickMs} ms"
         leftStickSwitch?.let { if (it.isChecked != shared.cursorLeftStick) it.isChecked = shared.cursorLeftStick }
         val service = FloatingButtonService.instance
         cursorStatus.text = when {
@@ -2628,6 +2705,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         const val CURSOR_SENSITIVITY_STEPS = 28
         const val CURSOR_SCROLL_STEP = 0.1f
         const val CURSOR_SCROLL_STEPS = 28
+        const val MOUSE_SCROLL_STEP = 0.1f
+        const val MOUSE_SCROLL_STEPS = 28
+        const val MOUSE_DRAG_HOLD_STEP = 50L
+        const val MOUSE_DOUBLE_CLICK_STEP = 20L
         const val APP_BACKGROUND_NAME = "app_background.png"
         const val MAX_SETTINGS_BACKUP_BYTES = 2 * 1024 * 1024
         const val MAX_THEME_FILE_BYTES = 64 * 1024

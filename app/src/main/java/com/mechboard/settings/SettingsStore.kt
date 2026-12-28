@@ -63,7 +63,14 @@ class SettingsStore(context: Context) {
             mouseRightMenu = readBool(KEY_MOUSE_RIGHT_MENU, false),
             mouseDoubleEnabled = readBool(KEY_MOUSE_DOUBLE, true),
             cursorLeftStick = readBool(KEY_CURSOR_LEFT_STICK, false),
-            cursorDpadScroll = readBool(KEY_CURSOR_DPAD_SCROLL, true)
+            cursorDpadScroll = readBool(KEY_CURSOR_DPAD_SCROLL, true),
+            mouseScrollSpeed = SettingsLimits.mouseScrollSpeed(readFloat(KEY_MOUSE_SCROLL_SPEED, SettingsLimits.DEFAULT_MOUSE_SCROLL_SPEED)),
+            mouseScrollInverted = readBool(KEY_MOUSE_SCROLL_INVERTED, false),
+            mouseButtonsSwapped = readBool(KEY_MOUSE_BUTTONS_SWAPPED, false),
+            mouseSideBackEnabled = readBool(KEY_MOUSE_SIDE_BACK, true),
+            mouseSideForwardEnabled = readBool(KEY_MOUSE_SIDE_FORWARD, true),
+            mouseDragHoldMs = SettingsLimits.mouseDragHoldMs(readInt(KEY_MOUSE_DRAG_HOLD_MS, SettingsLimits.DEFAULT_MOUSE_DRAG_HOLD_MS.toInt()).toLong()),
+            mouseDoubleClickMs = SettingsLimits.mouseDoubleClickMs(readInt(KEY_MOUSE_DOUBLE_CLICK_MS, SettingsLimits.DEFAULT_MOUSE_DOUBLE_CLICK_MS.toInt()).toLong())
         )
     }
 
@@ -140,6 +147,13 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MOUSE_DOUBLE, shared.mouseDoubleEnabled)
             .putBoolean(KEY_CURSOR_LEFT_STICK, shared.cursorLeftStick)
             .putBoolean(KEY_CURSOR_DPAD_SCROLL, shared.cursorDpadScroll)
+            .putFloat(KEY_MOUSE_SCROLL_SPEED, shared.mouseScrollSpeed)
+            .putBoolean(KEY_MOUSE_SCROLL_INVERTED, shared.mouseScrollInverted)
+            .putBoolean(KEY_MOUSE_BUTTONS_SWAPPED, shared.mouseButtonsSwapped)
+            .putBoolean(KEY_MOUSE_SIDE_BACK, shared.mouseSideBackEnabled)
+            .putBoolean(KEY_MOUSE_SIDE_FORWARD, shared.mouseSideForwardEnabled)
+            .putInt(KEY_MOUSE_DRAG_HOLD_MS, shared.mouseDragHoldMs.toInt())
+            .putInt(KEY_MOUSE_DOUBLE_CLICK_MS, shared.mouseDoubleClickMs.toInt())
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -284,6 +298,41 @@ class SettingsStore(context: Context) {
     /** Double click in cursor mode. */
     fun saveMouseDoubleEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_MOUSE_DOUBLE, enabled).apply()
+    }
+
+    /** Mouse wheel scroll speed multiplier (0.2 to 3.0). */
+    fun saveMouseScrollSpeed(value: Float) {
+        prefs.edit().putFloat(KEY_MOUSE_SCROLL_SPEED, SettingsLimits.mouseScrollSpeed(value)).apply()
+    }
+
+    /** Invert the mouse wheel scroll direction. */
+    fun saveMouseScrollInverted(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_SCROLL_INVERTED, enabled).apply()
+    }
+
+    /** Swap the left and right mouse buttons. */
+    fun saveMouseButtonsSwapped(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_BUTTONS_SWAPPED, enabled).apply()
+    }
+
+    /** Mouse side Back button goes Back. */
+    fun saveMouseSideBackEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_SIDE_BACK, enabled).apply()
+    }
+
+    /** Mouse side Forward button scrolls the app forward. */
+    fun saveMouseSideForwardEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MOUSE_SIDE_FORWARD, enabled).apply()
+    }
+
+    /** Mouse drag hold time in ms (150 to 1500). */
+    fun saveMouseDragHoldMs(value: Long) {
+        prefs.edit().putInt(KEY_MOUSE_DRAG_HOLD_MS, SettingsLimits.mouseDragHoldMs(value).toInt()).apply()
+    }
+
+    /** Double-click time window in ms (120 to 720). */
+    fun saveMouseDoubleClickMs(value: Long) {
+        prefs.edit().putInt(KEY_MOUSE_DOUBLE_CLICK_MS, SettingsLimits.mouseDoubleClickMs(value).toInt()).apply()
     }
 
     /** Use the left joystick instead of the right joystick to move the cursor. */
@@ -628,6 +677,13 @@ class SettingsStore(context: Context) {
         const val KEY_MOUSE_DOUBLE = "mouse_double_enabled"
         const val KEY_CURSOR_LEFT_STICK = "cursor_left_stick"
         const val KEY_CURSOR_DPAD_SCROLL = "cursor_dpad_scroll"
+        const val KEY_MOUSE_SCROLL_SPEED = "mouse_scroll_speed"
+        const val KEY_MOUSE_SCROLL_INVERTED = "mouse_scroll_inverted"
+        const val KEY_MOUSE_BUTTONS_SWAPPED = "mouse_buttons_swapped"
+        const val KEY_MOUSE_SIDE_BACK = "mouse_side_back_enabled"
+        const val KEY_MOUSE_SIDE_FORWARD = "mouse_side_forward_enabled"
+        const val KEY_MOUSE_DRAG_HOLD_MS = "mouse_drag_hold_ms"
+        const val KEY_MOUSE_DOUBLE_CLICK_MS = "mouse_double_click_ms"
         const val KEY_CURSOR_ON = "cursor_mode_on"
         const val CURSOR_DIR = "cursor"
         val CURSOR_SLOTS = listOf("main", "pointer", "loading", "scroll")

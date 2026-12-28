@@ -79,7 +79,21 @@ data class KeyboardSettings(
     /** Use the left joystick instead of the right joystick to move the cursor. */
     val cursorLeftStick: Boolean = false,
     /** D-pad up and down scroll the app in cursor mode. Off: they use controller bindings. */
-    val cursorDpadScroll: Boolean = true
+    val cursorDpadScroll: Boolean = true,
+    /** Mouse wheel scroll speed multiplier (0.2 to 3.0). */
+    val mouseScrollSpeed: Float = SettingsLimits.DEFAULT_MOUSE_SCROLL_SPEED,
+    /** Invert the mouse wheel scroll direction. */
+    val mouseScrollInverted: Boolean = false,
+    /** Swap the left and right mouse buttons. */
+    val mouseButtonsSwapped: Boolean = false,
+    /** Mouse side Back button goes Back. */
+    val mouseSideBackEnabled: Boolean = true,
+    /** Mouse side Forward button scrolls the app forward under the cursor. */
+    val mouseSideForwardEnabled: Boolean = true,
+    /** Time to hold the left click before a mouse drag picks up (150 to 1500 ms). */
+    val mouseDragHoldMs: Long = SettingsLimits.DEFAULT_MOUSE_DRAG_HOLD_MS,
+    /** Time window for two left clicks to count as a double click (120 to 720 ms). */
+    val mouseDoubleClickMs: Long = SettingsLimits.DEFAULT_MOUSE_DOUBLE_CLICK_MS
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -128,6 +142,15 @@ object SettingsLimits {
     const val MIN_CURSOR_SCROLL_SPEED = 0.2f
     const val MAX_CURSOR_SCROLL_SPEED = 3.0f
     const val DEFAULT_CURSOR_SCROLL_SPEED = 1.0f
+    const val MIN_MOUSE_SCROLL_SPEED = 0.2f
+    const val MAX_MOUSE_SCROLL_SPEED = 3.0f
+    const val DEFAULT_MOUSE_SCROLL_SPEED = 1.0f
+    const val MIN_MOUSE_DRAG_HOLD_MS = 150L
+    const val MAX_MOUSE_DRAG_HOLD_MS = 1500L
+    const val DEFAULT_MOUSE_DRAG_HOLD_MS = 350L
+    const val MIN_MOUSE_DOUBLE_CLICK_MS = 120L
+    const val MAX_MOUSE_DOUBLE_CLICK_MS = 720L
+    const val DEFAULT_MOUSE_DOUBLE_CLICK_MS = 320L
 
     /** Controller cursor speed multiplier, clamped to 0.2..3.0. */
     fun cursorSensitivity(raw: Float): Float {
@@ -146,6 +169,18 @@ object SettingsLimits {
         if (raw.isNaN()) return DEFAULT_CURSOR_SCROLL_SPEED
         return raw.coerceIn(MIN_CURSOR_SCROLL_SPEED, MAX_CURSOR_SCROLL_SPEED)
     }
+
+    /** Mouse wheel scroll speed multiplier, clamped to 0.2..3.0. */
+    fun mouseScrollSpeed(raw: Float): Float {
+        if (raw.isNaN()) return DEFAULT_MOUSE_SCROLL_SPEED
+        return raw.coerceIn(MIN_MOUSE_SCROLL_SPEED, MAX_MOUSE_SCROLL_SPEED)
+    }
+
+    /** Mouse drag hold time in ms, clamped to 150..1500. */
+    fun mouseDragHoldMs(raw: Long): Long = raw.coerceIn(MIN_MOUSE_DRAG_HOLD_MS, MAX_MOUSE_DRAG_HOLD_MS)
+
+    /** Double-click time window in ms, clamped to 120..720. */
+    fun mouseDoubleClickMs(raw: Long): Long = raw.coerceIn(MIN_MOUSE_DOUBLE_CLICK_MS, MAX_MOUSE_DOUBLE_CLICK_MS)
 
     /** Floating panel position fraction, clamped to 0..1. */
     fun floatingFraction(raw: Float, default: Float): Float {
@@ -400,6 +435,13 @@ object SettingsBackup {
         root["mouseDoubleEnabled"] = shared.mouseDoubleEnabled
         root["cursorLeftStick"] = shared.cursorLeftStick
         root["cursorDpadScroll"] = shared.cursorDpadScroll
+        root["mouseScrollSpeed"] = shared.mouseScrollSpeed
+        root["mouseScrollInverted"] = shared.mouseScrollInverted
+        root["mouseButtonsSwapped"] = shared.mouseButtonsSwapped
+        root["mouseSideBackEnabled"] = shared.mouseSideBackEnabled
+        root["mouseSideForwardEnabled"] = shared.mouseSideForwardEnabled
+        root["mouseDragHoldMs"] = shared.mouseDragHoldMs
+        root["mouseDoubleClickMs"] = shared.mouseDoubleClickMs
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -568,6 +610,19 @@ object SettingsBackup {
         val mouseDoubleEnabled = obj["mouseDoubleEnabled"] as? Boolean ?: true
         val cursorLeftStick = obj["cursorLeftStick"] as? Boolean ?: false
         val cursorDpadScroll = obj["cursorDpadScroll"] as? Boolean ?: true
+        val mouseScrollSpeed = SettingsLimits.mouseScrollSpeed(
+            (obj["mouseScrollSpeed"] as? Double)?.toFloat() ?: SettingsLimits.DEFAULT_MOUSE_SCROLL_SPEED
+        )
+        val mouseScrollInverted = obj["mouseScrollInverted"] as? Boolean ?: false
+        val mouseButtonsSwapped = obj["mouseButtonsSwapped"] as? Boolean ?: false
+        val mouseSideBackEnabled = obj["mouseSideBackEnabled"] as? Boolean ?: true
+        val mouseSideForwardEnabled = obj["mouseSideForwardEnabled"] as? Boolean ?: true
+        val mouseDragHoldMs = SettingsLimits.mouseDragHoldMs(
+            (obj["mouseDragHoldMs"] as? Double)?.toLong() ?: SettingsLimits.DEFAULT_MOUSE_DRAG_HOLD_MS
+        )
+        val mouseDoubleClickMs = SettingsLimits.mouseDoubleClickMs(
+            (obj["mouseDoubleClickMs"] as? Double)?.toLong() ?: SettingsLimits.DEFAULT_MOUSE_DOUBLE_CLICK_MS
+        )
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -597,7 +652,14 @@ object SettingsBackup {
             mouseRightMenu,
             mouseDoubleEnabled,
             cursorLeftStick,
-            cursorDpadScroll
+            cursorDpadScroll,
+            mouseScrollSpeed,
+            mouseScrollInverted,
+            mouseButtonsSwapped,
+            mouseSideBackEnabled,
+            mouseSideForwardEnabled,
+            mouseDragHoldMs,
+            mouseDoubleClickMs
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

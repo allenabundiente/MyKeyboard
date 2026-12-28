@@ -475,6 +475,34 @@
                                 android:text="Double click" />
 
                             <CheckBox
+                                android:id="@+id/mouseScrollInvertSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Invert mouse wheel scroll" />
+
+                            <CheckBox
+                                android:id="@+id/mouseButtonsSwapSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Swap left and right mouse buttons" />
+
+                            <CheckBox
+                                android:id="@+id/mouseSideBackSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Mouse side button: Back" />
+
+                            <CheckBox
+                                android:id="@+id/mouseSideForwardSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Mouse side button: Forward (scrolls forward)" />
+
+                            <CheckBox
                                 android:id="@+id/leftStickCursorSwitch"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
@@ -535,6 +563,54 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:max="28" />
+
+                            <TextView
+                                android:id="@+id/mouseScrollLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:fontFamily="monospace"
+                                android:text="Mouse scroll speed: 100%"
+                                android:textColor="@color/ink_dim"
+                                android:textSize="13sp" />
+
+                            <SeekBar
+                                android:id="@+id/mouseScrollSeek"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:max="28" />
+
+                            <TextView
+                                android:id="@+id/mouseDragHoldLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:fontFamily="monospace"
+                                android:text="Drag hold time: 350 ms"
+                                android:textColor="@color/ink_dim"
+                                android:textSize="13sp" />
+
+                            <SeekBar
+                                android:id="@+id/mouseDragHoldSeek"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:max="27" />
+
+                            <TextView
+                                android:id="@+id/mouseDoubleClickLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:fontFamily="monospace"
+                                android:text="Double-click speed: 320 ms"
+                                android:textColor="@color/ink_dim"
+                                android:textSize="13sp" />
+
+                            <SeekBar
+                                android:id="@+id/mouseDoubleClickSeek"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:max="30" />
 
                             <Button
                                 android:id="@+id/btnCursorMain"

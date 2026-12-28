@@ -59,6 +59,7 @@ import com.mechboard.settings.SetupActivity
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * Accessibility service for the external keyboard floating button.
@@ -107,6 +108,20 @@ class FloatingButtonService : AccessibilityService() {
     private var scrollStrokeVX = 0f
     private var scrollStrokeVY = 0f
     private var scrollStrokeTravelPx = 0f
+    private var forwardScrollUntil = 0L
+    private var forwardScrollX = 0
+    private var forwardScrollY = 0
+    private val forwardScrollTick = object : Runnable {
+        override fun run() {
+            if (SystemClock.uptimeMillis() >= forwardScrollUntil) {
+                forwardScrollUntil = 0L
+                scrollAtCursor(0f, 0f, forwardScrollX, forwardScrollY, 0f)
+                return
+            }
+            scrollAtCursor(1f, 0f, forwardScrollX, forwardScrollY, store.keyboardSettings().mouseScrollSpeed)
+            mainHandler.postDelayed(this, FORWARD_SCROLL_TICK_MS)
+        }
+    }
     private var dragStroke: GestureDescription.StrokeDescription? = null
     private var dragLastX = 0f
     private var dragLastY = 0f
@@ -855,6 +870,7 @@ class FloatingButtonService : AccessibilityService() {
 
     private fun removeCursorOverlay() {
         val view = cursorView ?: return
+        stopForwardScroll()
         updateMouseCapture(false)
         cancelCursorDrag()
         cancelScrollStroke()
@@ -1219,6 +1235,14 @@ class FloatingButtonService : AccessibilityService() {
             append("Cursor mode: ").append(cursorModeLabel(cursorMode)).append('\n')
             append("Cursor overlay: ").append(if (cursorView != null) "shown" else "hidden").append('\n')
             append("Mouse controls: ").append(mouseControlsStatus()).append('\n')
+            val mouse = store.keyboardSettings()
+            append("Mouse settings: scroll speed ").append((mouse.mouseScrollSpeed * 100f).roundToInt()).append('%')
+            if (mouse.mouseScrollInverted) append(", scroll inverted")
+            if (mouse.mouseButtonsSwapped) append(", left and right swapped")
+            append(", drag hold ").append(mouse.mouseDragHoldMs).append(" ms")
+            append(", double click ").append(mouse.mouseDoubleClickMs).append(" ms\n")
+            append("Mouse side buttons: Back ").append(if (mouse.mouseSideBackEnabled) "on" else "off")
+            append(", Forward ").append(if (mouse.mouseSideForwardEnabled) "on (scrolls forward)" else "off").append('\n')
             append("Cursor pause: ").append(pause).append('\n')
             append("Cursor stick: ").append(if (store.keyboardSettings().cursorLeftStick) "left joystick" else "right joystick").append('\n')
             append("D-pad scroll in cursor mode: ").append(if (store.keyboardSettings().cursorDpadScroll) "on" else "off (controller bindings)").append('\n')
@@ -1240,7 +1264,7 @@ class FloatingButtonService : AccessibilityService() {
      * (right). A bigger value scrolls faster and zero stops. The app scrolls
      * under the cursor through one continuous touch drag.
      */
-    private fun scrollAtCursor(vertical: Float, horizontal: Float, x: Int, y: Int) {
+    private fun scrollAtCursor(vertical: Float, horizontal: Float, x: Int, y: Int, speedSetting: Float) {
         if (vertical == 0f && horizontal == 0f) {
             stopScrollInput()
             return
@@ -1255,7 +1279,6 @@ class FloatingButtonService : AccessibilityService() {
             stopScrollInput()
             return
         }
-        val speedSetting = store.keyboardSettings().cursorScrollSpeed
         val screenSize = if (useVertical) h else w
         val speed = amount * speedSetting * SCROLL_BASE_FRACTION * screenSize
         // The finger moves opposite to the scroll direction.
@@ -1265,6 +1288,20 @@ class FloatingButtonService : AccessibilityService() {
         scrollCursorY = y.toFloat()
         scrollInputAt = SystemClock.uptimeMillis()
         if (!scrollStrokeActive) startScrollStroke(restart = false)
+    }
+
+    /** Side Forward button: scrolls the app forward under the cursor for a short burst. */
+    private fun startForwardScroll(x: Int, y: Int) {
+        forwardScrollX = x
+        forwardScrollY = y
+        forwardScrollUntil = SystemClock.uptimeMillis() + MOUSE_FORWARD_SCROLL_MS
+        mainHandler.removeCallbacks(forwardScrollTick)
+        forwardScrollTick.run()
+    }
+
+    private fun stopForwardScroll() {
+        mainHandler.removeCallbacks(forwardScrollTick)
+        forwardScrollUntil = 0L
     }
 
     /** True while the cursor overlay still sends a scroll input. */
@@ -1629,12 +1666,34 @@ class FloatingButtonService : AccessibilityService() {
 
         override fun isMouseRightMenu(): Boolean = store.keyboardSettings().mouseRightMenu
 
+        override fun isMouseButtonsSwapped(): Boolean = store.keyboardSettings().mouseButtonsSwapped
+
+        override fun isMouseScrollInverted(): Boolean = store.keyboardSettings().mouseScrollInverted
+
+        override fun isMouseSideBackEnabled(): Boolean = store.keyboardSettings().mouseSideBackEnabled
+
+        override fun isMouseSideForwardEnabled(): Boolean = store.keyboardSettings().mouseSideForwardEnabled
+
+        override fun mouseDragHoldMs(): Long = store.keyboardSettings().mouseDragHoldMs
+
+        override fun mouseDoubleClickMs(): Long = store.keyboardSettings().mouseDoubleClickMs
+
         override fun isLeftStickCursor(): Boolean = store.keyboardSettings().cursorLeftStick
 
         override fun isDpadScrollEnabled(): Boolean = store.keyboardSettings().cursorDpadScroll
 
         override fun onCursorScroll(vertical: Float, horizontal: Float, x: Int, y: Int) {
-            scrollAtCursor(vertical, horizontal, x, y)
+            if (vertical == 0f && horizontal == 0f) stopForwardScroll()
+            scrollAtCursor(vertical, horizontal, x, y, store.keyboardSettings().cursorScrollSpeed)
+        }
+
+        override fun onMouseWheelScroll(vertical: Float, horizontal: Float, x: Int, y: Int) {
+            stopForwardScroll()
+            scrollAtCursor(vertical, horizontal, x, y, store.keyboardSettings().mouseScrollSpeed)
+        }
+
+        override fun onMouseForward(x: Int, y: Int) {
+            startForwardScroll(x, y)
         }
 
         override fun onAutoscrollChanged(active: Boolean) {
@@ -2172,5 +2231,7 @@ class FloatingButtonService : AccessibilityService() {
         private const val SCROLL_TAIL_MIN_SPEED_PX = 240f
         private const val SCROLL_SAFE_MIN_FRACTION = 0.08f
         private const val SCROLL_SAFE_MAX_FRACTION = 0.92f
+        private const val MOUSE_FORWARD_SCROLL_MS = 500L
+        private const val FORWARD_SCROLL_TICK_MS = 50L
     }
 }
