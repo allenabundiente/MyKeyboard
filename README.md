@@ -46,6 +46,14 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Per-field layouts: number, date and phone fields start on the number page. Email adds
   `@` and `.`. URL adds `/`, `.` and `:`. Password adds `.`, `_` and `-`, has no
   auto-cap, skips long-press accents and never reads the clipboard.
+- Keyboard languages: a setting in Keyboard chooses English, Japanese (kana layout with
+  dakuten and small kana on long press, Japanese 。 key) or Korean (two-beolsik layout
+  with live Hangul syllable composition). Email, URL and password fields keep Latin
+  keys. The choice is saved and included in the settings backup.
+- Clipboard modal: the CLIP button in the top bar opens a modal grid of cells for copied
+  text. Each cell shows only the first few words as its label. Tap a cell to insert the
+  full text. MechBoard keeps the copy history in memory for the current session only;
+  it is never written to disk. Password fields never open the clipboard modal.
 - Hidden symbols: secondary symbols are not shown while typing. A small dot marks
   each key that has hidden long-press symbols. Hold the key for 350 ms and a popup
   opens. Slide to pick an alternate and lift to type it. Every letter offers symbols
@@ -128,8 +136,9 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   button switches, mouse scroll speed, invert scroll, swap buttons, side-button switches,
   drag hold time, double-click speed, D-pad scroll switch, speed, size and cursor looks, Test fields has the test
   fields, Preview has the live preview and key editor, Keyboard has sound volume, haptic
-  strength, key height, key mode (normal, split, floating), split gap and one-handed
-  mode, and Packs has imported packs, themes and settings backup. Height, mode, gap and
+  strength, keyboard language, offline suggestions, automatic word selection, grammar
+  highlight, spelling highlight, key height, key mode (normal, split, floating), split
+  gap and one-handed mode, and Packs has imported packs, themes and settings backup. Height, mode, gap and
   floating position save separately per orientation in `SharedPreferences`. No typed
   text is saved.
 - App look: the main app screen follows a desktop workspace arrangement with a left
@@ -275,6 +284,15 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   and enter. It uses a built-in English word list and never uses the network. The text
   field is read only through `EditorBridge` to find the word before the cursor; typed
   text is never stored or sent. Password, email, URL, number and phone fields skip it.
+  The strip also shows a few next-word predictions for common words.
+- Local text helpers (optional, off by default, English text only):
+  automatic word selection uses the best local prediction when a word ends; grammar
+  highlight shows a short note in the suggestion bar for a double space, a repeated word,
+  lowercase i, a missing space after a comma or period, or a lowercase letter after a
+  period; spelling highlight shows the best local spelling fix in the bar. All checks
+  run on the device with small built-in rules. They do not use a cloud API or the
+  network, because MechBoard has no `INTERNET` permission and never sends typed text.
+  Password, email, URL, number and phone fields skip them.
 - Accessibility basics: the keyboard view has a content description for screen readers.
   Full key-by-key screen reader navigation is not built yet.
 - Rendering: one Canvas; `onDraw` allocates nothing. `onMeasure` sets height from the
@@ -380,12 +398,12 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.5.0 (versionCode 11)
+- App version 1.6.0 (versionCode 12)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - Standalone debug build: `applicationId com.mechboard.debug`, label
-  "MechBoard Debug v1.5.0". It installs next to the main app as a second keyboard and
+  "MechBoard Debug v1.6.0". It installs next to the main app as a second keyboard and
   does not replace it. Build with `./gradlew assembleDebugStandalone`; output:
   `app/build/outputs/apk/debugStandalone/app-debugStandalone.apk`.
 - JDK 17 or newer (built with Temurin 21)
@@ -479,9 +497,11 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 - No typed text is logged, sent, or stored. `android:allowBackup="false"`.
 - Backspace reads up to 64 characters before the cursor to find the emoji boundary.
   Cursor caps mode is read on field start. The PASTE key reads the clipboard once when
-  pressed (not in password fields). When the optional suggestions setting is on, up to
-  64 characters before the cursor are read locally to find the current word. Nothing is
-  saved or sent.
+  pressed (not in password fields). The clipboard modal keeps copied text in memory for
+  the current session only and never writes it to disk. When the optional suggestions,
+  automatic word selection, grammar highlight or spelling highlight settings are on, up
+  to 64 characters before the cursor are read locally to find the current word and
+  surrounding text. Nothing is saved or sent.
 - Settings and imported packs live in device-protected storage so they work on the lock
   screen. They hold settings and pack data only, never typed text.
 
@@ -489,8 +509,9 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 
 ```
 app/src/main/java/com/mechboard/
-  layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt, KeyCustomization.kt  pure Kotlin, JVM-testable
-  input/    InputLogic.kt, Suggestions.kt, ControllerMapping.kt  controller, shift, enter, layers, emoji, paste, dictionary, gamepad bindings
+  layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt, KeyCustomization.kt, Languages.kt  pure Kotlin, JVM-testable
+  input/    InputLogic.kt, Suggestions.kt, SmartText.kt, HangulComposer.kt, ControllerMapping.kt  controller, shift, enter, layers, emoji, paste, dictionary, Korean composer, gamepad bindings
+  clipboard/ ClipboardHistory.kt, ClipboardPanel.kt               in-memory clipboard modal cells
   render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt, FloatingDragBar.kt, FloatingKeyboardPolicy.kt  Canvas view, popup, suggestion strip, top bar, floating drag handle and geometry
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
   floating/ FloatingButtonService.kt, FloatingButtonView.kt,    external keyboard and controller overlay, key sounds,
@@ -502,7 +523,7 @@ app/src/main/java/com/mechboard/
 tools/generate_sounds.py                                        CC0 placeholder sound generator
 app/src/test/java/com/mechboard/
   layout/LayoutEngineTest.kt, BuiltinLayoutsTest.kt, KeyCustomizationTest.kt
-  input/InputControllerTest.kt, SuggestionsTest.kt, ControllerBindingsTest.kt
+  input/InputControllerTest.kt, SuggestionsTest.kt, LanguagesTest.kt, ControllerBindingsTest.kt
   render/FloatingKeyboardPolicyTest.kt
   settings/SettingsModelTest.kt
   pack/PackParserTest.kt, PackZipTest.kt

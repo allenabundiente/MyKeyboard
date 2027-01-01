@@ -8,6 +8,7 @@ import com.mechboard.input.ControllerChord
 import com.mechboard.input.HardwareShortcut
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyCustomizationLimits
+import com.mechboard.layout.KeyboardLanguages
 import com.mechboard.pack.Json
 import com.mechboard.pack.PackParser
 import com.mechboard.render.BuiltinThemes
@@ -70,7 +71,11 @@ class SettingsStore(context: Context) {
             mouseSideBackEnabled = readBool(KEY_MOUSE_SIDE_BACK, true),
             mouseSideForwardEnabled = readBool(KEY_MOUSE_SIDE_FORWARD, true),
             mouseDragHoldMs = SettingsLimits.mouseDragHoldMs(readInt(KEY_MOUSE_DRAG_HOLD_MS, SettingsLimits.DEFAULT_MOUSE_DRAG_HOLD_MS.toInt()).toLong()),
-            mouseDoubleClickMs = SettingsLimits.mouseDoubleClickMs(readInt(KEY_MOUSE_DOUBLE_CLICK_MS, SettingsLimits.DEFAULT_MOUSE_DOUBLE_CLICK_MS.toInt()).toLong())
+            mouseDoubleClickMs = SettingsLimits.mouseDoubleClickMs(readInt(KEY_MOUSE_DOUBLE_CLICK_MS, SettingsLimits.DEFAULT_MOUSE_DOUBLE_CLICK_MS.toInt()).toLong()),
+            keyboardLanguage = SettingsLimits.normalizeLanguage(readString(KEY_KEYBOARD_LANGUAGE)),
+            autoWordSelection = readBool(KEY_AUTO_WORD_SELECTION, false),
+            grammarHighlightEnabled = readBool(KEY_GRAMMAR_HIGHLIGHT, false),
+            spellingHighlightEnabled = readBool(KEY_SPELLING_HIGHLIGHT, false)
         )
     }
 
@@ -154,6 +159,10 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_MOUSE_SIDE_FORWARD, shared.mouseSideForwardEnabled)
             .putInt(KEY_MOUSE_DRAG_HOLD_MS, shared.mouseDragHoldMs.toInt())
             .putInt(KEY_MOUSE_DOUBLE_CLICK_MS, shared.mouseDoubleClickMs.toInt())
+            .putString(KEY_KEYBOARD_LANGUAGE, shared.keyboardLanguage)
+            .putBoolean(KEY_AUTO_WORD_SELECTION, shared.autoWordSelection)
+            .putBoolean(KEY_GRAMMAR_HIGHLIGHT, shared.grammarHighlightEnabled)
+            .putBoolean(KEY_SPELLING_HIGHLIGHT, shared.spellingHighlightEnabled)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -510,6 +519,26 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_SUGGESTIONS_ENABLED, enabled).apply()
     }
 
+    /** Keyboard language preset: English, Japanese or Korean. */
+    fun saveKeyboardLanguage(language: String) {
+        prefs.edit().putString(KEY_KEYBOARD_LANGUAGE, KeyboardLanguages.normalize(language)).apply()
+    }
+
+    /** Use the best local prediction when a word ends. */
+    fun saveAutoWordSelection(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_WORD_SELECTION, enabled).apply()
+    }
+
+    /** Show a local grammar hint in the suggestion bar. */
+    fun saveGrammarHighlight(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GRAMMAR_HIGHLIGHT, enabled).apply()
+    }
+
+    /** Show a local spelling hint in the suggestion bar. */
+    fun saveSpellingHighlight(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SPELLING_HIGHLIGHT, enabled).apply()
+    }
+
     /** Number row above the letters. A setting only; no typed text is stored. */
     fun saveNumberRowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NUMBER_ROW_ENABLED, enabled).apply()
@@ -684,6 +713,10 @@ class SettingsStore(context: Context) {
         const val KEY_MOUSE_SIDE_FORWARD = "mouse_side_forward_enabled"
         const val KEY_MOUSE_DRAG_HOLD_MS = "mouse_drag_hold_ms"
         const val KEY_MOUSE_DOUBLE_CLICK_MS = "mouse_double_click_ms"
+        const val KEY_KEYBOARD_LANGUAGE = "keyboard_language"
+        const val KEY_AUTO_WORD_SELECTION = "auto_word_selection"
+        const val KEY_GRAMMAR_HIGHLIGHT = "grammar_highlight"
+        const val KEY_SPELLING_HIGHLIGHT = "spelling_highlight"
         const val KEY_CURSOR_ON = "cursor_mode_on"
         const val CURSOR_DIR = "cursor"
         val CURSOR_SLOTS = listOf("main", "pointer", "loading", "scroll")

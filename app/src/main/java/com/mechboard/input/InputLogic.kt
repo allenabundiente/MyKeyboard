@@ -2,6 +2,7 @@ package com.mechboard.input
 
 import com.mechboard.layout.FieldProfile
 import com.mechboard.layout.KeyAction
+import com.mechboard.layout.KeyboardLanguages
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.Layer
 import java.util.Locale
@@ -283,6 +284,20 @@ class InputController(
     /** Optional and off by default. Uses only the built-in local dictionary. */
     var suggestionsEnabled: Boolean = false
 
+    /** Keyboard language preset: English, Japanese or Korean. */
+    var language: String = KeyboardLanguages.ENGLISH
+
+    /** Optional: use the best local prediction when a word ends. Off by default. */
+    var autoWordSelection: Boolean = false
+
+    /** Optional: show a local grammar hint in the suggestion bar. Off by default. */
+    var grammarHighlightEnabled: Boolean = false
+
+    /** Optional: show a local spelling hint in the suggestion bar. Off by default. */
+    var spellingHighlightEnabled: Boolean = false
+
+    private val hangul = HangulComposer()
+
     var layer: Layer = Layer.LETTERS
         private set
     var inputType: Int = InputTypes.CLASS_TEXT
@@ -309,9 +324,49 @@ class InputController(
      */
     fun currentSuggestions(): List<String> {
         if (!suggestionsEnabled || profile != FieldProfile.TEXT) return emptyList()
+        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return emptyList()
         val word = wordBeforeCursor()
-        if (word.isEmpty()) return emptyList()
-        return LocalDictionary.suggestionsFor(word, SUGGESTION_LIMIT)
+        if (word.isEmpty()) return nextWordPredictions()
+        val found = LinkedHashSet<String>(LocalDictionary.suggestionsFor(word, SUGGESTION_LIMIT))
+        if (found.size < SUGGESTION_LIMIT) {
+            for (next in nextWordPredictions()) {
+                if (found.size >= SUGGESTION_LIMIT) break
+                found.add(next)
+            }
+        }
+        return found.take(SUGGESTION_LIMIT).toList()
+    }
+
+    /** Next-word predictions for a complete word before the cursor. Local only. */
+    private fun nextWordPredictions(): List<String> {
+        val before = editor.textBeforeCursor(WORD_CONTEXT_CHARS)?.toString() ?: return emptyList()
+        if (!before.endsWith(" ")) return emptyList()
+        val words = before.trimEnd().split(Regex("\\s+"))
+        val previous = words.lastOrNull() ?: return emptyList()
+        return SmartText.nextWords(previous, SUGGESTION_LIMIT).map {
+            LocalDictionary.matchCase(previous, it)
+        }
+    }
+
+    /** Short spelling hint for the word before the cursor, or null. Local only. */
+    fun spellingHint(): String? {
+        if (!spellingHighlightEnabled || profile != FieldProfile.TEXT) return null
+        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return null
+        val word = wordBeforeCursor()
+        if (word.isEmpty() || LocalDictionary.contains(word)) return null
+        if (!SmartText.shouldCheckSpelling(word)) return null
+        val fix = LocalDictionary.bestCorrection(word)
+            ?: LocalDictionary.suggestionsFor(word, 1).firstOrNull()
+        return if (fix != null) "Spelling: $fix" else "Spelling: $word"
+    }
+
+    /** Short grammar hint for the text before the cursor, or null. Local only. */
+    fun grammarHint(): String? {
+        if (!grammarHighlightEnabled || profile != FieldProfile.TEXT) return null
+        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return null
+        val before = editor.textBeforeCursor(WORD_CONTEXT_CHARS)?.toString() ?: return null
+        val issue = SmartText.grammarIssue(before) ?: return null
+        return "Grammar: $issue"
     }
 
     /**
@@ -320,6 +375,7 @@ class InputController(
      */
     fun commitSuggestion(suggestion: String): Boolean {
         if (!suggestionsEnabled || profile != FieldProfile.TEXT) return false
+        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return false
         if (suggestion.isEmpty()) return false
         val word = wordBeforeCursor()
         if (word.isEmpty()) return false
@@ -342,6 +398,7 @@ class InputController(
         shift.reset()
         ctrlActive = false
         sentenceBreakPending = false
+        hangul.clear()
         clearLastCharacter()
         autoCapMode = autoCapModeFor(inputType)
         profile = fieldProfileFor(inputType)
@@ -356,6 +413,13 @@ class InputController(
     }
 
     fun handleKey(key: KeySpec, nowMs: Long) {
+        val korean = KeyboardLanguages.normalize(language) == KeyboardLanguages.KOREAN
+        val hangulJamo = key.action == KeyAction.CHARACTER && isHangulKey(key.code)
+        if (korean && !hangul.isEmpty() && key.action != KeyAction.SHIFT &&
+            key.action != KeyAction.CTRL && !hangulJamo
+        ) {
+            commitHangul()
+        }
         if (ctrlActive && key.action != KeyAction.CTRL) {
             ctrlActive = false
             when (key.action) {
@@ -435,6 +499,14 @@ class InputController(
                 shift.onCharacterTyped()
             }
             KeyAction.CHARACTER, KeyAction.SPACE -> {
+                if (korean && hangulJamo && profile == FieldProfile.TEXT) {
+                    val code = key.code ?: return
+                    val display = hangul.push(code[0])
+                    editor.setComposingText(display)
+                    shift.onCharacterTyped()
+                    clearLastCharacter()
+                    return
+                }
                 val text = resolveText(key, shift.isActive, layer)
                 if (text.isEmpty()) return
                 val boundary = key.action == KeyAction.SPACE || isWordBoundary(text)
@@ -456,10 +528,22 @@ class InputController(
     /** Commits text picked from the emoji panel. Returns false for empty text. */
     fun insertText(text: String): Boolean {
         if (text.isEmpty()) return false
+        commitHangul()
         clearLastCharacter()
         editor.commitText(text)
         shift.onCharacterTyped()
         return true
+    }
+
+    private fun isHangulKey(code: String?): Boolean =
+        code != null && code.length == 1 && HangulComposer.isHangulJamo(code[0])
+
+    /** Commits the live Hangul composition into the editor as normal text. */
+    private fun commitHangul() {
+        if (hangul.isEmpty()) return
+        editor.setComposingText(hangul.display())
+        editor.finishComposingText()
+        hangul.clear()
     }
 
     /** Leaves the emoji panel and returns to the letters page. */
@@ -515,10 +599,16 @@ class InputController(
      * Returns true when a replacement was committed.
      */
     private fun autocorrectAndCommit(delimiter: String): Boolean {
-        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return false
+        if (profile != FieldProfile.TEXT) return false
+        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return false
         val word = wordBeforeCursor()
         if (word.isEmpty()) return false
-        val fix = LocalDictionary.bestCorrection(word) ?: return false
+        var fix: String? = if (suggestionsEnabled) LocalDictionary.bestCorrection(word) else null
+        if (fix == null && autoWordSelection && !LocalDictionary.contains(word)) {
+            fix = LocalDictionary.bestCorrection(word)
+                ?: LocalDictionary.suggestionsFor(word, 1).firstOrNull()
+        }
+        if (fix == null) return false
         val cased = LocalDictionary.matchCase(word, fix)
         editor.deleteBackwardCodePoints(word.codePointCount(0, word.length))
         editor.commitText(cased + delimiter)
@@ -553,6 +643,12 @@ class InputController(
 
     /** Delete the selection if there is one; otherwise delete the last grapheme cluster. */
     fun backspace() {
+        if (!hangul.isEmpty()) {
+            clearLastCharacter()
+            val display = hangul.backspace()
+            editor.setComposingText(display)
+            return
+        }
         clearLastCharacter()
         if (editor.hasSelection()) {
             editor.deleteSelection()
@@ -629,6 +725,10 @@ interface EditorBridge {
     fun sendEnterKey(): Boolean = false
     /** Reads the clipboard once and commits its text. Never stores it. */
     fun pasteFromClipboard() {}
+    /** Shows temporary composing text in the editor, or clears it with an empty string. */
+    fun setComposingText(text: String) {}
+    /** Commits the active composing text as normal text. */
+    fun finishComposingText() {}
     /** Moves the editor cursor by one step left (-1) or right (+1). */
     fun moveCursorBy(direction: Int) {}
     /** Runs a Ctrl combination. The default does nothing for test bridges. */

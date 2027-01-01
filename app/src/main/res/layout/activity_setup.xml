@@ -1011,6 +1011,21 @@
                                 android:layout_height="wrap_content"
                                 android:max="100" />
 
+                            <TextView
+                                android:id="@+id/languageLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="12dp"
+                                android:fontFamily="monospace"
+                                android:text="Keyboard language"
+                                android:textColor="@color/ink_dim"
+                                android:textSize="13sp" />
+
+                            <Spinner
+                                android:id="@+id/languageSpinner"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content" />
+
                             <CheckBox
                                 android:id="@+id/suggestionsSwitch"
                                 android:layout_width="match_parent"
@@ -1018,6 +1033,27 @@
                                 android:layout_marginTop="8dp"
                                 android:fontFamily="monospace"
                                 android:text="Offline suggestions and autocorrect (local only)" />
+
+                            <CheckBox
+                                android:id="@+id/autoWordSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Automatic word selection (use the best local prediction on space)" />
+
+                            <CheckBox
+                                android:id="@+id/grammarHighlightSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Grammar highlight in the suggestion bar (local only)" />
+
+                            <CheckBox
+                                android:id="@+id/spellingHighlightSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Spelling highlight in the suggestion bar (local only)" />
 
                             <TextView
                                 android:id="@+id/heightLabel"

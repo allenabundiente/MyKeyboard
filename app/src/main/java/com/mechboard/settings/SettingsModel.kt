@@ -1,6 +1,7 @@
 package com.mechboard.settings
 
 import com.mechboard.layout.KeyCustomizationLimits
+import com.mechboard.layout.KeyboardLanguages
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyRemap
 import com.mechboard.layout.KeyStyle
@@ -93,7 +94,15 @@ data class KeyboardSettings(
     /** Time to hold the left click before a mouse drag picks up (150 to 1500 ms). */
     val mouseDragHoldMs: Long = SettingsLimits.DEFAULT_MOUSE_DRAG_HOLD_MS,
     /** Time window for two left clicks to count as a double click (120 to 720 ms). */
-    val mouseDoubleClickMs: Long = SettingsLimits.DEFAULT_MOUSE_DOUBLE_CLICK_MS
+    val mouseDoubleClickMs: Long = SettingsLimits.DEFAULT_MOUSE_DOUBLE_CLICK_MS,
+    /** Keyboard language preset: "en", "ja" or "ko". */
+    val keyboardLanguage: String = SettingsLimits.DEFAULT_LANGUAGE,
+    /** Use the best local prediction when a word ends. Off by default. */
+    val autoWordSelection: Boolean = false,
+    /** Show a local grammar hint in the suggestion bar. Off by default. */
+    val grammarHighlightEnabled: Boolean = false,
+    /** Show a local spelling hint in the suggestion bar. Off by default. */
+    val spellingHighlightEnabled: Boolean = false
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -151,6 +160,10 @@ object SettingsLimits {
     const val MIN_MOUSE_DOUBLE_CLICK_MS = 120L
     const val MAX_MOUSE_DOUBLE_CLICK_MS = 720L
     const val DEFAULT_MOUSE_DOUBLE_CLICK_MS = 320L
+    const val DEFAULT_LANGUAGE = KeyboardLanguages.ENGLISH
+
+    /** Keyboard language preset. Unknown values fall back to English. */
+    fun normalizeLanguage(raw: String?): String = KeyboardLanguages.normalize(raw)
 
     /** Controller cursor speed multiplier, clamped to 0.2..3.0. */
     fun cursorSensitivity(raw: Float): Float {
@@ -442,6 +455,10 @@ object SettingsBackup {
         root["mouseSideForwardEnabled"] = shared.mouseSideForwardEnabled
         root["mouseDragHoldMs"] = shared.mouseDragHoldMs
         root["mouseDoubleClickMs"] = shared.mouseDoubleClickMs
+        root["keyboardLanguage"] = shared.keyboardLanguage
+        root["autoWordSelection"] = shared.autoWordSelection
+        root["grammarHighlightEnabled"] = shared.grammarHighlightEnabled
+        root["spellingHighlightEnabled"] = shared.spellingHighlightEnabled
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -623,6 +640,10 @@ object SettingsBackup {
         val mouseDoubleClickMs = SettingsLimits.mouseDoubleClickMs(
             (obj["mouseDoubleClickMs"] as? Double)?.toLong() ?: SettingsLimits.DEFAULT_MOUSE_DOUBLE_CLICK_MS
         )
+        val keyboardLanguage = SettingsLimits.normalizeLanguage(obj["keyboardLanguage"] as? String)
+        val autoWordSelection = obj["autoWordSelection"] as? Boolean ?: false
+        val grammarHighlightEnabled = obj["grammarHighlightEnabled"] as? Boolean ?: false
+        val spellingHighlightEnabled = obj["spellingHighlightEnabled"] as? Boolean ?: false
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -659,7 +680,11 @@ object SettingsBackup {
             mouseSideBackEnabled,
             mouseSideForwardEnabled,
             mouseDragHoldMs,
-            mouseDoubleClickMs
+            mouseDoubleClickMs,
+            keyboardLanguage,
+            autoWordSelection,
+            grammarHighlightEnabled,
+            spellingHighlightEnabled
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

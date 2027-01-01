@@ -14,6 +14,18 @@ data class ChangelogRelease(
 object Changelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            "1.6.0",
+            "2027-01-01",
+            listOf(
+                "New clipboard modal (CLIP in the top bar): a grid of cells for copied text. Each cell shows the first few words. Tap a cell to paste. History stays in memory only and is never saved to disk.",
+                "Keyboard language presets: English, Japanese and Korean. Japanese uses a kana layout with dakuten on long press. Korean uses the two-beolsik layout with live Hangul syllable composition.",
+                "New local word prediction for the next word, with three switches in Keyboard settings: automatic word selection, grammar highlight and spelling highlight. All checks run on the device; nothing is sent to the network.",
+                "Grammar hints show in the suggestion bar: double space, repeated word, capital I, space after comma or period and capital after a period.",
+                "Spelling hints show the best local correction in the suggestion bar.",
+                "Settings backup includes the language and the new text helper switches."
+            )
+        ),
+        ChangelogRelease(
             "1.5.0",
             "2026-12-24",
             listOf(

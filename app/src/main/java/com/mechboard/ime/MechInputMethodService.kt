@@ -28,6 +28,8 @@ import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import kotlin.math.abs
+import com.mechboard.clipboard.ClipboardHistory
+import com.mechboard.clipboard.ClipboardPanel
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
@@ -44,6 +46,7 @@ import com.mechboard.layout.KeyCustomizationEngine
 import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyAction
 import com.mechboard.layout.KeySpec
+import com.mechboard.layout.KeyboardLanguages
 import com.mechboard.layout.Layer
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.pack.PackRepository
@@ -73,6 +76,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var panelView: LinearLayout? = null
     private var dragBar: FloatingDragBar? = null
     private var emojiPanel: EmojiPanel? = null
+    private var clipboardPanel: ClipboardPanel? = null
+    private var clipboardOpen: Boolean = false
     private var emojiSearchMode: Boolean = false
     private var pendingShortcut: PendingShortcut? = null
     private var showForCursor: Boolean = false
@@ -104,6 +109,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private lateinit var controller: InputController
     private var currentLayer: Layer = Layer.LETTERS
     private var currentProfile: FieldProfile = FieldProfile.TEXT
+    private var currentLanguage: String = KeyboardLanguages.ENGLISH
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
+        ClipboardHistory.add(currentClipboardText())
+    }
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var backspaceHeld = false
     private var navStickX: Int = 0
@@ -140,6 +149,37 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         packRepository = PackRepository(this)
         feedback = FeedbackEngine(this)
         feedback?.applySettings(settingsStore.keyboardSettings())
+        try {
+            getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Text of the current system clipboard entry, or null. Never saved to disk. */
+    private fun currentClipboardText(): String? {
+        val cm = getSystemService(ClipboardManager::class.java) ?: return null
+        return try {
+            val clip = cm.primaryClip ?: return null
+            if (clip.itemCount <= 0) return null
+            clip.getItemAt(0).coerceToText(this)?.toString()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Opens or closes the clipboard modal. Password fields never show copied text. */
+    private fun openClipboardPanel() {
+        if (!::controller.isInitialized || controller.profile == FieldProfile.PASSWORD) return
+        if (clipboardOpen) {
+            clipboardOpen = false
+            syncView(forceLayer = false)
+            return
+        }
+        ClipboardHistory.add(currentClipboardText())
+        clipboardPanel?.setItems(ClipboardHistory.items())
+        clipboardOpen = true
+        syncView(forceLayer = false)
+        feedback?.triggerPress("modifier")
     }
 
     override fun onCreateInputView(): View {
@@ -175,6 +215,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                     startActivity(intent)
                 } catch (_: Exception) {
                 }
+            }
+
+            override fun onClipboardClicked() {
+                openClipboardPanel()
             }
 
             override fun onModeSelected(mode: String) {
@@ -232,6 +276,29 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 feedback?.triggerPress("alpha")
             }
         }
+        val clip = ClipboardPanel(this)
+        clip.visibility = View.GONE
+        clip.listener = object : ClipboardPanel.Listener {
+            override fun onClipSelected(text: String) {
+                if (!::controller.isInitialized || controller.profile == FieldProfile.PASSWORD) return
+                if (controller.insertText(text)) {
+                    feedback?.triggerPress("alpha")
+                    clipboardOpen = false
+                    syncView(forceLayer = false)
+                }
+            }
+
+            override fun onCloseClipboard() {
+                clipboardOpen = false
+                syncView(forceLayer = true)
+            }
+
+            override fun onClearClipboard() {
+                ClipboardHistory.clear()
+                clipboardPanel?.setItems(emptyList())
+                feedback?.triggerPress("modifier")
+            }
+        }
         val bar = SuggestionBar(this)
         bar.listener = object : SuggestionBar.Listener {
             override fun onSuggestionSelected(text: String) {
@@ -259,10 +326,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         panelView = panel
         dragBar = handle
         emojiPanel = emoji
+        clipboardPanel = clip
         panel.addView(handle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(topBar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(emoji, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        panel.addView(clip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         root.addView(panel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -361,6 +430,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         updateKeyboardShown(true)
+        clipboardOpen = false
         stopBackspaceRepeat()
         controllerKeys.clear()
         controllerHintsVisible = false
@@ -925,6 +995,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val shared = settingsStore.keyboardSettings()
         feedback?.applySettings(shared)
         controller.suggestionsEnabled = shared.suggestionsEnabled
+        controller.language = shared.keyboardLanguage
+        controller.autoWordSelection = shared.autoWordSelection
+        controller.grammarHighlightEnabled = shared.grammarHighlightEnabled
+        controller.spellingHighlightEnabled = shared.spellingHighlightEnabled
         numberRowEnabled = shared.numberRowEnabled
         tabKeyEnabled = shared.tabKeyEnabled
         activePack = packRepository.loadActive(settingsStore.activePackId())
@@ -942,6 +1016,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             palette.shiftOneShot.text
         )
         emojiPanel?.setColors(
+            palette.chassisBg,
+            palette.colorsFor("alpha", "alpha").face,
+            palette.shiftOneShot.face,
+            palette.shiftOneShot.text
+        )
+        clipboardPanel?.setColors(
             palette.chassisBg,
             palette.colorsFor("alpha", "alpha").face,
             palette.shiftOneShot.face,
@@ -1325,22 +1405,27 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private fun syncView(forceLayer: Boolean) {
         val view = keyboardView ?: return
         val emojiOpen = controller.layer == Layer.EMOJI && emojiPanel != null
+        if (emojiOpen) clipboardOpen = false
+        val clip = clipboardPanel
+        val clipOpen = clipboardOpen && clip != null
+        if (clip != null) clip.visibility = if (clipOpen) View.VISIBLE else View.GONE
         val panel = emojiPanel
         if (panel != null) {
             panel.visibility = if (emojiOpen) View.VISIBLE else View.GONE
             if (emojiOpen) panel.showPanel()
         }
-        suggestionBar?.visibility = if (emojiOpen) View.GONE else View.VISIBLE
-        view.visibility = if (emojiOpen && !emojiSearchMode) View.GONE else View.VISIBLE
+        view.visibility = if ((emojiOpen && !emojiSearchMode) || clipOpen) View.GONE else View.VISIBLE
         val visualLayer = if (emojiOpen) Layer.LETTERS else controller.layer
-        if (forceLayer || currentLayer != visualLayer || currentProfile != controller.profile) {
+        val language = KeyboardLanguages.normalize(controller.language)
+        if (forceLayer || currentLayer != visualLayer || currentProfile != controller.profile || currentLanguage != language) {
             currentLayer = visualLayer
             currentProfile = controller.profile
+            currentLanguage = language
             val pack = activePack?.pack
             val baseSpec = if (pack != null) {
                 pack.layout.layer(visualLayer)
             } else {
-                BuiltinLayouts.layer(currentProfile, visualLayer)
+                BuiltinLayouts.layer(language, currentProfile, visualLayer)
             }
             val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(visualLayer))
             val withTab = BuiltinLayouts.tabKeyLayer(visualLayer, customized, tabKeyEnabled && !emojiOpen)
@@ -1350,7 +1435,17 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         view.setShiftState(controller.shift.state)
         view.setCtrlActive(controller.ctrlActive)
         view.setEnterLabel(controller.enterLabel)
-        suggestionBar?.setSuggestions(controller.currentSuggestions())
+        val bar = suggestionBar
+        if (bar != null) {
+            if (emojiOpen || clipOpen) {
+                bar.setSuggestions(emptyList())
+                bar.setHints(null, null)
+                bar.visibility = View.GONE
+            } else {
+                bar.setSuggestions(controller.currentSuggestions())
+                bar.setHints(controller.spellingHint(), controller.grammarHint())
+            }
+        }
     }
 
     private fun systemBarInsets(insets: WindowInsets): GraphicsInsets {
@@ -1367,6 +1462,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     }
 
     override fun onDestroy() {
+        try {
+            getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
+        } catch (_: Exception) {
+        }
         updateKeyboardShown(false)
         showForCursor = false
         repeatHandler.removeCallbacks(cursorShowTimeout)
@@ -1380,6 +1479,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         panelView = null
         dragBar = null
         emojiPanel = null
+        clipboardPanel = null
+        clipboardOpen = false
         emojiSearchMode = false
         feedback?.release()
         feedback = null
@@ -1470,6 +1571,14 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             val code = if (direction < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
             ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        }
+
+        override fun setComposingText(text: String) {
+            currentInputConnection?.setComposingText(text, 1)
+        }
+
+        override fun finishComposingText() {
+            currentInputConnection?.finishComposingText()
         }
 
         override fun performCtrlCommand(command: CtrlCommand) {

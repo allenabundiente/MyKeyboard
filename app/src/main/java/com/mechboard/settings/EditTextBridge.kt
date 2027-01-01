@@ -8,6 +8,9 @@ import com.mechboard.input.trailingWordDeletionCodePoints
 /** EditorBridge for the test field and live preview inside the setup screen. */
 class EditTextBridge(private val edit: EditText) : EditorBridge {
 
+    private var composingStart: Int = -1
+    private var composingLength: Int = 0
+
     override fun commitText(text: String) {
         val editable = edit.text
         val a = edit.selectionStart
@@ -16,6 +19,34 @@ class EditTextBridge(private val edit: EditText) : EditorBridge {
         val end = if (a < 0 || b < 0) editable.length else maxOf(a, b)
         editable.replace(start, end, text)
         edit.setSelection((start + text.length).coerceAtMost(edit.text.length))
+        composingStart = -1
+        composingLength = 0
+    }
+
+    override fun setComposingText(text: String) {
+        val editable = edit.text
+        val start = if (composingStart in 0..editable.length) {
+            composingStart
+        } else {
+            val a = edit.selectionStart
+            val b = edit.selectionEnd
+            if (a < 0 || b < 0) editable.length else minOf(a, b)
+        }
+        val end = (start + composingLength).coerceAtMost(editable.length)
+        editable.replace(start, end, text)
+        if (text.isEmpty()) {
+            composingStart = -1
+            composingLength = 0
+        } else {
+            composingStart = start
+            composingLength = text.length
+        }
+        edit.setSelection((start + text.length).coerceAtMost(edit.text.length))
+    }
+
+    override fun finishComposingText() {
+        composingStart = -1
+        composingLength = 0
     }
 
     override fun hasSelection(): Boolean {

@@ -22,6 +22,7 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onSettingsClicked()
+        fun onClipboardClicked() {}
         fun onModeSelected(mode: String)
         fun onOneHandedSelected(mode: String)
         fun onNumberRowToggled(enabled: Boolean)
@@ -31,6 +32,7 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
 
     private val density = resources.displayMetrics.density
     private val settingsButton: TextView
+    private val clipboardButton: TextView
     private val controllerHint: ImageView
     private val modeButtons = LinkedHashMap<String, TextView>()
     private val oneHandButton: TextView
@@ -51,6 +53,9 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         setPadding((4 * density).toInt(), 0, (4 * density).toInt(), 0)
         settingsButton = makeButton("SET", "Keyboard settings") { listener?.onSettingsClicked() }
         addView(settingsButton)
+        clipboardButton = makeButton("CLIP", "Open clipboard") { listener?.onClipboardClicked() }
+        notificationWidthFix(clipboardButton)
+        addView(clipboardButton)
         addView(spacer())
         // Small icon of the controller button that cycles the keyboard mode.
         controllerHint = ImageView(context).apply {
@@ -82,6 +87,12 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
 
     private fun spacer(): View = View(context).apply {
         layoutParams = LayoutParams(0, 1, 1f)
+    }
+
+    /** Slightly smaller minimum width for the extra clipboard button. */
+    private fun notificationWidthFix(button: TextView) {
+        button.minimumWidth = (36 * density).toInt()
+        button.setPadding((3 * density).toInt(), 0, (3 * density).toInt(), 0)
     }
 
     private fun addModeButton(mode: String, label: String) {
@@ -156,6 +167,7 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
     private fun refresh() {
         setBackgroundColor(bgColor)
         style(settingsButton, active = false)
+        style(clipboardButton, active = false)
         for ((mode, button) in modeButtons) {
             style(button, active = mode == currentMode)
         }

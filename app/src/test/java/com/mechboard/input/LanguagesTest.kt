@@ -1,0 +1,216 @@
+package com.mechboard.input
+
+import com.mechboard.clipboard.ClipboardHistory
+import com.mechboard.layout.BuiltinLayouts
+import com.mechboard.layout.FieldProfile
+import com.mechboard.layout.KeySpec
+import com.mechboard.layout.KeyboardLanguages
+import com.mechboard.layout.Layer
+import com.mechboard.settings.KeyboardSettings
+import com.mechboard.settings.OrientationSettings
+import com.mechboard.settings.SettingsBackup
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class ComposingFakeEditor(initial: String = "") : EditorBridge {
+    val text = StringBuilder(initial)
+    private var composingLength = 0
+
+    override fun commitText(newText: String) {
+        dropComposing()
+        text.append(newText)
+    }
+
+    override fun setComposingText(newText: String) {
+        dropComposing()
+        text.append(newText)
+        composingLength = newText.length
+    }
+
+    override fun finishComposingText() {
+        composingLength = 0
+    }
+
+    private fun dropComposing() {
+        if (composingLength > 0) {
+            text.setLength((text.length - composingLength).coerceAtLeast(0))
+            composingLength = 0
+        }
+    }
+
+    override fun hasSelection(): Boolean = false
+
+    override fun deleteSelection() {
+        text.setLength(0)
+    }
+
+    override fun deleteBackwardCodePoints(codePoints: Int) {
+        if (codePoints <= 0) return
+        val s = text.toString()
+        var end = s.length
+        repeat(codePoints.coerceAtMost(s.codePointCount(0, s.length))) {
+            end = s.offsetByCodePoints(end, -1)
+        }
+        text.setLength(end)
+    }
+
+    override fun textBeforeCursor(maxChars: Int): CharSequence? {
+        if (text.isEmpty()) return null
+        val s = text.toString()
+        return s.substring((s.length - maxChars).coerceAtLeast(0))
+    }
+
+    override fun performEditorAction(action: Int) {}
+}
+
+class LanguagesTest {
+
+    @Test
+    fun hangulComposerBuildsSyllables() {
+        val h = HangulComposer()
+        assertEquals("ㅎ", h.push('ㅎ'))
+        assertEquals("하", h.push('ㅏ'))
+        assertEquals("한", h.push('ㄴ'))
+        assertEquals("하", h.backspace())
+        h.clear()
+        assertEquals("ㄱ", h.push('ㄱ'))
+        assertEquals("가", h.push('ㅏ'))
+        assertEquals("간", h.push('ㄴ'))
+        assertEquals("가나", h.push('ㅏ'))
+        h.clear()
+        // Compound vowel and double initial.
+        assertEquals("와", h.push('ㅇ').let { h.push('ㅗ').let { h.push('ㅏ') } })
+        h.clear()
+        assertEquals("까", h.push('ㄱ').let { h.push('ㄱ').let { h.push('ㅏ') } })
+        h.clear()
+        // Compound final and split before a vowel.
+        assertEquals("닭", h.push('ㄷ').let { h.push('ㅏ').let { h.push('ㄹ').let { h.push('ㄱ') } } })
+        h.clear()
+        assertEquals("가", h.push('ㄱ').let { h.push('ㅏ') })
+        assertEquals("갈", h.push('ㄹ'))
+        assertEquals("갈가", h.push('ㄱ').let { h.push('ㅏ') })
+    }
+
+    @Test
+    fun japaneseAndKoreanLayoutsArePresets() {
+        val ja = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.TEXT, Layer.LETTERS)
+        val kana = ja.rows.flatMap { it.keys }
+        assertTrue(kana.any { it.code == "あ" })
+        val ka = kana.first { it.code == "か" }
+        assertTrue(ka.altCodes.contains("が"))
+        val ko = BuiltinLayouts.layer(KeyboardLanguages.KOREAN, FieldProfile.TEXT, Layer.LETTERS)
+        val jamo = ko.rows.flatMap { it.keys }.mapNotNull { it.code }
+        assertTrue(jamo.contains("ㅎ"))
+        assertTrue(jamo.contains("ㅏ"))
+        // Email fields keep Latin keys even in Japanese or Korean mode.
+        val email = BuiltinLayouts.layer(KeyboardLanguages.KOREAN, FieldProfile.EMAIL, Layer.LETTERS)
+        assertTrue(email.rows.flatMap { it.keys }.any { it.code == "q" })
+        assertEquals(KeyboardLanguages.KOREAN, KeyboardLanguages.normalize("ko"))
+        assertEquals(KeyboardLanguages.ENGLISH, KeyboardLanguages.normalize("bogus"))
+        assertEquals(KeyboardLanguages.ENGLISH, KeyboardLanguages.normalize(null))
+    }
+
+    @Test
+    fun koreanInputComposesAndCommitsOnSpace() {
+        val editor = ComposingFakeEditor()
+        val c = InputController(editor)
+        c.language = KeyboardLanguages.KOREAN
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val layer = BuiltinLayouts.layer(KeyboardLanguages.KOREAN, FieldProfile.TEXT, Layer.LETTERS)
+        fun jamo(ch: String): KeySpec = layer.rows.flatMap { it.keys }.first { it.code == ch }
+        c.handleKey(jamo("ㅎ"), 1)
+        c.handleKey(jamo("ㅏ"), 2)
+        c.handleKey(jamo("ㄴ"), 3)
+        assertEquals("한", editor.text.toString())
+        c.handleKey(jamo("ㄱ"), 4)
+        assertEquals("한ㄱ", editor.text.toString())
+        c.backspace()
+        assertEquals("한", editor.text.toString())
+        c.handleKey(KeySpec(id = "space_l", label = "SPACE", code = " ", action = com.mechboard.layout.KeyAction.SPACE, category = "space"), 5)
+        assertEquals("한 ", editor.text.toString())
+        assertTrue(c.currentSuggestions().isEmpty())
+    }
+
+    @Test
+    fun smartHintsAndAutoWordSelectionAreOptional() {
+        val editor = ComposingFakeEditor("teh")
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        assertNull(c.spellingHint())
+        assertNull(c.grammarHint())
+        c.spellingHighlightEnabled = true
+        assertEquals("Spelling: the", c.spellingHint())
+        editor.text.setLength(0)
+        editor.text.append("Hello  ")
+        c.grammarHighlightEnabled = true
+        assertEquals("Grammar: Double space", c.grammarHint())
+        assertNotNull(SmartText.nextWords("thank").firstOrNull())
+        assertTrue(SmartText.nextWords("unknownword").isEmpty())
+
+        // Automatic word selection fixes a clear typo on space even without the bar.
+        val editor2 = ComposingFakeEditor()
+        val c2 = InputController(editor2)
+        c2.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val t = BuiltinLayouts.key(Layer.LETTERS, "t")!!
+        val e = BuiltinLayouts.key(Layer.LETTERS, "e")!!
+        val h = BuiltinLayouts.key(Layer.LETTERS, "h")!!
+        c2.handleKey(t, 1)
+        c2.handleKey(e, 2)
+        c2.handleKey(h, 3)
+        c2.handleKey(BuiltinLayouts.key(Layer.LETTERS, "space_l")!!, 4)
+        assertEquals("teh ", editor2.text.toString())
+        c2.autoWordSelection = true
+        editor2.text.setLength(0)
+        c2.handleKey(t, 5)
+        c2.handleKey(e, 6)
+        c2.handleKey(h, 7)
+        c2.handleKey(BuiltinLayouts.key(Layer.LETTERS, "space_l")!!, 8)
+        assertEquals("the ", editor2.text.toString())
+    }
+
+    @Test
+    fun clipboardCellsUseFirstFewWordsAndStayInMemory() {
+        assertEquals("Hello big world…", ClipboardHistory.label("Hello big world and more words"))
+        assertEquals("Hello big…", ClipboardHistory.label("Hello big world", maxWords = 2))
+        assertEquals("", ClipboardHistory.label("   "))
+        ClipboardHistory.clear()
+        ClipboardHistory.add("first copy")
+        ClipboardHistory.add("second copy")
+        ClipboardHistory.add("first copy")
+        assertEquals(listOf("first copy", "second copy"), ClipboardHistory.items())
+        ClipboardHistory.clear()
+        assertTrue(ClipboardHistory.items().isEmpty())
+    }
+
+    @Test
+    fun backupRoundTripsLanguageAndTextHelperSwitches() {
+        val shared = KeyboardSettings(
+            keyboardLanguage = KeyboardLanguages.KOREAN,
+            autoWordSelection = true,
+            grammarHighlightEnabled = true,
+            spellingHighlightEnabled = true
+        )
+        val text = SettingsBackup.encode(
+            shared,
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        assertEquals(KeyboardLanguages.KOREAN, decoded.shared.keyboardLanguage)
+        assertTrue(decoded.shared.autoWordSelection)
+        assertTrue(decoded.shared.grammarHighlightEnabled)
+        assertTrue(decoded.shared.spellingHighlightEnabled)
+        val old = SettingsBackup.decode("""{"version":1}""", 400)!!
+        assertEquals(KeyboardLanguages.ENGLISH, old.shared.keyboardLanguage)
+        assertFalse(old.shared.autoWordSelection)
+        assertFalse(old.shared.grammarHighlightEnabled)
+        assertFalse(old.shared.spellingHighlightEnabled)
+        val bad = SettingsBackup.decode("""{"version":1,"keyboardLanguage":"xx"}""", 400)!!
+        assertEquals(KeyboardLanguages.ENGLISH, bad.shared.keyboardLanguage)
+    }
+}

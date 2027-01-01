@@ -3,6 +3,7 @@ package com.mechboard.settings
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -35,6 +36,8 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import com.mechboard.R
+import com.mechboard.clipboard.ClipboardHistory
+import com.mechboard.clipboard.ClipboardPanel
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
@@ -58,6 +61,7 @@ import com.mechboard.layout.KeyCustomizations
 import com.mechboard.layout.KeyRemap
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.KeyStyle
+import com.mechboard.layout.KeyboardLanguages
 import com.mechboard.layout.Layer
 import com.mechboard.layout.LayerSpec
 import com.mechboard.layout.LayoutConfig
@@ -91,6 +95,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var previewStack: LinearLayout
     private lateinit var suggestionBar: SuggestionBar
     private lateinit var emojiPanel: EmojiPanel
+    private lateinit var clipboardPanel: ClipboardPanel
+    private var clipboardOpen: Boolean = false
+    private var previewLanguage: String = KeyboardLanguages.ENGLISH
     private var emojiSearchMode: Boolean = false
     private lateinit var controller: InputController
     private lateinit var store: SettingsStore
@@ -239,6 +246,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var hapticLabel: TextView
     private lateinit var hapticSeek: SeekBar
     private lateinit var suggestionsSwitch: CheckBox
+    private lateinit var languageSpinner: Spinner
+    private lateinit var autoWordSwitch: CheckBox
+    private lateinit var grammarSwitch: CheckBox
+    private lateinit var spellingSwitch: CheckBox
     private lateinit var heightLabel: TextView
     private lateinit var heightSeek: SeekBar
     private lateinit var modeSpinner: Spinner
@@ -285,6 +296,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 selectSection(R.id.sectionLook)
             }
 
+            override fun onClipboardClicked() {
+                toggleClipboardPreview()
+            }
+
             override fun onModeSelected(mode: String) {
                 updateOrientationSettings { it.copy(mode = mode) }
                 loadSettingsIntoControls()
@@ -321,6 +336,29 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                     feedback?.triggerPress("alpha")
                     syncPreview(force = false)
                 }
+            }
+        }
+        clipboardPanel = ClipboardPanel(this)
+        clipboardPanel.visibility = View.GONE
+        clipboardPanel.listener = object : ClipboardPanel.Listener {
+            override fun onClipSelected(text: String) {
+                if (controller.profile == FieldProfile.PASSWORD) return
+                if (controller.insertText(text)) {
+                    feedback?.triggerPress("alpha")
+                    clipboardOpen = false
+                    syncPreview(force = false)
+                }
+            }
+
+            override fun onCloseClipboard() {
+                clipboardOpen = false
+                syncPreview(force = true)
+            }
+
+            override fun onClearClipboard() {
+                ClipboardHistory.clear()
+                clipboardPanel.setItems(emptyList())
+                feedback?.triggerPress("modifier")
             }
         }
         emojiPanel = EmojiPanel(this)
@@ -361,6 +399,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             )
             addView(
                 emojiPanel,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            )
+            addView(
+                clipboardPanel,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             )
             addView(
@@ -418,6 +460,10 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         hapticLabel = findViewById(R.id.hapticLabel)
         hapticSeek = findViewById(R.id.hapticSeek)
         suggestionsSwitch = findViewById(R.id.suggestionsSwitch)
+        languageSpinner = findViewById(R.id.languageSpinner)
+        autoWordSwitch = findViewById(R.id.autoWordSwitch)
+        grammarSwitch = findViewById(R.id.grammarHighlightSwitch)
+        spellingSwitch = findViewById(R.id.spellingHighlightSwitch)
         heightLabel = findViewById(R.id.heightLabel)
         heightSeek = findViewById(R.id.heightSeek)
         modeSpinner = findViewById(R.id.modeSpinner)
@@ -588,6 +634,70 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             controller.suggestionsEnabled = checked
             syncPreview(force = false)
         }
+
+        languageSpinner.adapter = themedAdapter(
+            listOf("Language: English", "Language: 日本語 (Japanese)", "Language: 한국어 (Korean)")
+        )
+        languageSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (loadingControls) return
+                val language = when (position) {
+                    1 -> KeyboardLanguages.JAPANESE
+                    2 -> KeyboardLanguages.KOREAN
+                    else -> KeyboardLanguages.ENGLISH
+                }
+                store.saveKeyboardLanguage(language)
+                controller.language = language
+                previewLayer = null
+                syncPreview(force = true)
+            }
+
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+
+        autoWordSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveAutoWordSelection(checked)
+            controller.autoWordSelection = checked
+            syncPreview(force = false)
+        }
+
+        grammarSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveGrammarHighlight(checked)
+            controller.grammarHighlightEnabled = checked
+            syncPreview(force = false)
+        }
+
+        spellingSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveSpellingHighlight(checked)
+            controller.spellingHighlightEnabled = checked
+            syncPreview(force = false)
+        }
+    }
+
+    /** Opens or closes the clipboard modal in the live preview. */
+    private fun toggleClipboardPreview() {
+        if (editMode || controller.profile == FieldProfile.PASSWORD) return
+        if (clipboardOpen) {
+            clipboardOpen = false
+            syncPreview(force = false)
+            return
+        }
+        ClipboardHistory.add(readSystemClipboard())
+        clipboardPanel.setItems(ClipboardHistory.items())
+        clipboardOpen = true
+        syncPreview(force = false)
+        feedback?.triggerPress("modifier")
+    }
+
+    private fun readSystemClipboard(): String? = try {
+        val cm = getSystemService(ClipboardManager::class.java) ?: return null
+        val clip = cm.primaryClip ?: return null
+        if (clip.itemCount <= 0) null else clip.getItemAt(0).coerceToText(this)?.toString()
+    } catch (_: Exception) {
+        null
     }
 
     private fun bindPackControls() {
@@ -845,7 +955,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     private fun baseLayerFor(layer: Layer): LayerSpec {
         val pack = activePack?.pack
-        return if (pack != null) pack.layout.layer(layer) else BuiltinLayouts.layer(controller.profile, layer)
+        return if (pack != null) {
+            pack.layout.layer(layer)
+        } else {
+            BuiltinLayouts.layer(controller.language, controller.profile, layer)
+        }
     }
 
     private fun findKeyLabel(layer: Layer, keyId: String): String {
@@ -1217,6 +1331,20 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         hapticSeek.progress = SettingsLimits.hapticPercentFromMs(shared.hapticMs)
         suggestionsSwitch.isChecked = shared.suggestionsEnabled
         controller.suggestionsEnabled = shared.suggestionsEnabled
+        languageSpinner.setSelection(
+            when (KeyboardLanguages.normalize(shared.keyboardLanguage)) {
+                KeyboardLanguages.JAPANESE -> 1
+                KeyboardLanguages.KOREAN -> 2
+                else -> 0
+            }
+        )
+        controller.language = shared.keyboardLanguage
+        autoWordSwitch.isChecked = shared.autoWordSelection
+        controller.autoWordSelection = shared.autoWordSelection
+        grammarSwitch.isChecked = shared.grammarHighlightEnabled
+        controller.grammarHighlightEnabled = shared.grammarHighlightEnabled
+        spellingSwitch.isChecked = shared.spellingHighlightEnabled
+        controller.spellingHighlightEnabled = shared.spellingHighlightEnabled
         heightSeek.progress = (layout.rowHeightDp - SettingsLimits.MIN_ROW_HEIGHT_DP).roundToInt()
             .coerceIn(0, heightSeek.max)
         modeSpinner.setSelection(
@@ -1279,6 +1407,12 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             palette.shiftOneShot.text
         )
         emojiPanel.setColors(
+            palette.chassisBg,
+            palette.colorsFor("alpha", "alpha").face,
+            palette.shiftOneShot.face,
+            palette.shiftOneShot.text
+        )
+        clipboardPanel.setColors(
             palette.chassisBg,
             palette.colorsFor("alpha", "alpha").face,
             palette.shiftOneShot.face,
@@ -1644,6 +1778,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
 
     private fun syncPreview(force: Boolean) {
         val emojiOpen = !editMode && controller.layer == Layer.EMOJI
+        if (emojiOpen) clipboardOpen = false
+        val clipOpen = !editMode && clipboardOpen
+        clipboardPanel.visibility = if (clipOpen) View.VISIBLE else View.GONE
         emojiPanel.visibility = if (emojiOpen) View.VISIBLE else View.GONE
         if (emojiOpen) {
             emojiPanel.showPanel()
@@ -1651,18 +1788,20 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             if (emojiSearchMode) emojiSearchMode = false
             if (emojiPanel.isSearchActive()) emojiPanel.reset()
         }
-        suggestionBar.visibility = if (emojiOpen) View.GONE else View.VISIBLE
-        previewView.visibility = if (emojiOpen && !emojiSearchMode) View.GONE else View.VISIBLE
+        suggestionBar.visibility = if (emojiOpen || clipOpen) View.GONE else View.VISIBLE
+        previewView.visibility = if ((emojiOpen && !emojiSearchMode) || clipOpen) View.GONE else View.VISIBLE
         val layerToShow = if (editMode) editLayer else if (emojiOpen) Layer.LETTERS else controller.layer
         val showNumbers = !editMode && store.keyboardSettings().numberRowEnabled
-        if (force || previewLayer != layerToShow || previewNumberRow != showNumbers) {
+        val language = KeyboardLanguages.normalize(controller.language)
+        if (force || previewLayer != layerToShow || previewNumberRow != showNumbers || previewLanguage != language) {
             previewLayer = layerToShow
             previewNumberRow = showNumbers
+            previewLanguage = language
             val pack = activePack?.pack
             val baseSpec = if (pack != null) {
                 pack.layout.layer(layerToShow)
             } else {
-                BuiltinLayouts.layer(controller.profile, layerToShow)
+                BuiltinLayouts.layer(language, controller.profile, layerToShow)
             }
             val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(layerToShow))
             val tabEnabled = store.keyboardSettings().tabKeyEnabled && !emojiOpen
@@ -1672,7 +1811,12 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         previewView.setShiftState(if (editMode) ShiftState.OFF else controller.shift.state)
         previewView.setCtrlActive(if (editMode) false else controller.ctrlActive)
         previewView.setEnterLabel(if (editMode) "Enter" else controller.enterLabel)
-        suggestionBar.setSuggestions(if (editMode) emptyList() else controller.currentSuggestions())
+        val hideBar = editMode || clipOpen
+        suggestionBar.setSuggestions(if (hideBar) emptyList() else controller.currentSuggestions())
+        suggestionBar.setHints(
+            if (hideBar) null else controller.spellingHint(),
+            if (hideBar) null else controller.grammarHint()
+        )
     }
 
     private inner class AppSpinnerAdapter(items: List<String>) :
