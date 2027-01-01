@@ -30,6 +30,7 @@ import android.view.inputmethod.InputConnection
 import kotlin.math.abs
 import com.mechboard.clipboard.ClipboardPanel
 import com.mechboard.clipboard.ClipboardStore
+import com.mechboard.clipboard.readClipboardText
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
@@ -112,7 +113,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var currentLanguage: String = KeyboardLanguages.ENGLISH
     private var clipboardStore: ClipboardStore? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        clipboardStore?.add(currentClipboardText())
+        clipboardStore?.add(readClipboardText(this))
     }
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var backspaceHeld = false
@@ -157,18 +158,6 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         }
     }
 
-    /** Text of the current system clipboard entry, or null. Never saved to disk. */
-    private fun currentClipboardText(): String? {
-        val cm = getSystemService(ClipboardManager::class.java) ?: return null
-        return try {
-            val clip = cm.primaryClip ?: return null
-            if (clip.itemCount <= 0) return null
-            clip.getItemAt(0).coerceToText(this)?.toString()
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     /** Opens or closes the clipboard modal. Password fields never show copied text. */
     private fun openClipboardPanel() {
         if (!::controller.isInitialized || controller.profile == FieldProfile.PASSWORD) return
@@ -177,7 +166,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             syncView(forceLayer = false)
             return
         }
-        clipboardStore?.add(currentClipboardText())
+        clipboardStore?.add(readClipboardText(this))
         clipboardPanel?.setItems(clipboardStore?.items() ?: emptyList())
         clipboardOpen = true
         syncView(forceLayer = false)
@@ -1031,9 +1020,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         )
         clipboardPanel?.setColors(
             palette.chassisBg,
-            palette.colorsFor("alpha", "alpha").face,
-            palette.shiftOneShot.face,
-            palette.shiftOneShot.text
+            palette.colorsFor("alpha", "alpha").face
         )
         feedback?.setPackSounds(activePack?.soundDir, pack?.sounds ?: emptyMap())
         val orientation = settingsStore.orientationSettings()

@@ -6,8 +6,13 @@ package com.mechboard.clipboard
  * to device-protected storage by [ClipboardStore].
  */
 object ClipboardHistory {
-    const val MAX_ITEMS = 24
+    /** One entry per clipboard cell, so every saved entry is visible and can be removed. */
+    const val MAX_ITEMS = 9
     const val MAX_ITEM_CHARS = 4000
+
+    private const val LABEL_WORDS = 3
+    private const val LABEL_CHARS = 36
+    private val SPACES = Regex("\\s+")
 
     private val items = ArrayList<String>()
 
@@ -41,23 +46,23 @@ object ClipboardHistory {
         for (entry in saved.asReversed()) add(entry)
     }
 
-    /** Removes control characters and extra spaces. Null when nothing useful is left. */
+    /** Collapses spaces and control characters. Null when nothing useful is left. */
     fun cleanText(text: String?): String? {
         if (text == null) return null
         val clean = text.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ')
-            .replace(Regex("\\s+"), " ").trim().take(MAX_ITEM_CHARS)
+            .replace(SPACES, " ").trim().take(MAX_ITEM_CHARS)
         return clean.ifEmpty { null }
     }
 
     /** First few words of [text], used as the cell label. */
-    fun label(text: String, maxWords: Int = 3): String {
-        val clean = cleanText(text) ?: return ""
-        val words = clean.split(' ').filter { it.isNotEmpty() }
-        if (words.isEmpty()) return ""
-        val picked = words.take(maxWords.coerceAtLeast(1)).joinToString(" ")
-        val more = words.size > maxWords
-        val cut = picked.length > 36
-        val base = if (cut) picked.take(35).trimEnd() + "…" else picked
-        return if (more && !base.endsWith("…")) "$base…" else base
+    fun label(text: String): String {
+        val words = cleanText(text)?.split(' ')?.filter { it.isNotEmpty() } ?: return ""
+        val picked = words.take(LABEL_WORDS).joinToString(" ")
+        val base = if (picked.length > LABEL_CHARS) {
+            picked.take(LABEL_CHARS - 1).trimEnd() + "…"
+        } else {
+            picked
+        }
+        return if (words.size > LABEL_WORDS && !base.endsWith("…")) "$base…" else base
     }
 }

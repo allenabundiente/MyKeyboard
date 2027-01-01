@@ -14,6 +14,16 @@ data class ChangelogRelease(
 object Changelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            "1.6.2",
+            "2027-01-01",
+            listOf(
+                "Clipboard history now keeps up to nine entries, one per cell, so every saved entry is visible and can be removed.",
+                "Clips marked as sensitive by the copying app (for example password managers) and non-text clips are no longer saved in the clipboard history.",
+                "Spelling hints show only when a local fix exists. Unknown words with no fix no longer show a hint.",
+                "Clipboard modal and hint text follow the keyboard theme colors."
+            )
+        ),
+        ChangelogRelease(
             "1.6.1",
             "2027-01-01",
             listOf(

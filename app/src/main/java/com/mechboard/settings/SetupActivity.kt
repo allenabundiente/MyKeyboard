@@ -3,7 +3,6 @@ package com.mechboard.settings
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -38,6 +37,7 @@ import android.widget.TextView
 import com.mechboard.R
 import com.mechboard.clipboard.ClipboardPanel
 import com.mechboard.clipboard.ClipboardStore
+import com.mechboard.clipboard.readClipboardText
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
@@ -693,19 +693,11 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             syncPreview(force = false)
             return
         }
-        clipboardStore.add(readSystemClipboard())
+        clipboardStore.add(readClipboardText(this))
         clipboardPanel.setItems(clipboardStore.items())
         clipboardOpen = true
         syncPreview(force = false)
         feedback?.triggerPress("modifier")
-    }
-
-    private fun readSystemClipboard(): String? = try {
-        val cm = getSystemService(ClipboardManager::class.java) ?: return null
-        val clip = cm.primaryClip ?: return null
-        if (clip.itemCount <= 0) null else clip.getItemAt(0).coerceToText(this)?.toString()
-    } catch (_: Exception) {
-        null
     }
 
     private fun bindPackControls() {
@@ -1422,9 +1414,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         )
         clipboardPanel.setColors(
             palette.chassisBg,
-            palette.colorsFor("alpha", "alpha").face,
-            palette.shiftOneShot.face,
-            palette.shiftOneShot.text
+            palette.colorsFor("alpha", "alpha").face
         )
         previewToolbar.setNumberRow(shared.numberRowEnabled)
         val bindings = store.controllerBindings()

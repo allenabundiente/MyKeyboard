@@ -52,10 +52,11 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   keys. The choice is saved and included in the settings backup.
 - Clipboard modal: the CLIP button in the top bar opens a modal grid of cells for copied
   text. Each cell shows only the first few words as its label. Tap a cell to insert the
-  full text. Clipboard history stays after the app restarts: copied entries are saved
-  in device-protected storage. Typed text is never saved. Each cell has a × button to
-  remove that saved entry, and CLEAR ALL removes every saved entry. Password fields
-  never open the clipboard modal.
+  full text. The history keeps up to nine copied entries (one per cell) and stays after
+  the app restarts: entries are saved in device-protected storage. Typed text is never
+  saved. Clips that the copying app marks as sensitive or non-text clips are skipped.
+  Each cell has a × button to remove that saved entry, and CLEAR ALL removes every
+  saved entry. Password fields never open the clipboard modal.
 - Hidden symbols: secondary symbols are not shown while typing. A small dot marks
   each key that has hidden long-press symbols. Hold the key for 350 ms and a popup
   opens. Slide to pick an alternate and lift to type it. Every letter offers symbols
@@ -400,12 +401,12 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.6.1 (versionCode 13)
+- App version 1.6.2 (versionCode 14)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - Standalone debug build: `applicationId com.mechboard.debug`, label
-  "MechBoard Debug v1.6.1". It installs next to the main app as a second keyboard and
+  "MechBoard Debug v1.6.2". It installs next to the main app as a second keyboard and
   does not replace it. Build with `./gradlew assembleDebugStandalone`; output:
   `app/build/outputs/apk/debugStandalone/app-debugStandalone.apk`.
 - JDK 17 or newer (built with Temurin 21)

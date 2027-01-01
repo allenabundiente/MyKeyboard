@@ -20,15 +20,15 @@ private class ComposingFakeEditor(initial: String = "") : EditorBridge {
     val text = StringBuilder(initial)
     private var composingLength = 0
 
-    override fun commitText(newText: String) {
+    override fun commitText(text: String) {
         dropComposing()
-        text.append(newText)
+        this.text.append(text)
     }
 
-    override fun setComposingText(newText: String) {
+    override fun setComposingText(text: String) {
         dropComposing()
-        text.append(newText)
-        composingLength = newText.length
+        this.text.append(text)
+        composingLength = text.length
     }
 
     override fun finishComposingText() {
@@ -175,7 +175,6 @@ class LanguagesTest {
     @Test
     fun clipboardCellsUseFirstFewWordsAndStayInMemory() {
         assertEquals("Hello big world…", ClipboardHistory.label("Hello big world and more words"))
-        assertEquals("Hello big…", ClipboardHistory.label("Hello big world", maxWords = 2))
         assertEquals("", ClipboardHistory.label("   "))
         ClipboardHistory.clear()
         ClipboardHistory.add("first copy")
@@ -188,6 +187,9 @@ class LanguagesTest {
         // Saved entries come back newest first after a restart.
         ClipboardHistory.restore(listOf("newest", "older", "  ", "newest"))
         assertEquals(listOf("newest", "older"), ClipboardHistory.items())
+        // The history keeps at most nine entries, one per cell.
+        ClipboardHistory.restore((1..12).map { "copy $it" })
+        assertEquals(9, ClipboardHistory.items().size)
         ClipboardHistory.clear()
         assertTrue(ClipboardHistory.items().isEmpty())
     }

@@ -30,13 +30,14 @@ object SmartText {
         "don't" to listOf("forget", "worry", "know")
     )
 
-    /** Common words for the next-word prediction after a known word. */
-    fun nextWords(previousWord: String, limit: Int = 3): List<String> {
-        if (limit <= 0) return emptyList()
-        val key = previousWord.trim().lowercase()
-        if (key.isEmpty()) return emptyList()
-        return nextWordTable[key]?.take(limit) ?: emptyList()
-    }
+    private val SPACES = Regex("\\s+")
+    private val COMMA_NO_SPACE = Regex("[A-Za-z],[A-Za-z]")
+    private val PERIOD_NO_SPACE = Regex("[a-z]\\.[A-Za-z]")
+    private val LOWERCASE_AFTER_END = Regex("[.!?] [a-z]")
+
+    /** Common next words after [previousWord]. Empty when the word is not in the table. */
+    fun nextWords(previousWord: String): List<String> =
+        nextWordTable[previousWord.trim().lowercase()] ?: emptyList()
 
     /**
      * Returns a short grammar hint for the text before the cursor, or null.
@@ -44,11 +45,10 @@ object SmartText {
      */
     fun grammarIssue(beforeCursor: String): String? {
         if (beforeCursor.isEmpty()) return null
-        val text = beforeCursor
-        if (text.length >= 2 && text.endsWith("  ")) return "Double space"
-        val trailing = text.trimEnd()
+        if (beforeCursor.endsWith("  ")) return "Double space"
+        val trailing = beforeCursor.trimEnd()
         if (trailing.isEmpty()) return null
-        val words = trailing.split(Regex("\\s+"))
+        val words = trailing.split(SPACES)
         if (words.size >= 2) {
             val last = words[words.size - 1]
             val prev = words[words.size - 2]
@@ -59,9 +59,10 @@ object SmartText {
         ) {
             return "Capital I"
         }
-        if (Regex("[A-Za-z],[A-Za-z]").containsMatchIn(trailing.takeLast(3))) return "Space after comma"
-        if (Regex("[a-z]\\.[A-Za-z]").containsMatchIn(trailing.takeLast(3))) return "Space after period"
-        if (Regex("[.!?] [a-z]").containsMatchIn(trailing.takeLast(3))) return "Capitalize after period"
+        val tail = trailing.takeLast(3)
+        if (COMMA_NO_SPACE.containsMatchIn(tail)) return "Space after comma"
+        if (PERIOD_NO_SPACE.containsMatchIn(tail)) return "Space after period"
+        if (LOWERCASE_AFTER_END.containsMatchIn(tail)) return "Capitalize after period"
         return null
     }
 
@@ -71,11 +72,10 @@ object SmartText {
      */
     fun shouldCheckSpelling(word: String): Boolean {
         val trimmed = word.trim()
-        if (trimmed.length < 2) return false
-        if (trimmed.any { it.isDigit() }) return false
+        if (trimmed.length < 2 || trimmed.any { it.isDigit() }) return false
         val letters = trimmed.filter { it.isLetter() }
         if (letters.length < 2) return false
-        if (letters.length > 1 && letters.all { it.isUpperCase() }) return false
+        if (letters.all { it.isUpperCase() }) return false
         return true
     }
 }

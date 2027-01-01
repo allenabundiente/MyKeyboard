@@ -162,9 +162,9 @@ class HangulComposer {
             ('ㅈ' to 'ㅈ') to 'ㅉ'
         )
 
-        fun isVowel(ch: Char): Boolean = ch in MEDIALS
+        private fun isVowel(ch: Char): Boolean = ch in MEDIALS
 
-        fun isBasicConsonant(ch: Char): Boolean = ch in INITIALS
+        private fun isBasicConsonant(ch: Char): Boolean = ch in INITIALS
 
         /** True for a compatibility jamo (consonant or vowel). */
         fun isHangulJamo(ch: Char): Boolean = ch in 'ㄱ'..'ㅣ'

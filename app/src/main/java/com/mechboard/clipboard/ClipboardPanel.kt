@@ -6,7 +6,6 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -28,14 +27,13 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
     var listener: Listener? = null
 
     private val density = resources.displayMetrics.density
+    private val title: TextView
     private val closeButton: TextView
     private val clearButton: TextView
     private val hintView: TextView
     private val grid: LinearLayout
     private var bgColor: Int = 0xFF0A0A09.toInt()
     private var textColor: Int = 0xFFE3DEC1.toInt()
-    private var accentBg: Int = 0xFF1CA8A3.toInt()
-    private var accentText: Int = 0xFF0E0E0C.toInt()
     private var items: List<String> = emptyList()
 
     init {
@@ -47,10 +45,11 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
             setPadding((4 * density).toInt(), (3 * density).toInt(), (4 * density).toInt(), (3 * density).toInt())
         }
-        val title = TextView(context).apply {
+        title = TextView(context).apply {
             text = "CLIPBOARD"
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(textColor)
             setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
             maxLines = 1
         }
@@ -65,6 +64,7 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
             text = "Tap a cell to paste. Tap × to remove a saved entry."
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            setTextColor(textColor)
             setPadding((10 * density).toInt(), 0, (10 * density).toInt(), (4 * density).toInt())
             maxLines = 1
         }
@@ -85,6 +85,7 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setTextColor(textColor)
             maxLines = 1
             includeFontPadding = false
             minimumWidth = (44 * density).toInt()
@@ -102,26 +103,25 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
 
     private fun refresh() {
         grid.removeAllViews()
-        val shown = items.take(MAX_CELLS)
-        if (shown.isEmpty()) {
+        if (items.isEmpty()) {
             val empty = TextView(context).apply {
                 text = "No copied text yet. Copy text in any app, then open CLIP again."
                 typeface = Typeface.MONOSPACE
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
                 setTextColor(textColor)
+                setPadding((10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
             }
             grid.addView(empty, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
             return
         }
         var index = 0
-        while (index < shown.size) {
+        while (index < items.size) {
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 setPadding(0, (2 * density).toInt(), 0, (2 * density).toInt())
             }
             for (col in 0 until COLUMNS) {
-                val item = shown.getOrNull(index) ?: break
+                val item = items.getOrNull(index) ?: break
                 val cell = LinearLayout(context).apply {
                     orientation = HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -136,6 +136,7 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
                     contentDescription = "Clipboard cell: ${ClipboardHistory.label(item)}. Tap to paste."
                     typeface = Typeface.MONOSPACE
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                    setTextColor(textColor)
                     maxLines = 1
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding((8 * density).toInt(), (10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt())
@@ -154,6 +155,7 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
                     gravity = Gravity.CENTER
                     typeface = Typeface.MONOSPACE
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(textColor)
                     includeFontPadding = false
                     minWidth = (28 * density).toInt()
                     minimumHeight = (36 * density).toInt()
@@ -176,22 +178,12 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
         }
     }
 
-    fun setColors(chassisBg: Int, text: Int, activeBg: Int, activeText: Int) {
+    fun setColors(chassisBg: Int, text: Int) {
         bgColor = chassisBg
         textColor = text
-        accentBg = activeBg
-        accentText = activeText
         setBackgroundColor(bgColor)
+        title.setTextColor(textColor)
         hintView.setTextColor(textColor)
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child is TextView) child.setTextColor(textColor)
-            if (child is LinearLayout) {
-                for (j in 0 until child.childCount) {
-                    (child.getChildAt(j) as? TextView)?.setTextColor(textColor)
-                }
-            }
-        }
         clearButton.setTextColor(textColor)
         closeButton.setTextColor(textColor)
         refresh()
@@ -199,6 +191,5 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
 
     private companion object {
         const val COLUMNS = 3
-        const val MAX_CELLS = 9
     }
 }

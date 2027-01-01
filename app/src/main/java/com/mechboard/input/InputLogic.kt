@@ -323,8 +323,7 @@ class InputController(
      * Reads the editor through [EditorBridge] on demand and never stores typed text.
      */
     fun currentSuggestions(): List<String> {
-        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return emptyList()
-        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return emptyList()
+        if (!suggestionsEnabled || profile != FieldProfile.TEXT || !isEnglishLanguage()) return emptyList()
         val word = wordBeforeCursor()
         if (word.isEmpty()) return nextWordPredictions()
         val found = LinkedHashSet<String>(LocalDictionary.suggestionsFor(word, SUGGESTION_LIMIT))
@@ -343,27 +342,26 @@ class InputController(
         if (!before.endsWith(" ")) return emptyList()
         val words = before.trimEnd().split(Regex("\\s+"))
         val previous = words.lastOrNull() ?: return emptyList()
-        return SmartText.nextWords(previous, SUGGESTION_LIMIT).map {
+        return SmartText.nextWords(previous).map {
             LocalDictionary.matchCase(previous, it)
         }
     }
 
-    /** Short spelling hint for the word before the cursor, or null. Local only. */
+    /** Short spelling hint with a local fix for the word before the cursor, or null. */
     fun spellingHint(): String? {
-        if (!spellingHighlightEnabled || profile != FieldProfile.TEXT) return null
-        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return null
+        if (!spellingHighlightEnabled || profile != FieldProfile.TEXT || !isEnglishLanguage()) return null
         val word = wordBeforeCursor()
         if (word.isEmpty() || LocalDictionary.contains(word)) return null
         if (!SmartText.shouldCheckSpelling(word)) return null
         val fix = LocalDictionary.bestCorrection(word)
             ?: LocalDictionary.suggestionsFor(word, 1).firstOrNull()
-        return if (fix != null) "Spelling: $fix" else "Spelling: $word"
+            ?: return null
+        return "Spelling: $fix"
     }
 
     /** Short grammar hint for the text before the cursor, or null. Local only. */
     fun grammarHint(): String? {
-        if (!grammarHighlightEnabled || profile != FieldProfile.TEXT) return null
-        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return null
+        if (!grammarHighlightEnabled || profile != FieldProfile.TEXT || !isEnglishLanguage()) return null
         val before = editor.textBeforeCursor(WORD_CONTEXT_CHARS)?.toString() ?: return null
         val issue = SmartText.grammarIssue(before) ?: return null
         return "Grammar: $issue"
@@ -374,8 +372,7 @@ class InputController(
      * Returns false in password and non-text fields, or when there is no word.
      */
     fun commitSuggestion(suggestion: String): Boolean {
-        if (!suggestionsEnabled || profile != FieldProfile.TEXT) return false
-        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return false
+        if (!suggestionsEnabled || profile != FieldProfile.TEXT || !isEnglishLanguage()) return false
         if (suggestion.isEmpty()) return false
         val word = wordBeforeCursor()
         if (word.isEmpty()) return false
@@ -535,6 +532,9 @@ class InputController(
         return true
     }
 
+    private fun isEnglishLanguage(): Boolean =
+        KeyboardLanguages.normalize(language) == KeyboardLanguages.ENGLISH
+
     private fun isHangulKey(code: String?): Boolean =
         code != null && code.length == 1 && HangulComposer.isHangulJamo(code[0])
 
@@ -599,8 +599,7 @@ class InputController(
      * Returns true when a replacement was committed.
      */
     private fun autocorrectAndCommit(delimiter: String): Boolean {
-        if (profile != FieldProfile.TEXT) return false
-        if (KeyboardLanguages.normalize(language) != KeyboardLanguages.ENGLISH) return false
+        if (profile != FieldProfile.TEXT || !isEnglishLanguage()) return false
         val word = wordBeforeCursor()
         if (word.isEmpty()) return false
         var fix: String? = if (suggestionsEnabled) LocalDictionary.bestCorrection(word) else null

@@ -8,13 +8,9 @@ import com.mechboard.pack.Json
  * there after the app restarts. It saves copied text only, never typed text.
  */
 class ClipboardStore(context: Context) {
-    private val appContext = context.applicationContext
-    private val storageContext = try {
-        appContext.createDeviceProtectedStorageContext()
-    } catch (_: Exception) {
-        appContext
-    }
-    private val prefs = storageContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext
+        .createDeviceProtectedStorageContext()
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     init {
         ClipboardHistory.restore(loadSaved())
@@ -41,15 +37,10 @@ class ClipboardStore(context: Context) {
     }
 
     private fun loadSaved(): List<String> {
-        val raw = try {
-            prefs.getString(KEY_HISTORY, null)
-        } catch (_: ClassCastException) {
-            null
-        } ?: return emptyList()
         return try {
+            val raw = prefs.getString(KEY_HISTORY, null) ?: return emptyList()
             val list = Json.parse(raw) as? List<*> ?: return emptyList()
             list.mapNotNull { ClipboardHistory.cleanText(it as? String) }
-                .take(ClipboardHistory.MAX_ITEMS)
         } catch (_: Exception) {
             emptyList()
         }
@@ -57,8 +48,7 @@ class ClipboardStore(context: Context) {
 
     private fun save() {
         try {
-            val list = ClipboardHistory.items()
-            prefs.edit().putString(KEY_HISTORY, Json.write(list)).apply()
+            prefs.edit().putString(KEY_HISTORY, Json.write(ClipboardHistory.items())).apply()
         } catch (_: Exception) {
         }
     }
