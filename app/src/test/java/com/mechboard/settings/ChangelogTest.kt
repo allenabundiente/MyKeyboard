@@ -11,7 +11,7 @@ class ChangelogTest {
     fun releasesGoFromFirstBuildToNow() {
         val releases = Changelog.releases
         assertTrue(releases.size >= 10)
-        assertEquals("1.8.0", releases.first().version)
+        assertEquals("1.8.1", releases.first().version)
         assertEquals("0.1.0", releases.last().version)
         val versions = releases.map { it.version }
         assertEquals(versions.size, versions.toSet().size)

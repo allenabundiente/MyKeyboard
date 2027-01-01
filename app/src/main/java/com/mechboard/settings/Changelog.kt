@@ -14,6 +14,13 @@ data class ChangelogRelease(
 object Changelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            "1.8.1",
+            "2027-01-01",
+            listOf(
+                "In Japanese romaji mode, the period key now types 。 and the comma key types 、. Typing - types ー. Email, URL and password fields keep plain Latin punctuation."
+            )
+        ),
+        ChangelogRelease(
             "1.8.0",
             "2027-01-01",
             listOf(

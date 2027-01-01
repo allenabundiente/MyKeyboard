@@ -595,7 +595,7 @@ class InputController(
                     clearLastCharacter()
                     return
                 }
-                val text = resolveText(key, shift.isActive, layer)
+                val text = japaneseMark(resolveText(key, shift.isActive, layer))
                 if (text.isEmpty()) return
                 val boundary = key.action == KeyAction.SPACE || isWordBoundary(text)
                 if (!(boundary && autocorrectAndCommit(text))) {
@@ -635,6 +635,20 @@ class InputController(
 
     private fun isLatinLetter(code: String?): Boolean =
         code != null && code.length == 1 && (code[0] in 'a'..'z' || code[0] in 'A'..'Z')
+
+    /**
+     * In Japanese text fields, typed punctuation becomes Japanese marks:
+     * period -> 。, comma -> 、, hyphen -> ー. Other fields keep plain Latin keys.
+     */
+    private fun japaneseMark(text: String): String {
+        if (!isJapaneseLanguage() || profile != FieldProfile.TEXT) return text
+        return when (text) {
+            "." -> "。"
+            "," -> "、"
+            "-" -> "ー"
+            else -> text
+        }
+    }
 
     /** Changes the keyboard language preset. Commits any live Hangul or romaji first. */
     fun setLanguage(newLanguage: String) {
@@ -690,10 +704,11 @@ class InputController(
         if (lastCharKeyId != key.id) return false
         val base = lastCharText ?: return false
         if (alternate.isEmpty()) return false
+        val text = japaneseMark(alternate)
         editor.deleteBackwardCodePoints(base.codePointCount(0, base.length))
-        editor.commitText(alternate)
+        editor.commitText(text)
         clearLastCharacter()
-        trackAutoCap(alternate, false)
+        trackAutoCap(text, false)
         return true
     }
 

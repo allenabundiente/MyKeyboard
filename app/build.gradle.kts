@@ -58,8 +58,8 @@ android {
         applicationId = "com.mechboard"
         minSdk = 26
         targetSdk = 37
-        versionCode = 16
-        versionName = "1.8.0"
+        versionCode = 17
+        versionName = "1.8.1"
         manifestPlaceholders["appLabel"] = "MechBoard"
     }
 
@@ -83,7 +83,7 @@ android {
             // Standalone debug build: installs next to the main app as a second keyboard.
             initWith(getByName("debug"))
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "MechBoard Debug v1.8.0"
+            manifestPlaceholders["appLabel"] = "MechBoard Debug v1.8.1"
         }
         release {
             isMinifyEnabled = false

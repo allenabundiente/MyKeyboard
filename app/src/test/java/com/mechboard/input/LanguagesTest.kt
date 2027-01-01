@@ -219,6 +219,46 @@ class LanguagesTest {
     }
 
     @Test
+    fun japaneseRomajiPunctuationTypesJapaneseMarks() {
+        val editor = ComposingFakeEditor()
+        val c = InputController(editor)
+        c.setLanguage(KeyboardLanguages.JAPANESE)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val letters = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.TEXT, Layer.LETTERS)
+            .rows.flatMap { it.keys }.filter { it.action == KeyAction.CHARACTER }
+        val numbers = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.TEXT, Layer.NUMBERS)
+            .rows.flatMap { it.keys }.filter { it.action == KeyAction.CHARACTER }
+        fun keyIn(keys: List<KeySpec>, code: String): KeySpec = keys.first { it.code == code }
+        fun latin(ch: Char): KeySpec = keyIn(letters, ch.toString())
+        // Live romaji commits first, then the period key types 。
+        c.handleKey(latin('k'), 1)
+        c.handleKey(latin('a'), 2)
+        val period = keyIn(letters, ".")
+        c.handleKey(period, 3)
+        assertEquals("か。", editor.text.toString())
+        // Comma and hyphen keys type 、 and ー on the number page.
+        c.handleKey(keyIn(numbers, ","), 4)
+        c.handleKey(keyIn(numbers, "-"), 5)
+        assertEquals("か。、ー", editor.text.toString())
+        // A trailing n commits ん before the period mark.
+        c.handleKey(latin('n'), 6)
+        c.handleKey(period, 7)
+        assertEquals("か。、ーん。", editor.text.toString())
+        // The - long-press alternate of the period key also types ー.
+        assertTrue(c.commitAlternate(period, "-"))
+        assertEquals("か。、ーんー", editor.text.toString())
+        // Email fields keep plain punctuation.
+        val mail = ComposingFakeEditor()
+        val m = InputController(mail)
+        m.setLanguage(KeyboardLanguages.JAPANESE)
+        m.onStartInput(InputTypes.CLASS_TEXT or InputTypes.VARIATION_EMAIL_ADDRESS, 0)
+        m.handleKey(period, 1)
+        m.handleKey(keyIn(numbers, ","), 2)
+        m.handleKey(keyIn(numbers, "-"), 3)
+        assertEquals(".,-", mail.text.toString())
+    }
+
+    @Test
     fun smartHintsAndAutoWordSelectionAreOptional() {
         val editor = ComposingFakeEditor("teh")
         val c = InputController(editor)
