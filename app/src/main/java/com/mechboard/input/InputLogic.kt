@@ -286,6 +286,7 @@ class InputController(
 
     /** Keyboard language preset: English, Japanese or Korean. */
     var language: String = KeyboardLanguages.ENGLISH
+        private set
 
     /** Optional: use the best local prediction when a word ends. Off by default. */
     var autoWordSelection: Boolean = false
@@ -350,13 +351,68 @@ class InputController(
     /** Short spelling hint with a local fix for the word before the cursor, or null. */
     fun spellingHint(): String? {
         if (!spellingHighlightEnabled || profile != FieldProfile.TEXT || !isEnglishLanguage()) return null
+        val fix = spellingFix() ?: return null
+        return "Spelling: $fix"
+    }
+
+    private fun spellingFix(): String? {
         val word = wordBeforeCursor()
         if (word.isEmpty() || LocalDictionary.contains(word)) return null
         if (!SmartText.shouldCheckSpelling(word)) return null
-        val fix = LocalDictionary.bestCorrection(word)
+        return LocalDictionary.bestCorrection(word)
             ?: LocalDictionary.suggestionsFor(word, 1).firstOrNull()
-            ?: return null
-        return "Spelling: $fix"
+    }
+
+    /**
+     * Applies the local fix shown in the suggestion bar. Returns true when the text
+     * changed. A spelling fix replaces the word and adds a space. Grammar fixes
+     * remove a double space, fix a lowercase "i", add a space after a comma or
+     * period, or capitalize the first letter after a period.
+     */
+    fun applyHintFix(): Boolean {
+        if (profile != FieldProfile.TEXT || !isEnglishLanguage()) return false
+        if (spellingHighlightEnabled) {
+            val fix = spellingFix()
+            if (fix != null) {
+                val word = wordBeforeCursor()
+                editor.deleteBackwardCodePoints(word.codePointCount(0, word.length))
+                editor.commitText(LocalDictionary.matchCase(word, fix) + " ")
+                clearLastCharacter()
+                return true
+            }
+        }
+        if (!grammarHighlightEnabled) return false
+        val before = editor.textBeforeCursor(WORD_CONTEXT_CHARS)?.toString() ?: return false
+        val issue = SmartText.grammarIssue(before) ?: return false
+        val last = before.lastOrNull() ?: return false
+        return when (issue) {
+            "Double space" -> {
+                editor.deleteBackwardCodePoints(1)
+                clearLastCharacter()
+                true
+            }
+            "Capital I" -> {
+                editor.deleteBackwardCodePoints(1)
+                editor.commitText("I")
+                clearLastCharacter()
+                true
+            }
+            "Space after comma", "Space after period" -> {
+                if (!last.isLetter()) return false
+                editor.deleteBackwardCodePoints(1)
+                editor.commitText(" " + last)
+                clearLastCharacter()
+                true
+            }
+            "Capitalize after period" -> {
+                if (!last.isLetter()) return false
+                editor.deleteBackwardCodePoints(1)
+                editor.commitText(last.uppercase())
+                clearLastCharacter()
+                true
+            }
+            else -> false
+        }
     }
 
     /** Short grammar hint for the text before the cursor, or null. Local only. */
@@ -537,6 +593,14 @@ class InputController(
 
     private fun isHangulKey(code: String?): Boolean =
         code != null && code.length == 1 && HangulComposer.isHangulJamo(code[0])
+
+    /** Changes the keyboard language preset. Commits any live Hangul first. */
+    fun setLanguage(newLanguage: String) {
+        val clean = KeyboardLanguages.normalize(newLanguage)
+        if (clean == KeyboardLanguages.normalize(language)) return
+        commitHangul()
+        language = clean
+    }
 
     /** Commits the live Hangul composition into the editor as normal text. */
     private fun commitHangul() {

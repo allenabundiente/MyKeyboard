@@ -110,6 +110,12 @@ class LanguagesTest {
         val email = BuiltinLayouts.layer(KeyboardLanguages.KOREAN, FieldProfile.EMAIL, Layer.LETTERS)
         assertTrue(email.rows.flatMap { it.keys }.any { it.code == "q" })
         assertEquals(KeyboardLanguages.KOREAN, KeyboardLanguages.normalize("ko"))
+        assertEquals(KeyboardLanguages.JAPANESE, KeyboardLanguages.next(KeyboardLanguages.ENGLISH))
+        assertEquals(KeyboardLanguages.KOREAN, KeyboardLanguages.next(KeyboardLanguages.JAPANESE))
+        assertEquals(KeyboardLanguages.ENGLISH, KeyboardLanguages.next(KeyboardLanguages.KOREAN))
+        assertEquals("EN", KeyboardLanguages.shortLabel(KeyboardLanguages.ENGLISH))
+        assertEquals("JA", KeyboardLanguages.shortLabel(KeyboardLanguages.JAPANESE))
+        assertEquals("KO", KeyboardLanguages.shortLabel(KeyboardLanguages.KOREAN))
         assertEquals(KeyboardLanguages.ENGLISH, KeyboardLanguages.normalize("bogus"))
         assertEquals(KeyboardLanguages.ENGLISH, KeyboardLanguages.normalize(null))
     }
@@ -118,7 +124,7 @@ class LanguagesTest {
     fun koreanInputComposesAndCommitsOnSpace() {
         val editor = ComposingFakeEditor()
         val c = InputController(editor)
-        c.language = KeyboardLanguages.KOREAN
+        c.setLanguage(KeyboardLanguages.KOREAN)
         c.onStartInput(InputTypes.CLASS_TEXT, 0)
         val layer = BuiltinLayouts.layer(KeyboardLanguages.KOREAN, FieldProfile.TEXT, Layer.LETTERS)
         fun jamo(ch: String): KeySpec = layer.rows.flatMap { it.keys }.first { it.code == ch }
@@ -173,6 +179,40 @@ class LanguagesTest {
     }
 
     @Test
+    fun hintFixesApplySpellingAndGrammar() {
+        val editor = ComposingFakeEditor("teh")
+        val c = InputController(editor)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.spellingHighlightEnabled = true
+        c.grammarHighlightEnabled = true
+        assertTrue(c.applyHintFix())
+        assertEquals("the ", editor.text.toString())
+
+        fun checkFix(before: String, expected: String) {
+            editor.text.setLength(0)
+            editor.text.append(before)
+            val c2 = InputController(editor)
+            c2.onStartInput(InputTypes.CLASS_TEXT, 0)
+            c2.grammarHighlightEnabled = true
+            assertTrue("$before should be fixed", c2.applyHintFix())
+            assertEquals(expected, editor.text.toString())
+        }
+        checkFix("Hello  ", "Hello ")
+        checkFix("hello i", "hello I")
+        checkFix("a,b", "a, b")
+        checkFix("end.a", "end. a")
+        checkFix("end. a", "end. A")
+
+        // With both switches off, a tap does nothing.
+        editor.text.setLength(0)
+        editor.text.append("teh")
+        val off = InputController(editor)
+        off.onStartInput(InputTypes.CLASS_TEXT, 0)
+        assertFalse(off.applyHintFix())
+        assertEquals("teh", editor.text.toString())
+    }
+
+    @Test
     fun clipboardCellsUseFirstFewWordsAndStayInMemory() {
         assertEquals("Hello big world…", ClipboardHistory.label("Hello big world and more words"))
         assertEquals("", ClipboardHistory.label("   "))
@@ -200,7 +240,9 @@ class LanguagesTest {
             keyboardLanguage = KeyboardLanguages.KOREAN,
             autoWordSelection = true,
             grammarHighlightEnabled = true,
-            spellingHighlightEnabled = true
+            spellingHighlightEnabled = true,
+            clipboardHistoryEnabled = false,
+            clearClipboardOnLock = true
         )
         val text = SettingsBackup.encode(
             shared,
@@ -213,11 +255,15 @@ class LanguagesTest {
         assertTrue(decoded.shared.autoWordSelection)
         assertTrue(decoded.shared.grammarHighlightEnabled)
         assertTrue(decoded.shared.spellingHighlightEnabled)
+        assertFalse(decoded.shared.clipboardHistoryEnabled)
+        assertTrue(decoded.shared.clearClipboardOnLock)
         val old = SettingsBackup.decode("""{"version":1}""", 400)!!
         assertEquals(KeyboardLanguages.ENGLISH, old.shared.keyboardLanguage)
         assertFalse(old.shared.autoWordSelection)
         assertFalse(old.shared.grammarHighlightEnabled)
         assertFalse(old.shared.spellingHighlightEnabled)
+        assertTrue(old.shared.clipboardHistoryEnabled)
+        assertFalse(old.shared.clearClipboardOnLock)
         val bad = SettingsBackup.decode("""{"version":1,"keyboardLanguage":"xx"}""", 400)!!
         assertEquals(KeyboardLanguages.ENGLISH, bad.shared.keyboardLanguage)
     }

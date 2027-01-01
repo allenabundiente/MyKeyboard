@@ -251,6 +251,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var autoWordSwitch: CheckBox
     private lateinit var grammarSwitch: CheckBox
     private lateinit var spellingSwitch: CheckBox
+    private lateinit var clipboardHistorySwitch: CheckBox
+    private lateinit var clearClipboardSwitch: CheckBox
     private lateinit var heightLabel: TextView
     private lateinit var heightSeek: SeekBar
     private lateinit var modeSpinner: Spinner
@@ -301,6 +303,24 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 toggleClipboardPreview()
             }
 
+            override fun onLanguageClicked() {
+                val next = KeyboardLanguages.next(store.keyboardSettings().keyboardLanguage)
+                store.saveKeyboardLanguage(next)
+                controller.setLanguage(next)
+                previewToolbar.setLanguage(next)
+                loadingControls = true
+                languageSpinner.setSelection(
+                    when (KeyboardLanguages.normalize(next)) {
+                        KeyboardLanguages.JAPANESE -> 1
+                        KeyboardLanguages.KOREAN -> 2
+                        else -> 0
+                    }
+                )
+                loadingControls = false
+                previewLayer = null
+                syncPreview(force = true)
+            }
+
             override fun onModeSelected(mode: String) {
                 updateOrientationSettings { it.copy(mode = mode) }
                 loadSettingsIntoControls()
@@ -334,6 +354,13 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         suggestionBar.listener = object : SuggestionBar.Listener {
             override fun onSuggestionSelected(text: String) {
                 if (controller.commitSuggestion(text)) {
+                    feedback?.triggerPress("alpha")
+                    syncPreview(force = false)
+                }
+            }
+
+            override fun onHintClicked() {
+                if (controller.applyHintFix()) {
                     feedback?.triggerPress("alpha")
                     syncPreview(force = false)
                 }
@@ -472,6 +499,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         autoWordSwitch = findViewById(R.id.autoWordSwitch)
         grammarSwitch = findViewById(R.id.grammarHighlightSwitch)
         spellingSwitch = findViewById(R.id.spellingHighlightSwitch)
+        clipboardHistorySwitch = findViewById(R.id.clipboardHistorySwitch)
+        clearClipboardSwitch = findViewById(R.id.clearClipboardOnLockSwitch)
         heightLabel = findViewById(R.id.heightLabel)
         heightSeek = findViewById(R.id.heightSeek)
         modeSpinner = findViewById(R.id.modeSpinner)
@@ -655,7 +684,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                     else -> KeyboardLanguages.ENGLISH
                 }
                 store.saveKeyboardLanguage(language)
-                controller.language = language
+                controller.setLanguage(language)
+                previewToolbar.setLanguage(language)
                 previewLayer = null
                 syncPreview(force = true)
             }
@@ -683,6 +713,20 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             controller.spellingHighlightEnabled = checked
             syncPreview(force = false)
         }
+
+        clipboardHistorySwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveClipboardHistoryEnabled(checked)
+            if (!checked) {
+                clipboardStore.clear()
+                clipboardPanel.setItems(emptyList())
+            }
+        }
+
+        clearClipboardSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveClearClipboardOnLock(checked)
+        }
     }
 
     /** Opens or closes the clipboard modal in the live preview. */
@@ -693,7 +737,9 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             syncPreview(force = false)
             return
         }
-        clipboardStore.add(readClipboardText(this))
+        if (store.keyboardSettings().clipboardHistoryEnabled) {
+            clipboardStore.add(readClipboardText(this))
+        }
         clipboardPanel.setItems(clipboardStore.items())
         clipboardOpen = true
         syncPreview(force = false)
@@ -1338,13 +1384,16 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 else -> 0
             }
         )
-        controller.language = shared.keyboardLanguage
+        controller.setLanguage(shared.keyboardLanguage)
+        previewToolbar.setLanguage(shared.keyboardLanguage)
         autoWordSwitch.isChecked = shared.autoWordSelection
         controller.autoWordSelection = shared.autoWordSelection
         grammarSwitch.isChecked = shared.grammarHighlightEnabled
         controller.grammarHighlightEnabled = shared.grammarHighlightEnabled
         spellingSwitch.isChecked = shared.spellingHighlightEnabled
         controller.spellingHighlightEnabled = shared.spellingHighlightEnabled
+        clipboardHistorySwitch.isChecked = shared.clipboardHistoryEnabled
+        clearClipboardSwitch.isChecked = shared.clearClipboardOnLock
         heightSeek.progress = (layout.rowHeightDp - SettingsLimits.MIN_ROW_HEIGHT_DP).roundToInt()
             .coerceIn(0, heightSeek.max)
         modeSpinner.setSelection(
@@ -1417,6 +1466,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             palette.colorsFor("alpha", "alpha").face
         )
         previewToolbar.setNumberRow(shared.numberRowEnabled)
+        previewToolbar.setLanguage(shared.keyboardLanguage)
         val bindings = store.controllerBindings()
         val hintsOn = shared.controllerHintsEnabled
         // The preview shows hints at once so changes are easy to see. The real

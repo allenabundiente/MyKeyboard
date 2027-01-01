@@ -20,6 +20,8 @@ class SuggestionBar(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onSuggestionSelected(text: String)
+        /** Called when the user taps the spelling or grammar hint to apply its fix. */
+        fun onHintClicked() {}
     }
 
     var listener: Listener? = null
@@ -44,6 +46,9 @@ class SuggestionBar(context: Context) : LinearLayout(context) {
             maxLines = 1
             setPadding(pad, pad / 2, pad, pad / 2)
             visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { if (hintShown) listener?.onHintClicked() }
         }
         addView(hintView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
@@ -96,10 +101,12 @@ class SuggestionBar(context: Context) : LinearLayout(context) {
             hintShown = false
             hintView.visibility = View.GONE
             hintView.text = ""
+            hintView.contentDescription = null
         } else {
             hintShown = true
             hintColor = if (!spelling.isNullOrEmpty()) HINT_SPELLING else HINT_GRAMMAR
-            hintView.text = parts.joinToString("  •  ")
+            hintView.text = "Tap to fix: " + parts.joinToString("  •  ")
+            hintView.contentDescription = "Tap to fix: " + parts.joinToString(", ")
             hintView.setTextColor(hintColor)
             hintView.background = GradientDrawable().apply {
                 cornerRadius = 4f * density

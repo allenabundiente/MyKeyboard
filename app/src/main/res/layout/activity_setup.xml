@@ -1055,6 +1055,20 @@
                                 android:fontFamily="monospace"
                                 android:text="Spelling highlight in the suggestion bar (local only)" />
 
+                            <CheckBox
+                                android:id="@+id/clipboardHistorySwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Save clipboard history (copied text only, on this device)" />
+
+                            <CheckBox
+                                android:id="@+id/clearClipboardOnLockSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Clear saved clipboard history when the screen locks" />
+
                             <TextView
                                 android:id="@+id/heightLabel"
                                 android:layout_width="match_parent"

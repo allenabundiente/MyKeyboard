@@ -14,6 +14,16 @@ data class ChangelogRelease(
 object Changelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            "1.7.0",
+            "2027-01-01",
+            listOf(
+                "New clipboard switches in Keyboard settings: turn clipboard history saving on or off, and clear saved clipboard entries when the screen locks. Turning saving off also clears saved entries.",
+                "Tap a spelling or grammar hint in the suggestion bar to apply its fix. Spelling fixes replace the word and add a space. Grammar fixes remove a double space, fix a lowercase i, add a space after a comma or period, and capitalize the letter after a period.",
+                "New language button in the top bar (EN, JA, KO) to switch English, Japanese and Korean with one tap.",
+                "Bigger local English dictionary and next-word table for better spell checks and predictions."
+            )
+        ),
+        ChangelogRelease(
             "1.6.2",
             "2027-01-01",
             listOf(

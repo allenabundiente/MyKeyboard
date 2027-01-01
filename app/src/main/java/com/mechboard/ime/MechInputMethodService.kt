@@ -1,7 +1,10 @@
 package com.mechboard.ime
 
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Insets as GraphicsInsets
@@ -113,7 +116,19 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var currentLanguage: String = KeyboardLanguages.ENGLISH
     private var clipboardStore: ClipboardStore? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        clipboardStore?.add(readClipboardText(this))
+        if (settingsStore.keyboardSettings().clipboardHistoryEnabled) {
+            clipboardStore?.add(readClipboardText(this))
+        }
+    }
+    /** Clears saved clipboard entries on screen lock when the user turns that on. */
+    private val screenOffReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != Intent.ACTION_SCREEN_OFF) return
+            if (!::settingsStore.isInitialized) return
+            if (!settingsStore.keyboardSettings().clearClipboardOnLock) return
+            clipboardStore?.clear()
+            clipboardPanel?.setItems(emptyList())
+        }
     }
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var backspaceHeld = false
@@ -156,6 +171,16 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
         } catch (_: Exception) {
         }
+        try {
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenOffReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(screenOffReceiver, filter)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     /** Opens or closes the clipboard modal. Password fields never show copied text. */
@@ -166,7 +191,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             syncView(forceLayer = false)
             return
         }
-        clipboardStore?.add(readClipboardText(this))
+        if (settingsStore.keyboardSettings().clipboardHistoryEnabled) {
+            clipboardStore?.add(readClipboardText(this))
+        }
         clipboardPanel?.setItems(clipboardStore?.items() ?: emptyList())
         clipboardOpen = true
         syncView(forceLayer = false)
@@ -210,6 +237,12 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
 
             override fun onClipboardClicked() {
                 openClipboardPanel()
+            }
+
+            override fun onLanguageClicked() {
+                val next = KeyboardLanguages.next(settingsStore.keyboardSettings().keyboardLanguage)
+                settingsStore.saveKeyboardLanguage(next)
+                keyboardView?.let { applyViewSettings(it, forceLayer = true) }
             }
 
             override fun onModeSelected(mode: String) {
@@ -301,6 +334,14 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             override fun onSuggestionSelected(text: String) {
                 if (!::controller.isInitialized) return
                 if (controller.commitSuggestion(text)) {
+                    feedback?.triggerPress("alpha")
+                    syncView(forceLayer = false)
+                }
+            }
+
+            override fun onHintClicked() {
+                if (!::controller.isInitialized) return
+                if (controller.applyHintFix()) {
                     feedback?.triggerPress("alpha")
                     syncView(forceLayer = false)
                 }
@@ -992,7 +1033,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         val shared = settingsStore.keyboardSettings()
         feedback?.applySettings(shared)
         controller.suggestionsEnabled = shared.suggestionsEnabled
-        controller.language = shared.keyboardLanguage
+        controller.setLanguage(shared.keyboardLanguage)
         controller.autoWordSelection = shared.autoWordSelection
         controller.grammarHighlightEnabled = shared.grammarHighlightEnabled
         controller.spellingHighlightEnabled = shared.spellingHighlightEnabled
@@ -1043,6 +1084,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         toolbar?.setMode(keyboardMode)
         toolbar?.setOneHanded(appliedOneHanded)
         toolbar?.setNumberRow(shared.numberRowEnabled)
+        toolbar?.setLanguage(shared.keyboardLanguage)
         val controllerBindings = settingsStore.controllerBindings()
         val showHints = shared.controllerHintsEnabled && controllerHintsVisible
         view.setControllerHints(
@@ -1459,6 +1501,10 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     override fun onDestroy() {
         try {
             getSystemService(ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
+        } catch (_: Exception) {
+        }
+        try {
+            unregisterReceiver(screenOffReceiver)
         } catch (_: Exception) {
         }
         updateKeyboardShown(false)

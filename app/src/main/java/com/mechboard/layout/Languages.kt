@@ -15,4 +15,18 @@ object KeyboardLanguages {
         KOREAN -> "Korean"
         else -> "English"
     }
+
+    /** Short toolbar label: EN, JA or KO. */
+    fun shortLabel(raw: String?): String = when (normalize(raw)) {
+        JAPANESE -> "JA"
+        KOREAN -> "KO"
+        else -> "EN"
+    }
+
+    /** Top bar cycle: English, Japanese, Korean, then English again. */
+    fun next(raw: String?): String = when (normalize(raw)) {
+        ENGLISH -> JAPANESE
+        JAPANESE -> KOREAN
+        else -> ENGLISH
+    }
 }

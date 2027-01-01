@@ -75,7 +75,9 @@ class SettingsStore(context: Context) {
             keyboardLanguage = SettingsLimits.normalizeLanguage(readString(KEY_KEYBOARD_LANGUAGE)),
             autoWordSelection = readBool(KEY_AUTO_WORD_SELECTION, false),
             grammarHighlightEnabled = readBool(KEY_GRAMMAR_HIGHLIGHT, false),
-            spellingHighlightEnabled = readBool(KEY_SPELLING_HIGHLIGHT, false)
+            spellingHighlightEnabled = readBool(KEY_SPELLING_HIGHLIGHT, false),
+            clipboardHistoryEnabled = readBool(KEY_CLIPBOARD_HISTORY, true),
+            clearClipboardOnLock = readBool(KEY_CLEAR_CLIPBOARD_ON_LOCK, false)
         )
     }
 
@@ -163,6 +165,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_AUTO_WORD_SELECTION, shared.autoWordSelection)
             .putBoolean(KEY_GRAMMAR_HIGHLIGHT, shared.grammarHighlightEnabled)
             .putBoolean(KEY_SPELLING_HIGHLIGHT, shared.spellingHighlightEnabled)
+            .putBoolean(KEY_CLIPBOARD_HISTORY, shared.clipboardHistoryEnabled)
+            .putBoolean(KEY_CLEAR_CLIPBOARD_ON_LOCK, shared.clearClipboardOnLock)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -539,6 +543,16 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_SPELLING_HIGHLIGHT, enabled).apply()
     }
 
+    /** Save copied clipboard text in device-protected storage. */
+    fun saveClipboardHistoryEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CLIPBOARD_HISTORY, enabled).apply()
+    }
+
+    /** Remove saved clipboard entries when the screen locks. */
+    fun saveClearClipboardOnLock(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CLEAR_CLIPBOARD_ON_LOCK, enabled).apply()
+    }
+
     /** Number row above the letters. A setting only; no typed text is stored. */
     fun saveNumberRowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NUMBER_ROW_ENABLED, enabled).apply()
@@ -717,6 +731,8 @@ class SettingsStore(context: Context) {
         const val KEY_AUTO_WORD_SELECTION = "auto_word_selection"
         const val KEY_GRAMMAR_HIGHLIGHT = "grammar_highlight"
         const val KEY_SPELLING_HIGHLIGHT = "spelling_highlight"
+        const val KEY_CLIPBOARD_HISTORY = "clipboard_history_enabled"
+        const val KEY_CLEAR_CLIPBOARD_ON_LOCK = "clear_clipboard_on_lock"
         const val KEY_CURSOR_ON = "cursor_mode_on"
         const val CURSOR_DIR = "cursor"
         val CURSOR_SLOTS = listOf("main", "pointer", "loading", "scroll")

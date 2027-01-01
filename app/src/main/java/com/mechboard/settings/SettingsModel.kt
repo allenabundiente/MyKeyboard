@@ -102,7 +102,11 @@ data class KeyboardSettings(
     /** Show a local grammar hint in the suggestion bar. Off by default. */
     val grammarHighlightEnabled: Boolean = false,
     /** Show a local spelling hint in the suggestion bar. Off by default. */
-    val spellingHighlightEnabled: Boolean = false
+    val spellingHighlightEnabled: Boolean = false,
+    /** Save copied clipboard text in device-protected storage. On by default. */
+    val clipboardHistoryEnabled: Boolean = true,
+    /** Remove saved clipboard entries when the screen locks. Off by default. */
+    val clearClipboardOnLock: Boolean = false
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -459,6 +463,8 @@ object SettingsBackup {
         root["autoWordSelection"] = shared.autoWordSelection
         root["grammarHighlightEnabled"] = shared.grammarHighlightEnabled
         root["spellingHighlightEnabled"] = shared.spellingHighlightEnabled
+        root["clipboardHistoryEnabled"] = shared.clipboardHistoryEnabled
+        root["clearClipboardOnLock"] = shared.clearClipboardOnLock
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -644,6 +650,8 @@ object SettingsBackup {
         val autoWordSelection = obj["autoWordSelection"] as? Boolean ?: false
         val grammarHighlightEnabled = obj["grammarHighlightEnabled"] as? Boolean ?: false
         val spellingHighlightEnabled = obj["spellingHighlightEnabled"] as? Boolean ?: false
+        val clipboardHistoryEnabled = obj["clipboardHistoryEnabled"] as? Boolean ?: true
+        val clearClipboardOnLock = obj["clearClipboardOnLock"] as? Boolean ?: false
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -684,7 +692,9 @@ object SettingsBackup {
             keyboardLanguage,
             autoWordSelection,
             grammarHighlightEnabled,
-            spellingHighlightEnabled
+            spellingHighlightEnabled,
+            clipboardHistoryEnabled,
+            clearClipboardOnLock
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

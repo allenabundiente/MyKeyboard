@@ -41,8 +41,37 @@ object LocalDictionary {
         "don't", "can't", "won't", "isn't", "aren't", "wasn't", "weren't", "didn't", "doesn't",
         "couldn't", "wouldn't", "shouldn't", "i'm", "i've", "i'll", "i'd", "you're", "you've",
         "you'll", "we're", "we've", "they're", "they've", "he's", "she's", "it's", "that's",
-        "there's", "what's", "let's"
-    )
+        "there's", "what's", "let's",
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "january", "february", "march", "april", "june", "july", "august", "september",
+        "october", "november", "december", "spring", "summer", "autumn", "winter",
+        "red", "blue", "green", "yellow", "black", "white", "orange", "purple", "pink",
+        "brown", "gray", "grey", "light", "dark", "fast", "slow", "early", "late",
+        "easy", "hard", "best", "better", "busy", "free", "ready", "safe", "fun", "cool",
+        "buy", "pay", "paid", "cost", "price", "money", "bank", "card", "order", "sell",
+        "meet", "meeting", "wait", "waiting", "check", "change", "choose", "decide",
+        "explain", "describe", "learn", "teach", "study", "finish", "complete", "prepare",
+        "plan", "share", "save", "delete", "add", "remove", "click", "type", "paste", "copy",
+        "cut", "edit", "create", "build", "fix", "test", "turn", "return", "visit", "travel",
+        "drive", "ride", "arrive", "leave", "enter", "exit", "follow", "continue", "begin",
+        "end", "happen", "expect", "hope", "wish", "prefer", "agree", "disagree", "allow",
+        "deny", "win", "lose", "laugh", "cry", "smile", "sing", "cook", "clean", "wash",
+        "wear", "carry", "split", "climb", "draw", "paint", "count", "measure", "compare",
+        "address", "street", "city", "town", "country", "place", "room", "door", "window",
+        "table", "chair", "bed", "car", "bus", "train", "plane", "bike", "road", "map",
+        "weather", "rain", "snow", "wind", "sun", "moon", "star", "sky", "tree", "flower",
+        "dog", "cat", "bird", "fish", "idea", "question", "answer", "problem", "reason",
+        "result", "report", "page", "file", "folder", "screen", "button", "app", "website",
+        "password", "account", "photo", "video", "picture", "note", "list", "item", "group",
+        "team", "staff", "boss", "teacher", "student", "doctor", "nurse", "driver", "customer",
+        "happy", "sad", "angry", "tired", "hungry", "thirsty", "sick", "strong", "weak",
+        "kind", "smart", "funny", "quiet", "loud", "clean", "dirty", "full", "empty",
+        "open", "closed", "true", "false", "yes", "maybe", "sure", "ok", "welcome",
+        "million", "billion", "hundred", "thousand", "dozen", "half", "quarter", "double",
+        "single", "around", "between", "under", "above", "behind", "beside", "inside",
+        "outside", "during", "before", "until", "since", "while", "however", "therefore",
+        "because", "although", "unless", "instead", "also", "already", "almost", "enough"
+    ).distinct()
 
     private val wordSet: Set<String> = words.toHashSet()
 

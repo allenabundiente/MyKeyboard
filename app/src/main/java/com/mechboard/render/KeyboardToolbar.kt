@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.mechboard.layout.KeyboardLanguages
 import com.mechboard.layout.LayoutConfig
 import com.mechboard.settings.SettingsLimits
 
@@ -23,6 +24,7 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
     interface Listener {
         fun onSettingsClicked()
         fun onClipboardClicked() {}
+        fun onLanguageClicked() {}
         fun onModeSelected(mode: String)
         fun onOneHandedSelected(mode: String)
         fun onNumberRowToggled(enabled: Boolean)
@@ -33,6 +35,7 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val settingsButton: TextView
     private val clipboardButton: TextView
+    private val languageButton: TextView
     private val controllerHint: ImageView
     private val modeButtons = LinkedHashMap<String, TextView>()
     private val oneHandButton: TextView
@@ -56,6 +59,11 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         clipboardButton = makeButton("CLIP", "Open clipboard") { listener?.onClipboardClicked() }
         notificationWidthFix(clipboardButton)
         addView(clipboardButton)
+        languageButton = makeButton("EN", "Keyboard language: English. Tap to switch.") {
+            listener?.onLanguageClicked()
+        }
+        notificationWidthFix(languageButton)
+        addView(languageButton)
         addView(spacer())
         // Small icon of the controller button that cycles the keyboard mode.
         controllerHint = ImageView(context).apply {
@@ -146,6 +154,16 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         refresh()
     }
 
+    /** Updates the language button label (EN, JA or KO). */
+    fun setLanguage(language: String) {
+        val code = KeyboardLanguages.normalize(language)
+        val label = KeyboardLanguages.shortLabel(code)
+        if (languageButton.text == label) return
+        languageButton.text = label
+        languageButton.contentDescription =
+            "Keyboard language: ${KeyboardLanguages.label(code)}. Tap to switch."
+    }
+
     /** Drawable icon of the controller mode button, or null to hide the hint. */
     fun setControllerModeHint(iconRes: Int?) {
         if (iconRes == null || iconRes == 0) {
@@ -168,6 +186,7 @@ class KeyboardToolbar(context: Context) : LinearLayout(context) {
         setBackgroundColor(bgColor)
         style(settingsButton, active = false)
         style(clipboardButton, active = false)
+        style(languageButton, active = false)
         for ((mode, button) in modeButtons) {
             style(button, active = mode == currentMode)
         }
