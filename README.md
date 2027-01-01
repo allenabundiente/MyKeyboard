@@ -46,10 +46,13 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
 - Per-field layouts: number, date and phone fields start on the number page. Email adds
   `@` and `.`. URL adds `/`, `.` and `:`. Password adds `.`, `_` and `-`, has no
   auto-cap, skips long-press accents and never reads the clipboard.
-- Keyboard languages: a setting in Keyboard chooses English, Japanese (kana layout with
-  dakuten and small kana on long press, Japanese 。 key) or Korean (two-beolsik layout
-  with live Hangul syllable composition). Email, URL and password fields keep Latin
-  keys. The choice is saved and included in the settings backup.
+- Keyboard languages: a setting in Keyboard chooses English, Japanese or Korean
+  (two-beolsik layout with live Hangul syllable composition). Japanese uses the same
+  Latin keys as English with romaji input: type romaji (for example nihon) and the
+  field shows hiragana (にほん) as live composing text. The suggestion bar shows local
+  kanji and katakana candidates for the typed reading; tap one to replace the kana.
+  Email, URL and password fields keep plain Latin keys. The choice is saved and
+  included in the settings backup.
 - Clipboard modal: the CLIP button in the top bar opens a modal grid of cells for copied
   text. Each cell shows only the first few words as its label. Tap a cell to insert the
   full text. The history keeps up to nine copied entries (one per cell) and stays after
@@ -409,12 +412,12 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.7.0 (versionCode 15)
+- App version 1.8.0 (versionCode 16)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - Standalone debug build: `applicationId com.mechboard.debug`, label
-  "MechBoard Debug v1.7.0". It installs next to the main app as a second keyboard and
+  "MechBoard Debug v1.8.0". It installs next to the main app as a second keyboard and
   does not replace it. Build with `./gradlew assembleDebugStandalone`; output:
   `app/build/outputs/apk/debugStandalone/app-debugStandalone.apk`.
 - JDK 17 or newer (built with Temurin 21)

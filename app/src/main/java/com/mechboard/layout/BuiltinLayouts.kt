@@ -153,39 +153,6 @@ object BuiltinLayouts {
     private val QUESTION = sym("?", alt = listOf("¿"))
     private val EXCLAMATION = sym("!", alt = listOf("¡"))
 
-    /** Long-press alternates for the Japanese kana keys (dakuten, handakuten, small kana). */
-    private val KANA_ALTERNATES: Map<Char, List<String>> = mapOf(
-        'あ' to listOf("ぁ"), 'い' to listOf("ぃ"), 'う' to listOf("ぅ"), 'え' to listOf("ぇ"), 'お' to listOf("ぉ"),
-        'か' to listOf("が"), 'き' to listOf("ぎ"), 'く' to listOf("ぐ"), 'け' to listOf("げ"), 'こ' to listOf("ご"),
-        'さ' to listOf("ざ"), 'し' to listOf("じ"), 'す' to listOf("ず"), 'せ' to listOf("ぜ"), 'そ' to listOf("ぞ"),
-        'た' to listOf("だ"), 'ち' to listOf("ぢ"), 'つ' to listOf("づ", "っ"), 'て' to listOf("で"), 'と' to listOf("ど"),
-        'は' to listOf("ば", "ぱ"), 'ひ' to listOf("び", "ぴ"), 'ふ' to listOf("ぶ", "ぷ"),
-        'へ' to listOf("べ", "ぺ"), 'ほ' to listOf("ぼ", "ぽ"),
-        'や' to listOf("ゃ"), 'ゆ' to listOf("ゅ"), 'よ' to listOf("ょ"), 'わ' to listOf("ゎ")
-    )
-
-    private fun kana(ch: Char): KeySpec = KeySpec(
-        id = "ja_" + Integer.toHexString(ch.code),
-        label = ch.toString(),
-        code = ch.toString(),
-        action = KeyAction.CHARACTER,
-        weight = 1f,
-        category = ALPHA,
-        altCodes = KANA_ALTERNATES[ch] ?: emptyList()
-    )
-
-    private fun kanaRow(chars: String): RowSpec = RowSpec(5, chars.map { kana(it) })
-
-    private val JA_PERIOD = KeySpec(
-        id = "ja_period",
-        label = "。",
-        code = "。",
-        action = KeyAction.CHARACTER,
-        weight = 0.9f,
-        category = ALPHA,
-        altCodes = listOf("、", "?", "!", ".", ",", "・")
-    )
-
     private fun hangul(ch: Char): KeySpec = KeySpec(
         id = "ko_" + Integer.toHexString(ch.code),
         label = ch.toString(),
@@ -224,19 +191,8 @@ object BuiltinLayouts {
     private val QUICK_DASH = quick("-")
     private val QUICK_UNDERSCORE = quick("_")
 
-    // Japanese and Korean presets are created after the shared modifier keys.
-    private val japaneseRows: List<RowSpec> = listOf(
-        kanaRow("あかさたなはまやらわ"),
-        kanaRow("いきしちにひみりをん"),
-        kanaRow("うくすつぬふむゆるー"),
-        kanaRow("えけせてねへめれっゃ"),
-        kanaRow("おこそとのほもよろゅ"),
-        RowSpec(
-            5,
-            listOf(LAYER_123, EMOJI_KEY, PASTE_KEY, CTRL_KEY, SPACE_L, SPACE_R, JA_PERIOD, BKSP, ENTER)
-        )
-    )
-
+    // The Korean preset is created after the shared modifier keys. Japanese uses the
+    // same Latin keys as English, because typed romaji becomes kana in InputController.
     private val koreanRows: List<RowSpec> = listOf(
         RowSpec(5, hangulRow("ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔ")),
         RowSpec(5, hangulRow("ㅁㄴㅇㄹㅎㅗㅓㅏㅣ")),
@@ -339,14 +295,14 @@ object BuiltinLayouts {
     }
 
     /**
-     * Letters layer for a keyboard language preset. Japanese and Korean replace the
-     * letters page for normal text fields; email, URL and password fields keep Latin keys.
+     * Letters layer for a keyboard language preset. Korean replaces the letters page for
+     * normal text fields. Japanese and English use the Latin keys; email, URL and
+     * password fields always keep Latin keys.
      */
     fun layer(language: String, profile: FieldProfile, layer: Layer): LayerSpec {
         if (layer != Layer.LETTERS) return layer(profile, layer)
         if (profile != FieldProfile.TEXT) return layer(profile, layer)
         return when (KeyboardLanguages.normalize(language)) {
-            KeyboardLanguages.JAPANESE -> LayerSpec(japaneseRows)
             KeyboardLanguages.KOREAN -> LayerSpec(koreanRows)
             else -> LayerSpec(lettersRows)
         }

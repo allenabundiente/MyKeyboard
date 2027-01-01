@@ -3,6 +3,7 @@ package com.mechboard.input
 import com.mechboard.clipboard.ClipboardHistory
 import com.mechboard.layout.BuiltinLayouts
 import com.mechboard.layout.FieldProfile
+import com.mechboard.layout.KeyAction
 import com.mechboard.layout.KeySpec
 import com.mechboard.layout.KeyboardLanguages
 import com.mechboard.layout.Layer
@@ -97,11 +98,12 @@ class LanguagesTest {
 
     @Test
     fun japaneseAndKoreanLayoutsArePresets() {
+        // Japanese uses the Latin keys: typed romaji becomes kana in InputController.
         val ja = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.TEXT, Layer.LETTERS)
-        val kana = ja.rows.flatMap { it.keys }
-        assertTrue(kana.any { it.code == "あ" })
-        val ka = kana.first { it.code == "か" }
-        assertTrue(ka.altCodes.contains("が"))
+        val jaKeys = ja.rows.flatMap { it.keys }.mapNotNull { it.code }
+        assertTrue(jaKeys.contains("q"))
+        assertTrue(jaKeys.contains("n"))
+        assertFalse(jaKeys.contains("あ"))
         val ko = BuiltinLayouts.layer(KeyboardLanguages.KOREAN, FieldProfile.TEXT, Layer.LETTERS)
         val jamo = ko.rows.flatMap { it.keys }.mapNotNull { it.code }
         assertTrue(jamo.contains("ㅎ"))
@@ -139,6 +141,81 @@ class LanguagesTest {
         c.handleKey(KeySpec(id = "space_l", label = "SPACE", code = " ", action = com.mechboard.layout.KeyAction.SPACE, category = "space"), 5)
         assertEquals("한 ", editor.text.toString())
         assertTrue(c.currentSuggestions().isEmpty())
+    }
+
+    @Test
+    fun romajiComposerBuildsKana() {
+        fun convert(romaji: String): String {
+            val composer = RomajiComposer()
+            for (ch in romaji) composer.push(ch)
+            return composer.display()
+        }
+        assertEquals("にほんご", convert("nihongo"))
+        assertEquals("かんじ", convert("kanji"))
+        assertEquals("がっこう", convert("gakkou"))
+        assertEquals("まっちゃ", convert("matcha"))
+        assertEquals("きょう", convert("kyou"))
+        assertEquals("しゃしん", convert("shashin"))
+        assertEquals("つくえ", convert("tsukue"))
+        assertEquals("を", convert("wo"))
+        assertEquals("ん", convert("n"))
+        assertEquals("かん", convert("kan"))
+        assertEquals("かんい", convert("kan'i"))
+        // Incomplete romaji stays as letters while typing.
+        assertEquals("k", convert("k"))
+        assertEquals("しk", convert("shik"))
+        // Backspace removes the last typed letter.
+        val h = RomajiComposer()
+        h.push('k')
+        h.push('a')
+        assertEquals("か", h.display())
+        assertEquals("k", h.backspace())
+        assertEquals("", h.backspace())
+        assertTrue(h.isEmpty())
+        // Katakana conversion and local candidates.
+        assertEquals("ニホン", JapaneseText.toKatakana("にほん"))
+        assertEquals(listOf("テスト"), JapaneseText.suggestionsFor("てすと"))
+        assertTrue(JapaneseText.suggestionsFor("にほん").containsAll(listOf("日本", "ニホン")))
+        assertTrue(JapaneseText.suggestionsFor("はな").containsAll(listOf("花", "鼻", "華")))
+        assertEquals(3, JapaneseText.suggestionsFor("あつい").size)
+    }
+
+    @Test
+    fun japaneseRomajiInputComposesKanaAndCommitsSuggestions() {
+        val editor = ComposingFakeEditor()
+        val c = InputController(editor)
+        c.setLanguage(KeyboardLanguages.JAPANESE)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val layer = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.TEXT, Layer.LETTERS)
+        fun latin(ch: Char): KeySpec = layer.rows.flatMap { it.keys }.first { it.code == ch.toString() }
+        for ((i, ch) in "nihon".withIndex()) c.handleKey(latin(ch), i + 1L)
+        assertEquals("にほん", editor.text.toString())
+        val suggestions = c.currentSuggestions()
+        assertTrue(suggestions.contains("日本"))
+        assertTrue(suggestions.contains("ニホン"))
+        assertTrue(c.commitSuggestion("日本"))
+        assertEquals("日本", editor.text.toString())
+        assertTrue(c.currentSuggestions().isEmpty())
+        // Typing more kana and pressing space commits the kana and adds a space.
+        c.handleKey(latin('k'), 10)
+        c.handleKey(latin('a'), 11)
+        assertEquals("日本か", editor.text.toString())
+        c.handleKey(KeySpec(id = "space_l", label = "SPACE", code = " ", action = KeyAction.SPACE, category = "space"), 12)
+        assertEquals("日本か ", editor.text.toString())
+        // Backspace works on the live romaji composition.
+        c.handleKey(latin('t'), 13)
+        c.handleKey(latin('e'), 14)
+        assertEquals("日本か て", editor.text.toString())
+        c.backspace()
+        assertEquals("日本か t", editor.text.toString())
+        // Email fields keep plain Latin keys without kana conversion.
+        val mail = ComposingFakeEditor()
+        val m = InputController(mail)
+        m.setLanguage(KeyboardLanguages.JAPANESE)
+        m.onStartInput(InputTypes.CLASS_TEXT or InputTypes.VARIATION_EMAIL_ADDRESS, 0)
+        m.handleKey(latin('k'), 1)
+        m.handleKey(latin('a'), 2)
+        assertEquals("ka", mail.text.toString())
     }
 
     @Test

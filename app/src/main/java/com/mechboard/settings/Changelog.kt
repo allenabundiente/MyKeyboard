@@ -14,6 +14,14 @@ data class ChangelogRelease(
 object Changelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            "1.8.0",
+            "2027-01-01",
+            listOf(
+                "Japanese mode now uses romaji input like Gboard. The Japanese layout uses the same Latin keys as English: type romaji (for example nihon) and MechBoard writes hiragana (にほん) in the field as you type. No new keys were added.",
+                "While you type Japanese kana, the suggestion bar shows local kanji and katakana candidates for the typed reading. Tap a candidate to replace the kana with it. The small kanji dictionary is built into the app."
+            )
+        ),
+        ChangelogRelease(
             "1.7.0",
             "2027-01-01",
             listOf(

@@ -298,6 +298,7 @@ class InputController(
     var spellingHighlightEnabled: Boolean = false
 
     private val hangul = HangulComposer()
+    private val romaji = RomajiComposer()
 
     var layer: Layer = Layer.LETTERS
         private set
@@ -324,7 +325,14 @@ class InputController(
      * Reads the editor through [EditorBridge] on demand and never stores typed text.
      */
     fun currentSuggestions(): List<String> {
-        if (!suggestionsEnabled || profile != FieldProfile.TEXT || !isEnglishLanguage()) return emptyList()
+        if (profile != FieldProfile.TEXT) return emptyList()
+        if (isJapaneseLanguage()) {
+            // Japanese romaji input: suggest kanji and katakana for the typed kana.
+            val reading = romaji.reading()
+            if (reading.isEmpty()) return emptyList()
+            return JapaneseText.suggestionsFor(reading, SUGGESTION_LIMIT)
+        }
+        if (!suggestionsEnabled || !isEnglishLanguage()) return emptyList()
         val word = wordBeforeCursor()
         if (word.isEmpty()) return nextWordPredictions()
         val found = LinkedHashSet<String>(LocalDictionary.suggestionsFor(word, SUGGESTION_LIMIT))
@@ -428,7 +436,17 @@ class InputController(
      * Returns false in password and non-text fields, or when there is no word.
      */
     fun commitSuggestion(suggestion: String): Boolean {
-        if (!suggestionsEnabled || profile != FieldProfile.TEXT || !isEnglishLanguage()) return false
+        if (profile != FieldProfile.TEXT) return false
+        if (isJapaneseLanguage()) {
+            if (suggestion.isEmpty() || romaji.reading().isEmpty()) return false
+            editor.setComposingText(suggestion)
+            editor.finishComposingText()
+            romaji.clear()
+            shift.onCharacterTyped()
+            clearLastCharacter()
+            return true
+        }
+        if (!suggestionsEnabled || !isEnglishLanguage()) return false
         if (suggestion.isEmpty()) return false
         val word = wordBeforeCursor()
         if (word.isEmpty()) return false
@@ -452,6 +470,7 @@ class InputController(
         ctrlActive = false
         sentenceBreakPending = false
         hangul.clear()
+        romaji.clear()
         clearLastCharacter()
         autoCapMode = autoCapModeFor(inputType)
         profile = fieldProfileFor(inputType)
@@ -467,11 +486,19 @@ class InputController(
 
     fun handleKey(key: KeySpec, nowMs: Long) {
         val korean = KeyboardLanguages.normalize(language) == KeyboardLanguages.KOREAN
+        val japanese = KeyboardLanguages.normalize(language) == KeyboardLanguages.JAPANESE
         val hangulJamo = key.action == KeyAction.CHARACTER && isHangulKey(key.code)
         if (korean && !hangul.isEmpty() && key.action != KeyAction.SHIFT &&
             key.action != KeyAction.CTRL && !hangulJamo
         ) {
             commitHangul()
+        }
+        val romajiKey = japanese && profile == FieldProfile.TEXT &&
+            key.action == KeyAction.CHARACTER && isLatinLetter(key.code)
+        if (japanese && !romaji.isEmpty() && key.action != KeyAction.SHIFT &&
+            key.action != KeyAction.CTRL && (!romajiKey || ctrlActive)
+        ) {
+            commitRomaji()
         }
         if (ctrlActive && key.action != KeyAction.CTRL) {
             ctrlActive = false
@@ -560,6 +587,14 @@ class InputController(
                     clearLastCharacter()
                     return
                 }
+                if (japanese && romajiKey) {
+                    val code = key.code ?: return
+                    val display = romaji.push(code[0])
+                    editor.setComposingText(display)
+                    shift.onCharacterTyped()
+                    clearLastCharacter()
+                    return
+                }
                 val text = resolveText(key, shift.isActive, layer)
                 if (text.isEmpty()) return
                 val boundary = key.action == KeyAction.SPACE || isWordBoundary(text)
@@ -582,6 +617,7 @@ class InputController(
     fun insertText(text: String): Boolean {
         if (text.isEmpty()) return false
         commitHangul()
+        commitRomaji()
         clearLastCharacter()
         editor.commitText(text)
         shift.onCharacterTyped()
@@ -591,14 +627,21 @@ class InputController(
     private fun isEnglishLanguage(): Boolean =
         KeyboardLanguages.normalize(language) == KeyboardLanguages.ENGLISH
 
+    private fun isJapaneseLanguage(): Boolean =
+        KeyboardLanguages.normalize(language) == KeyboardLanguages.JAPANESE
+
     private fun isHangulKey(code: String?): Boolean =
         code != null && code.length == 1 && HangulComposer.isHangulJamo(code[0])
 
-    /** Changes the keyboard language preset. Commits any live Hangul first. */
+    private fun isLatinLetter(code: String?): Boolean =
+        code != null && code.length == 1 && (code[0] in 'a'..'z' || code[0] in 'A'..'Z')
+
+    /** Changes the keyboard language preset. Commits any live Hangul or romaji first. */
     fun setLanguage(newLanguage: String) {
         val clean = KeyboardLanguages.normalize(newLanguage)
         if (clean == KeyboardLanguages.normalize(language)) return
         commitHangul()
+        commitRomaji()
         language = clean
     }
 
@@ -608,6 +651,14 @@ class InputController(
         editor.setComposingText(hangul.display())
         editor.finishComposingText()
         hangul.clear()
+    }
+
+    /** Commits the live romaji composition into the editor as hiragana text. */
+    private fun commitRomaji() {
+        if (romaji.isEmpty()) return
+        editor.setComposingText(romaji.display())
+        editor.finishComposingText()
+        romaji.clear()
     }
 
     /** Leaves the emoji panel and returns to the letters page. */
@@ -709,6 +760,12 @@ class InputController(
         if (!hangul.isEmpty()) {
             clearLastCharacter()
             val display = hangul.backspace()
+            editor.setComposingText(display)
+            return
+        }
+        if (!romaji.isEmpty()) {
+            clearLastCharacter()
+            val display = romaji.backspace()
             editor.setComposingText(display)
             return
         }
