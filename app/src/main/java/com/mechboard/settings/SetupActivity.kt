@@ -99,6 +99,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var clipboardStore: ClipboardStore
     private var clipboardOpen: Boolean = false
     private var previewLanguage: String = KeyboardLanguages.ENGLISH
+    private var previewKanaLayout: Boolean = false
     private var emojiSearchMode: Boolean = false
     private lateinit var controller: InputController
     private lateinit var store: SettingsStore
@@ -253,6 +254,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var spellingSwitch: CheckBox
     private lateinit var clipboardHistorySwitch: CheckBox
     private lateinit var clearClipboardSwitch: CheckBox
+    private lateinit var kanaLayoutSwitch: CheckBox
+    private lateinit var resetRankingButton: Button
     private lateinit var heightLabel: TextView
     private lateinit var heightSeek: SeekBar
     private lateinit var modeSpinner: Spinner
@@ -354,6 +357,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         suggestionBar.listener = object : SuggestionBar.Listener {
             override fun onSuggestionSelected(text: String) {
                 if (controller.commitSuggestion(text)) {
+                    store.saveJapaneseRanking(controller.japaneseRanking.counts())
                     feedback?.triggerPress("alpha")
                     syncPreview(force = false)
                 }
@@ -501,6 +505,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         spellingSwitch = findViewById(R.id.spellingHighlightSwitch)
         clipboardHistorySwitch = findViewById(R.id.clipboardHistorySwitch)
         clearClipboardSwitch = findViewById(R.id.clearClipboardOnLockSwitch)
+        kanaLayoutSwitch = findViewById(R.id.kanaLayoutSwitch)
+        resetRankingButton = findViewById(R.id.resetJapaneseRankingButton)
         heightLabel = findViewById(R.id.heightLabel)
         heightSeek = findViewById(R.id.heightSeek)
         modeSpinner = findViewById(R.id.modeSpinner)
@@ -711,6 +717,20 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             if (loadingControls) return@setOnCheckedChangeListener
             store.saveSpellingHighlight(checked)
             controller.spellingHighlightEnabled = checked
+            syncPreview(force = false)
+        }
+
+        kanaLayoutSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingControls) return@setOnCheckedChangeListener
+            store.saveJapaneseKanaLayout(checked)
+            previewLayer = null
+            syncPreview(force = true)
+        }
+
+        resetRankingButton.setOnClickListener {
+            store.clearJapaneseRanking()
+            controller.japaneseRanking.clear()
+            controller.japaneseRanking.restore(store.japaneseRanking())
             syncPreview(force = false)
         }
 
@@ -1394,6 +1414,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         controller.spellingHighlightEnabled = shared.spellingHighlightEnabled
         clipboardHistorySwitch.isChecked = shared.clipboardHistoryEnabled
         clearClipboardSwitch.isChecked = shared.clearClipboardOnLock
+        kanaLayoutSwitch.isChecked = shared.japaneseKanaLayout
+        controller.japaneseRanking.restore(store.japaneseRanking())
         heightSeek.progress = (layout.rowHeightDp - SettingsLimits.MIN_ROW_HEIGHT_DP).roundToInt()
             .coerceIn(0, heightSeek.max)
         modeSpinner.setSelection(
@@ -1841,15 +1863,19 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
         val layerToShow = if (editMode) editLayer else if (emojiOpen) Layer.LETTERS else controller.layer
         val showNumbers = !editMode && store.keyboardSettings().numberRowEnabled
         val language = KeyboardLanguages.normalize(controller.language)
-        if (force || previewLayer != layerToShow || previewNumberRow != showNumbers || previewLanguage != language) {
+        val kanaLayout = store.keyboardSettings().japaneseKanaLayout
+        if (force || previewLayer != layerToShow || previewNumberRow != showNumbers ||
+            previewLanguage != language || previewKanaLayout != kanaLayout
+        ) {
             previewLayer = layerToShow
             previewNumberRow = showNumbers
             previewLanguage = language
+            previewKanaLayout = kanaLayout
             val pack = activePack?.pack
             val baseSpec = if (pack != null) {
                 pack.layout.layer(layerToShow)
             } else {
-                BuiltinLayouts.layer(language, controller.profile, layerToShow)
+                BuiltinLayouts.layer(language, controller.profile, layerToShow, kanaLayout)
             }
             val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(layerToShow))
             val tabEnabled = store.keyboardSettings().tabKeyEnabled && !emojiOpen

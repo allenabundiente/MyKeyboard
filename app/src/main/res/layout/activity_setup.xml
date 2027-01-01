@@ -1069,6 +1069,21 @@
                                 android:fontFamily="monospace"
                                 android:text="Clear saved clipboard history when the screen locks" />
 
+                            <CheckBox
+                                android:id="@+id/kanaLayoutSwitch"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="monospace"
+                                android:text="Japanese kana 12-key layout (tap a key for the first kana, hold it for the other kana)" />
+
+                            <Button
+                                android:id="@+id/resetJapaneseRankingButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:fontFamily="monospace"
+                                android:text="RESET JAPANESE WORD RANKING" />
+
                             <TextView
                                 android:id="@+id/heightLabel"
                                 android:layout_width="match_parent"

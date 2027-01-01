@@ -284,6 +284,135 @@ class LanguagesTest {
     }
 
     @Test
+    fun japanesePhraseConversionInflectionsAndRanking() {
+        // Inflected verb and adjective forms are in the dictionary.
+        assertEquals("食べます", JapaneseText.suggestionsFor("たべます").first())
+        assertEquals("行きました", JapaneseText.suggestionsFor("いきました").first())
+        assertEquals("分かりました", JapaneseText.suggestionsFor("わかりました").first())
+        assertEquals("大きかった", JapaneseText.suggestionsFor("おおきかった").first())
+        // Whole-phrase conversion splits long readings into known words.
+        assertEquals("電車に乗る", JapaneseText.convertPhrase("でんしゃにのる"))
+        assertEquals("日本語の勉強", JapaneseText.convertPhrase("にほんごのべんきょう"))
+        assertEquals(listOf("電車に乗る"), JapaneseText.suggestionsFor("でんしゃにのる"))
+        // Next-word hints appear only after a space or a Japanese period.
+        assertTrue(JapaneseText.nextWordsForText("日本 ").contains("の"))
+        assertTrue(JapaneseText.nextWordsForText("日本").isEmpty())
+        // Ranking moves a picked word first and counts only built-in words.
+        val ranking = JapaneseRanking()
+        ranking.record("蛙")
+        ranking.record("蛙")
+        ranking.record("not a built in word")
+        assertEquals(listOf("蛙", "帰る", "変える"), ranking.rank(listOf("帰る", "変える", "蛙")))
+        ranking.restore(mapOf("蛙" to 5, "bogus" to 9, "帰る" to -1))
+        assertEquals(mapOf("蛙" to 5), ranking.counts())
+        ranking.clear()
+        assertTrue(ranking.counts().isEmpty())
+    }
+
+    @Test
+    fun japaneseSpaceConvertsPhraseAndNextWordHintCommits() {
+        val editor = ComposingFakeEditor()
+        val c = InputController(editor)
+        c.setLanguage(KeyboardLanguages.JAPANESE)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val letters = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.TEXT, Layer.LETTERS)
+            .rows.flatMap { it.keys }.filter { it.action == KeyAction.CHARACTER }
+        fun latin(ch: Char): KeySpec = letters.first { it.code == ch.toString() }
+        val space = KeySpec(id = "space_l", label = "SPACE", code = " ", action = KeyAction.SPACE, category = "space")
+        for ((i, ch) in "dennsyaninoru".withIndex()) c.handleKey(latin(ch), i + 1L)
+        assertEquals("でんしゃにのる", editor.text.toString())
+        assertEquals("電車に乗る", c.currentSuggestions().first())
+        c.handleKey(space, 30)
+        assertEquals("電車に乗る", editor.text.toString())
+        // Type a word, commit it, press space, then tap the next-word hint.
+        for ((i, ch) in "nihon".withIndex()) c.handleKey(latin(ch), 40L + i)
+        assertTrue(c.commitSuggestion("日本"))
+        c.handleKey(space, 50)
+        assertEquals("電車に乗る日本 ", editor.text.toString())
+        assertTrue(c.currentSuggestions().contains("に"))
+        c.japaneseRanking.restore(mapOf("日本" to 2, "コーヒー" to 7))
+        assertTrue(c.currentSuggestions().contains("に"))
+        assertTrue(c.commitSuggestion("に"))
+        assertEquals("電車に乗る日本に", editor.text.toString())
+    }
+
+    @Test
+    fun romajiComposerEdgeCasesAndKanaLayout() {
+        fun convert(romaji: String): String {
+            val composer = RomajiComposer()
+            for (ch in romaji) composer.push(ch)
+            return composer.display()
+        }
+        assertEquals("かんい", convert("kan'i"))
+        assertEquals("かんい", convert("kanni"))
+        assertEquals("がっこう", convert("gakkou"))
+        assertEquals("まっちゃ", convert("matcha"))
+        assertEquals("っ", convert("ltu"))
+        assertEquals("ぁ", convert("la"))
+        assertEquals("ん", convert("xn"))
+        // Kana keys pass through the composer and replace on long press.
+        assertEquals("あか", convert("あか"))
+        val composer = RomajiComposer()
+        composer.push('あ')
+        assertTrue(composer.replaceLastKana("い"))
+        assertEquals("い", composer.display())
+        // The optional kana 12-key layout is used only for Japanese text fields.
+        val plain = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.TEXT, Layer.LETTERS)
+        assertTrue(plain.rows.flatMap { it.keys }.any { it.code == "q" })
+        val kana = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.TEXT, Layer.LETTERS, true)
+        val kanaKeys = kana.rows.flatMap { it.keys }
+        val a = kanaKeys.first { it.code == "あ" }
+        assertTrue(a.altCodes.contains("い"))
+        assertTrue(kanaKeys.any { it.code == "ん" } == false)
+        assertTrue(kanaKeys.first { it.code == "わ" }.altCodes.contains("ん"))
+        assertTrue(kanaKeys.any { it.code == "ー" })
+        val email = BuiltinLayouts.layer(KeyboardLanguages.JAPANESE, FieldProfile.EMAIL, Layer.LETTERS, true)
+        assertTrue(email.rows.flatMap { it.keys }.any { it.code == "q" })
+        // Typing with kana keys composes kana and long press swaps the last kana.
+        val editor = ComposingFakeEditor()
+        val c = InputController(editor)
+        c.setLanguage(KeyboardLanguages.JAPANESE)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        c.handleKey(kanaKeys.first { it.code == "あ" }, 1)
+        assertEquals("あ", editor.text.toString())
+        assertTrue(c.alternatesFor(a).contains("い"))
+        assertTrue(c.commitAlternate(a, "い"))
+        assertEquals("い", editor.text.toString())
+        c.handleKey(kanaKeys.first { it.code == "か" }, 2)
+        assertEquals("いか", editor.text.toString())
+    }
+
+    @Test
+    fun koreanWordSuggestionsAndKanaLayoutBackup() {
+        val editor = ComposingFakeEditor()
+        val c = InputController(editor)
+        c.setLanguage(KeyboardLanguages.KOREAN)
+        c.onStartInput(InputTypes.CLASS_TEXT, 0)
+        val layer = BuiltinLayouts.layer(KeyboardLanguages.KOREAN, FieldProfile.TEXT, Layer.LETTERS)
+        fun jamo(ch: String): KeySpec = layer.rows.flatMap { it.keys }.first { it.code == ch }
+        c.handleKey(jamo("ㅎ"), 1)
+        c.handleKey(jamo("ㅏ"), 2)
+        assertEquals("하", editor.text.toString())
+        val suggestions = c.currentSuggestions()
+        assertTrue(suggestions.isNotEmpty())
+        assertTrue(suggestions.all { it.startsWith("하") })
+        assertTrue(c.commitSuggestion(suggestions.first()))
+        assertEquals(suggestions.first(), editor.text.toString())
+        assertTrue(c.currentSuggestions().isEmpty())
+        // Settings backup keeps the kana layout switch.
+        val text = SettingsBackup.encode(
+            KeyboardSettings(japaneseKanaLayout = true),
+            OrientationSettings("whole", 52f, 64f),
+            OrientationSettings("whole", 48f, 64f),
+            null
+        )
+        val decoded = SettingsBackup.decode(text, 400)!!
+        assertTrue(decoded.shared.japaneseKanaLayout)
+        val old = SettingsBackup.decode("""{"version":1}""", 400)!!
+        assertFalse(old.shared.japaneseKanaLayout)
+    }
+
+    @Test
     fun smartHintsAndAutoWordSelectionAreOptional() {
         val editor = ComposingFakeEditor("teh")
         val c = InputController(editor)

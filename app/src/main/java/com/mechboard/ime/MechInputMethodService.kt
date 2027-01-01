@@ -114,6 +114,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var currentLayer: Layer = Layer.LETTERS
     private var currentProfile: FieldProfile = FieldProfile.TEXT
     private var currentLanguage: String = KeyboardLanguages.ENGLISH
+    private var kanaLayoutEnabled: Boolean = false
+    private var currentKanaLayout: Boolean = false
     private var clipboardStore: ClipboardStore? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         if (settingsStore.keyboardSettings().clipboardHistoryEnabled) {
@@ -163,6 +165,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         instance = this
         controller = InputController(AndroidEditorBridge())
         settingsStore = SettingsStore(this)
+        controller.japaneseRanking.restore(settingsStore.japaneseRanking())
         packRepository = PackRepository(this)
         feedback = FeedbackEngine(this)
         feedback?.applySettings(settingsStore.keyboardSettings())
@@ -334,6 +337,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             override fun onSuggestionSelected(text: String) {
                 if (!::controller.isInitialized) return
                 if (controller.commitSuggestion(text)) {
+                    settingsStore.saveJapaneseRanking(controller.japaneseRanking.counts())
                     feedback?.triggerPress("alpha")
                     syncView(forceLayer = false)
                 }
@@ -1039,6 +1043,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         controller.spellingHighlightEnabled = shared.spellingHighlightEnabled
         numberRowEnabled = shared.numberRowEnabled
         tabKeyEnabled = shared.tabKeyEnabled
+        kanaLayoutEnabled = shared.japaneseKanaLayout
         activePack = packRepository.loadActive(settingsStore.activePackId())
         keyCustomizations = settingsStore.keyCustomizations()
         val pack = activePack?.pack
@@ -1454,15 +1459,18 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         view.visibility = if ((emojiOpen && !emojiSearchMode) || clipOpen) View.GONE else View.VISIBLE
         val visualLayer = if (emojiOpen) Layer.LETTERS else controller.layer
         val language = KeyboardLanguages.normalize(controller.language)
-        if (forceLayer || currentLayer != visualLayer || currentProfile != controller.profile || currentLanguage != language) {
+        if (forceLayer || currentLayer != visualLayer || currentProfile != controller.profile ||
+            currentLanguage != language || currentKanaLayout != kanaLayoutEnabled
+        ) {
             currentLayer = visualLayer
             currentProfile = controller.profile
             currentLanguage = language
+            currentKanaLayout = kanaLayoutEnabled
             val pack = activePack?.pack
             val baseSpec = if (pack != null) {
                 pack.layout.layer(visualLayer)
             } else {
-                BuiltinLayouts.layer(language, currentProfile, visualLayer)
+                BuiltinLayouts.layer(language, currentProfile, visualLayer, kanaLayoutEnabled)
             }
             val customized = KeyCustomizationEngine.apply(baseSpec, keyCustomizations.layer(visualLayer))
             val withTab = BuiltinLayouts.tabKeyLayer(visualLayer, customized, tabKeyEnabled && !emojiOpen)

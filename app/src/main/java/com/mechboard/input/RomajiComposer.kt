@@ -12,11 +12,29 @@ class RomajiComposer {
 
     fun isEmpty(): Boolean = buffer.isEmpty()
 
-    /** Adds one Latin letter. Returns the composing text after the change. */
+    /**
+     * Adds one Latin letter or one kana (from the kana 12-key layout).
+     * Returns the composing text after the change.
+     */
     fun push(ch: Char): String {
         val lower = ch.lowercaseChar()
-        if (lower in 'a'..'z' || lower == '\'') buffer.append(lower)
+        if (lower in 'a'..'z' || lower == '\'' || isKana(lower)) buffer.append(lower)
         return display()
+    }
+
+    /**
+     * Replaces the last kana in the buffer with [kana], used by the kana key
+     * long-press choices. Returns true when a kana was replaced.
+     */
+    fun replaceLastKana(kana: String): Boolean {
+        if (kana.isEmpty()) return false
+        for (i in buffer.length - 1 downTo 0) {
+            if (isKana(buffer[i])) {
+                buffer.replace(i, i + 1, kana)
+                return true
+            }
+        }
+        return false
     }
 
     /** Removes the last typed letter. Returns the composing text after the change. */
@@ -46,6 +64,11 @@ class RomajiComposer {
         while (i < n) {
             val ch = romaji[i]
             if (ch == '\'') {
+                i++
+                continue
+            }
+            if (isKana(ch)) {
+                out.append(ch)
                 i++
                 continue
             }
@@ -116,6 +139,10 @@ class RomajiComposer {
         ch == 'a' || ch == 'i' || ch == 'u' || ch == 'e' || ch == 'o'
 
     companion object {
+        /** True for hiragana, katakana or the long vowel mark. */
+        fun isKana(ch: Char): Boolean =
+            ch in 'ぁ'..'ゖ' || ch in 'ァ'..'ヶ' || ch == 'ー'
+
         private const val MAX_SYLLABLE_LENGTH = 3
         private const val SOKUON_CONSONANTS = "kstpgzdbmrhcfjv"
 
@@ -153,7 +180,12 @@ class RomajiComposer {
             "fa" to "ふぁ", "fi" to "ふぃ", "fe" to "ふぇ", "fo" to "ふぉ",
             "xa" to "ぁ", "xi" to "ぃ", "xu" to "ぅ", "xe" to "ぇ", "xo" to "ぉ",
             "xtu" to "っ",
-            "xya" to "ゃ", "xyu" to "ゅ", "xyo" to "ょ"
+            "xya" to "ゃ", "xyu" to "ゅ", "xyo" to "ょ",
+            "la" to "ぁ", "li" to "ぃ", "lu" to "ぅ", "le" to "ぇ", "lo" to "ぉ",
+            "ltu" to "っ",
+            "lya" to "ゃ", "lyu" to "ゅ", "lyo" to "ょ",
+            "xn" to "ん",
+            "ye" to "いぇ"
         )
     }
 }

@@ -77,7 +77,8 @@ class SettingsStore(context: Context) {
             grammarHighlightEnabled = readBool(KEY_GRAMMAR_HIGHLIGHT, false),
             spellingHighlightEnabled = readBool(KEY_SPELLING_HIGHLIGHT, false),
             clipboardHistoryEnabled = readBool(KEY_CLIPBOARD_HISTORY, true),
-            clearClipboardOnLock = readBool(KEY_CLEAR_CLIPBOARD_ON_LOCK, false)
+            clearClipboardOnLock = readBool(KEY_CLEAR_CLIPBOARD_ON_LOCK, false),
+            japaneseKanaLayout = readBool(KEY_JAPANESE_KANA_LAYOUT, false)
         )
     }
 
@@ -167,6 +168,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SPELLING_HIGHLIGHT, shared.spellingHighlightEnabled)
             .putBoolean(KEY_CLIPBOARD_HISTORY, shared.clipboardHistoryEnabled)
             .putBoolean(KEY_CLEAR_CLIPBOARD_ON_LOCK, shared.clearClipboardOnLock)
+            .putBoolean(KEY_JAPANESE_KANA_LAYOUT, shared.japaneseKanaLayout)
             .apply()
         saveOrientationSettings(ScreenOrientation.PORTRAIT, backup.portrait)
         saveOrientationSettings(ScreenOrientation.LANDSCAPE, backup.landscape)
@@ -553,6 +555,43 @@ class SettingsStore(context: Context) {
         prefs.edit().putBoolean(KEY_CLEAR_CLIPBOARD_ON_LOCK, enabled).apply()
     }
 
+    /** Japanese mode uses the kana 12-key layout instead of Latin romaji keys. */
+    fun saveJapaneseKanaLayout(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_JAPANESE_KANA_LAYOUT, enabled).apply()
+    }
+
+    /**
+     * Local counts for picked Japanese candidates. Only built-in words are kept.
+     * Typed text is never stored.
+     */
+    fun japaneseRanking(): Map<String, Int> {
+        val raw = readString(KEY_JAPANESE_RANKING) ?: return emptyMap()
+        return try {
+            val obj = Json.parse(raw) as? Map<*, *> ?: return emptyMap()
+            val out = LinkedHashMap<String, Int>()
+            for ((key, value) in obj) {
+                val word = key as? String ?: continue
+                val count = (value as? Double)?.toInt() ?: continue
+                out[word] = count
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun saveJapaneseRanking(counts: Map<String, Int>) {
+        if (counts.isEmpty()) {
+            prefs.edit().remove(KEY_JAPANESE_RANKING).apply()
+        } else {
+            prefs.edit().putString(KEY_JAPANESE_RANKING, Json.write(counts)).apply()
+        }
+    }
+
+    fun clearJapaneseRanking() {
+        prefs.edit().remove(KEY_JAPANESE_RANKING).apply()
+    }
+
     /** Number row above the letters. A setting only; no typed text is stored. */
     fun saveNumberRowEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_NUMBER_ROW_ENABLED, enabled).apply()
@@ -733,6 +772,8 @@ class SettingsStore(context: Context) {
         const val KEY_SPELLING_HIGHLIGHT = "spelling_highlight"
         const val KEY_CLIPBOARD_HISTORY = "clipboard_history_enabled"
         const val KEY_CLEAR_CLIPBOARD_ON_LOCK = "clear_clipboard_on_lock"
+        const val KEY_JAPANESE_KANA_LAYOUT = "japanese_kana_layout"
+        const val KEY_JAPANESE_RANKING = "japanese_ranking"
         const val KEY_CURSOR_ON = "cursor_mode_on"
         const val CURSOR_DIR = "cursor"
         val CURSOR_SLOTS = listOf("main", "pointer", "loading", "scroll")

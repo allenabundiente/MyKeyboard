@@ -14,6 +14,19 @@ data class ChangelogRelease(
 object Changelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            "1.8.3",
+            "2027-01-01",
+            listOf(
+                "Japanese typing now converts whole phrases: type a reading like dennsyaninoru and tap the suggestion, or press space, to get 電車に乗る. Space also still adds a space when there is no phrase to convert.",
+                "The Japanese dictionary now has common polite, past and negative verb forms and adjective forms, such as 食べます, 行きました and 大きかった.",
+                "MechBoard remembers which Japanese candidates you pick and shows the most picked word first. It counts built-in words only, and a button in Keyboard settings resets the counts.",
+                "New Japanese next-word hints after a space or a Japanese period, such as の after 日本.",
+                "New optional Japanese kana 12-key layout in Keyboard settings. Tap a key for the first kana, hold it for the other kana and voiced kana.",
+                "More romaji edge cases: small kana with l (la, li, lu, le, lo, ltu, lya, lyu, lyo) and xn for ん.",
+                "Korean now shows local word suggestions while you type Hangul."
+            )
+        ),
+        ChangelogRelease(
             "1.8.2",
             "2027-01-01",
             listOf(

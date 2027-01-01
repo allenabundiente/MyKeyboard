@@ -207,6 +207,37 @@ object BuiltinLayouts {
         RowSpec(5, listOf(LAYER_123, EMOJI_KEY, PASTE_KEY, CTRL_KEY, SPACE_L, SPACE_R, PERIOD, ENTER))
     )
 
+    // Optional Japanese kana 12-key layout: tap a key for the first kana, hold it for
+    // the other kana (for example hold か for き, く, け, こ and the voiced が row).
+    private fun kanaKey(base: String, alternates: List<String>): KeySpec = KeySpec(
+        id = "kana_$base",
+        label = base,
+        code = base,
+        action = KeyAction.CHARACTER,
+        weight = 1f,
+        category = ALPHA,
+        altCodes = alternates
+    )
+
+    private val KANA_COMMA = quick("、")
+    private val KANA_DASH = quick("ー")
+
+    private val kanaRows: List<RowSpec> = listOf(
+        RowSpec(5, listOf(
+            kanaKey("あ", listOf("い", "う", "え", "お")),
+            kanaKey("か", listOf("き", "く", "け", "こ", "が", "ぎ", "ぐ", "げ", "ご")),
+            kanaKey("さ", listOf("し", "す", "せ", "そ", "ざ", "じ", "ず", "ぜ", "ぞ")),
+            kanaKey("た", listOf("ち", "つ", "て", "と", "だ", "ぢ", "づ", "で", "ど", "っ")),
+            kanaKey("な", listOf("に", "ぬ", "ね", "の")),
+            kanaKey("は", listOf("ひ", "ふ", "へ", "ほ", "ば", "び", "ぶ", "べ", "ぼ", "ぱ", "ぴ", "ぷ", "ぺ", "ぽ")),
+            kanaKey("ま", listOf("み", "む", "め", "も")),
+            kanaKey("や", listOf("ゆ", "よ", "ゃ", "ゅ", "ょ")),
+            kanaKey("ら", listOf("り", "る", "れ", "ろ")),
+            kanaKey("わ", listOf("を", "ん"))
+        )),
+        RowSpec(5, listOf(LAYER_123, EMOJI_KEY, PASTE_KEY, CTRL_KEY, KANA_COMMA, KANA_DASH, SPACE_L, SPACE_R, PERIOD, ENTER))
+    )
+
     // Field layouts: the first three rows are the same as the letters layer.
     private val emailRows: List<RowSpec> = lettersRows.take(3) + RowSpec(
         5,
@@ -296,14 +327,15 @@ object BuiltinLayouts {
 
     /**
      * Letters layer for a keyboard language preset. Korean replaces the letters page for
-     * normal text fields. Japanese and English use the Latin keys; email, URL and
-     * password fields always keep Latin keys.
+     * normal text fields. Japanese uses the Latin keys, or the kana 12-key layout when
+     * [kanaLayout] is true. Email, URL and password fields always keep Latin keys.
      */
-    fun layer(language: String, profile: FieldProfile, layer: Layer): LayerSpec {
+    fun layer(language: String, profile: FieldProfile, layer: Layer, kanaLayout: Boolean = false): LayerSpec {
         if (layer != Layer.LETTERS) return layer(profile, layer)
         if (profile != FieldProfile.TEXT) return layer(profile, layer)
         return when (KeyboardLanguages.normalize(language)) {
             KeyboardLanguages.KOREAN -> LayerSpec(koreanRows)
+            KeyboardLanguages.JAPANESE -> if (kanaLayout) LayerSpec(kanaRows) else LayerSpec(lettersRows)
             else -> LayerSpec(lettersRows)
         }
     }

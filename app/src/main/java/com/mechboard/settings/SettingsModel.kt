@@ -106,7 +106,9 @@ data class KeyboardSettings(
     /** Save copied clipboard text in device-protected storage. On by default. */
     val clipboardHistoryEnabled: Boolean = true,
     /** Remove saved clipboard entries when the screen locks. Off by default. */
-    val clearClipboardOnLock: Boolean = false
+    val clearClipboardOnLock: Boolean = false,
+    /** Japanese mode uses the kana 12-key layout instead of Latin romaji keys. Off by default. */
+    val japaneseKanaLayout: Boolean = false
 )
 
 /** Clamping and defaults for every setting. Pure Kotlin, JVM-testable. */
@@ -465,6 +467,7 @@ object SettingsBackup {
         root["spellingHighlightEnabled"] = shared.spellingHighlightEnabled
         root["clipboardHistoryEnabled"] = shared.clipboardHistoryEnabled
         root["clearClipboardOnLock"] = shared.clearClipboardOnLock
+        root["japaneseKanaLayout"] = shared.japaneseKanaLayout
         root["legendColor"] = shared.legendColor?.let { colorHex(it) }
         root["activePack"] = activePackId
         root["portrait"] = orientationMap(portrait)
@@ -652,6 +655,7 @@ object SettingsBackup {
         val spellingHighlightEnabled = obj["spellingHighlightEnabled"] as? Boolean ?: false
         val clipboardHistoryEnabled = obj["clipboardHistoryEnabled"] as? Boolean ?: true
         val clearClipboardOnLock = obj["clearClipboardOnLock"] as? Boolean ?: false
+        val japaneseKanaLayout = obj["japaneseKanaLayout"] as? Boolean ?: false
         val legendColor = PackParser.parseColor(obj["legendColor"])?.let { it or 0xFF000000.toInt() }
         val packRaw = obj["activePack"] as? String
         val activePack = packRaw?.takeIf { Regex("^[a-z0-9_]{1,32}$").matches(it) }
@@ -694,7 +698,8 @@ object SettingsBackup {
             grammarHighlightEnabled,
             spellingHighlightEnabled,
             clipboardHistoryEnabled,
-            clearClipboardOnLock
+            clearClipboardOnLock,
+            japaneseKanaLayout
         )
         val portrait = decodeOrientation(obj["portrait"], ScreenOrientation.PORTRAIT, smallestWidthDp)
             ?: OrientationSettings(

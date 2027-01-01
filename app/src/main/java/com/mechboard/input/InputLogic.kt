@@ -300,6 +300,9 @@ class InputController(
     private val hangul = HangulComposer()
     private val romaji = RomajiComposer()
 
+    /** Local ranking of picked Japanese candidates. Counts only built-in words. */
+    val japaneseRanking = JapaneseRanking()
+
     var layer: Layer = Layer.LETTERS
         private set
     var inputType: Int = InputTypes.CLASS_TEXT
@@ -329,8 +332,13 @@ class InputController(
         if (isJapaneseLanguage()) {
             // Japanese romaji input: suggest kanji and katakana for the typed kana.
             val reading = romaji.reading()
-            if (reading.isEmpty()) return emptyList()
-            return JapaneseText.suggestionsFor(reading, SUGGESTION_LIMIT)
+            if (reading.isEmpty()) return japaneseNextWords()
+            return japaneseRanking.rank(JapaneseText.suggestionsFor(reading, SUGGESTION_LIMIT))
+        }
+        if (isKoreanLanguage()) {
+            val composing = hangul.display()
+            if (composing.isEmpty()) return emptyList()
+            return KoreanText.suggestionsFor(composing, SUGGESTION_LIMIT)
         }
         if (!suggestionsEnabled || !isEnglishLanguage()) return emptyList()
         val word = wordBeforeCursor()
@@ -343,6 +351,12 @@ class InputController(
             }
         }
         return found.take(SUGGESTION_LIMIT).toList()
+    }
+
+    /** Next-word hints for Japanese text. Local only, and only after a space or period. */
+    private fun japaneseNextWords(): List<String> {
+        val before = editor.textBeforeCursor(WORD_CONTEXT_CHARS)?.toString() ?: return emptyList()
+        return JapaneseText.nextWordsForText(before).take(SUGGESTION_LIMIT)
     }
 
     /** Next-word predictions for a complete word before the cursor. Local only. */
@@ -438,10 +452,29 @@ class InputController(
     fun commitSuggestion(suggestion: String): Boolean {
         if (profile != FieldProfile.TEXT) return false
         if (isJapaneseLanguage()) {
-            if (suggestion.isEmpty() || romaji.reading().isEmpty()) return false
+            if (suggestion.isEmpty()) return false
+            if (romaji.reading().isEmpty()) {
+                // A next-word hint: remove the space before it and add the word.
+                val before = editor.textBeforeCursor(WORD_CONTEXT_CHARS)?.toString() ?: ""
+                if (before.endsWith(" ")) editor.deleteBackwardCodePoints(1)
+                editor.commitText(suggestion)
+                shift.onCharacterTyped()
+                clearLastCharacter()
+                return true
+            }
             editor.setComposingText(suggestion)
             editor.finishComposingText()
             romaji.clear()
+            japaneseRanking.record(suggestion)
+            shift.onCharacterTyped()
+            clearLastCharacter()
+            return true
+        }
+        if (isKoreanLanguage()) {
+            if (suggestion.isEmpty() || hangul.isEmpty()) return false
+            editor.setComposingText(suggestion)
+            editor.finishComposingText()
+            hangul.clear()
             shift.onCharacterTyped()
             clearLastCharacter()
             return true
@@ -495,8 +528,12 @@ class InputController(
         }
         val romajiKey = japanese && profile == FieldProfile.TEXT &&
             key.action == KeyAction.CHARACTER && isLatinLetter(key.code)
+        val kanaKey = japanese && profile == FieldProfile.TEXT &&
+            key.action == KeyAction.CHARACTER && isKanaCode(key.code)
+        val japaneseSpace = japanese && profile == FieldProfile.TEXT &&
+            key.action == KeyAction.SPACE && key.code == " "
         if (japanese && !romaji.isEmpty() && key.action != KeyAction.SHIFT &&
-            key.action != KeyAction.CTRL && (!romajiKey || ctrlActive)
+            key.action != KeyAction.CTRL && (!romajiKey && !kanaKey || ctrlActive) && !japaneseSpace
         ) {
             commitRomaji()
         }
@@ -587,13 +624,34 @@ class InputController(
                     clearLastCharacter()
                     return
                 }
-                if (japanese && romajiKey) {
+                if (japanese && (romajiKey || kanaKey)) {
                     val code = key.code ?: return
                     val display = romaji.push(code[0])
                     editor.setComposingText(display)
                     shift.onCharacterTyped()
-                    clearLastCharacter()
+                    if (kanaKey) {
+                        // Kana keys can show their other kana on long press.
+                        lastCharKeyId = key.id
+                        lastCharText = code
+                    } else {
+                        clearLastCharacter()
+                    }
                     return
+                }
+                if (japaneseSpace && !romaji.isEmpty()) {
+                    // Space converts the whole typed reading to a phrase when it
+                    // splits into known words. Otherwise it commits the kana.
+                    val reading = romaji.reading()
+                    val phrase = JapaneseText.convertPhrase(reading)
+                    if (phrase != reading) {
+                        editor.setComposingText(phrase)
+                        editor.finishComposingText()
+                        romaji.clear()
+                        shift.onCharacterTyped()
+                        clearLastCharacter()
+                        return
+                    }
+                    commitRomaji()
                 }
                 val text = japaneseMark(resolveText(key, shift.isActive, layer))
                 if (text.isEmpty()) return
@@ -629,6 +687,12 @@ class InputController(
 
     private fun isJapaneseLanguage(): Boolean =
         KeyboardLanguages.normalize(language) == KeyboardLanguages.JAPANESE
+
+    private fun isKoreanLanguage(): Boolean =
+        KeyboardLanguages.normalize(language) == KeyboardLanguages.KOREAN
+
+    private fun isKanaCode(code: String?): Boolean =
+        code != null && code.length == 1 && RomajiComposer.isKana(code[0])
 
     private fun isHangulKey(code: String?): Boolean =
         code != null && code.length == 1 && HangulComposer.isHangulJamo(code[0])
@@ -704,6 +768,13 @@ class InputController(
         if (lastCharKeyId != key.id) return false
         val base = lastCharText ?: return false
         if (alternate.isEmpty()) return false
+        if (isJapaneseLanguage() && profile == FieldProfile.TEXT && isKanaCode(base)) {
+            // Kana layout long press: swap the kana in the live composing text.
+            if (!romaji.replaceLastKana(alternate)) return false
+            editor.setComposingText(romaji.display())
+            clearLastCharacter()
+            return true
+        }
         val text = japaneseMark(alternate)
         editor.deleteBackwardCodePoints(base.codePointCount(0, base.length))
         editor.commitText(text)

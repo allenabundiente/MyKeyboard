@@ -627,7 +627,253 @@ object JapaneseText {
         "かんごし" to listOf("看護師"),
         "けいさつ" to listOf("警察"),
         "うんてんしゅ" to listOf("運転手"),
-        "かみ" to listOf("紙", "神", "髪")
+        "かみ" to listOf("紙", "神", "髪"),
+        // Common polite, past and negative verb and adjective forms
+        "たべます" to listOf("食べます"),
+        "たべました" to listOf("食べました"),
+        "たべない" to listOf("食べない"),
+        "たべた" to listOf("食べた"),
+        "たべて" to listOf("食べて"),
+        "のみます" to listOf("飲みます"),
+        "のみました" to listOf("飲みました"),
+        "のまない" to listOf("飲まない"),
+        "のんだ" to listOf("飲んだ"),
+        "のんで" to listOf("飲んで"),
+        "いきます" to listOf("行きます"),
+        "いきました" to listOf("行きました"),
+        "いかない" to listOf("行かない"),
+        "いった" to listOf("行った", "言った"),
+        "いって" to listOf("行って"),
+        "きます" to listOf("来ます"),
+        "きました" to listOf("来ました"),
+        "こない" to listOf("来ない"),
+        "きた" to listOf("来た"),
+        "きて" to listOf("来て"),
+        "みます" to listOf("見ます"),
+        "みました" to listOf("見ました"),
+        "みない" to listOf("見ない"),
+        "みた" to listOf("見た"),
+        "みて" to listOf("見て"),
+        "ききます" to listOf("聞きます"),
+        "ききました" to listOf("聞きました"),
+        "きかない" to listOf("聞かない"),
+        "きいた" to listOf("聞いた"),
+        "きいて" to listOf("聞いて"),
+        "はなします" to listOf("話します"),
+        "はなしました" to listOf("話しました"),
+        "はなさない" to listOf("話さない"),
+        "はなした" to listOf("話した"),
+        "はなして" to listOf("話して"),
+        "よみます" to listOf("読みます"),
+        "よみました" to listOf("読みました"),
+        "よまない" to listOf("読まない"),
+        "よんだ" to listOf("読んだ"),
+        "よんで" to listOf("読んで"),
+        "かきます" to listOf("書きます"),
+        "かきました" to listOf("書きました"),
+        "かかない" to listOf("書かない"),
+        "かいた" to listOf("書いた"),
+        "かいて" to listOf("書いて"),
+        "かえります" to listOf("帰ります"),
+        "かえりました" to listOf("帰りました"),
+        "かえらない" to listOf("帰らない"),
+        "かえった" to listOf("帰った"),
+        "かえって" to listOf("帰って"),
+        "つかいます" to listOf("使います"),
+        "つかいました" to listOf("使いました"),
+        "つかわない" to listOf("使わない"),
+        "つかった" to listOf("使った"),
+        "つかって" to listOf("使って"),
+        "つくります" to listOf("作ります"),
+        "つくりました" to listOf("作りました"),
+        "つくらない" to listOf("作らない"),
+        "つくった" to listOf("作った"),
+        "つくって" to listOf("作って"),
+        "おしえます" to listOf("教えます"),
+        "おしえました" to listOf("教えました"),
+        "おしえない" to listOf("教えない"),
+        "おしえた" to listOf("教えた"),
+        "おしえて" to listOf("教えて"),
+        "おもいます" to listOf("思います"),
+        "おもいました" to listOf("思いました"),
+        "おもわない" to listOf("思わない"),
+        "おもった" to listOf("思った"),
+        "おもって" to listOf("思って"),
+        "いいます" to listOf("言います"),
+        "いいました" to listOf("言いました"),
+        "いわない" to listOf("言わない"),
+        "わかります" to listOf("分かります"),
+        "わかりました" to listOf("分かりました"),
+        "わからない" to listOf("分からない"),
+        "わかった" to listOf("分かった"),
+        "わかって" to listOf("分かって"),
+        "がんばります" to listOf("頑張ります"),
+        "がんばりました" to listOf("頑張りました"),
+        "がんばらない" to listOf("頑張らない"),
+        "がんばった" to listOf("頑張った"),
+        "がんばって" to listOf("頑張って"),
+        "はじめます" to listOf("始めます"),
+        "はじめました" to listOf("始めました"),
+        "はじめない" to listOf("始めない"),
+        "はじめた" to listOf("始めた"),
+        "はじめて" to listOf("始めて"),
+        "おわります" to listOf("終わります"),
+        "おわりました" to listOf("終わりました"),
+        "おわらない" to listOf("終わらない"),
+        "おわった" to listOf("終わった"),
+        "おわって" to listOf("終わって"),
+        "ねます" to listOf("寝ます"),
+        "ねました" to listOf("寝ました"),
+        "ねない" to listOf("寝ない"),
+        "ねた" to listOf("寝た"),
+        "ねて" to listOf("寝て"),
+        "おきます" to listOf("起きます"),
+        "おきました" to listOf("起きました"),
+        "おきない" to listOf("起きない"),
+        "おきた" to listOf("起きた"),
+        "おきて" to listOf("起きて"),
+        "かいます" to listOf("買います"),
+        "かいました" to listOf("買いました"),
+        "かわない" to listOf("買わない"),
+        "かった" to listOf("買った"),
+        "かって" to listOf("買って"),
+        "うります" to listOf("売ります"),
+        "うりました" to listOf("売りました"),
+        "うらない" to listOf("売らない"),
+        "うった" to listOf("売った"),
+        "うって" to listOf("売って"),
+        "まちます" to listOf("待ちます"),
+        "まちました" to listOf("待ちました"),
+        "またない" to listOf("待たない"),
+        "まった" to listOf("待った"),
+        "まって" to listOf("待って"),
+        "あいます" to listOf("会います"),
+        "あいました" to listOf("会いました"),
+        "あわない" to listOf("会わない"),
+        "あった" to listOf("会った"),
+        "あって" to listOf("会って"),
+        "つかれます" to listOf("疲れます"),
+        "つかれました" to listOf("疲れました"),
+        "つかれない" to listOf("疲れない"),
+        "つかれた" to listOf("疲れた"),
+        "つかれて" to listOf("疲れて"),
+        "はたらきます" to listOf("働きます"),
+        "はたらきました" to listOf("働きました"),
+        "はたらかない" to listOf("働かない"),
+        "はたらいた" to listOf("働いた"),
+        "はたらいて" to listOf("働いて"),
+        "あるきます" to listOf("歩きます"),
+        "あるきました" to listOf("歩きました"),
+        "あるかない" to listOf("歩かない"),
+        "あるいた" to listOf("歩いた"),
+        "あるいて" to listOf("歩いて"),
+        "はしります" to listOf("走ります"),
+        "はしりました" to listOf("走りました"),
+        "はしらない" to listOf("走らない"),
+        "はしった" to listOf("走った"),
+        "はしって" to listOf("走って"),
+        "のります" to listOf("乗ります"),
+        "のりました" to listOf("乗りました"),
+        "のらない" to listOf("乗らない"),
+        "のった" to listOf("乗った"),
+        "のって" to listOf("乗って"),
+        "おります" to listOf("降ります"),
+        "おりました" to listOf("降りました"),
+        "おりない" to listOf("降りない"),
+        "おりた" to listOf("降りた"),
+        "おりて" to listOf("降りて"),
+        "でます" to listOf("出ます"),
+        "でました" to listOf("出ました"),
+        "でない" to listOf("出ない"),
+        "でた" to listOf("出た"),
+        "でて" to listOf("出て"),
+        "はいります" to listOf("入ります"),
+        "はいりました" to listOf("入りました"),
+        "はいらない" to listOf("入らない"),
+        "はいった" to listOf("入った"),
+        "はいって" to listOf("入って"),
+        "おくります" to listOf("送ります"),
+        "おくりました" to listOf("送りました"),
+        "おくらない" to listOf("送らない"),
+        "おくった" to listOf("送った"),
+        "おくって" to listOf("送って"),
+        "おぼえます" to listOf("覚えます"),
+        "おぼえました" to listOf("覚えました"),
+        "おぼえない" to listOf("覚えない"),
+        "おぼえた" to listOf("覚えた"),
+        "おぼえて" to listOf("覚えて"),
+        "わすれます" to listOf("忘れます"),
+        "わすれました" to listOf("忘れました"),
+        "わすれない" to listOf("忘れない"),
+        "わすれた" to listOf("忘れた"),
+        "わすれて" to listOf("忘れて"),
+        "しらべます" to listOf("調べます"),
+        "しらべました" to listOf("調べました"),
+        "しらべない" to listOf("調べない"),
+        "しらべた" to listOf("調べた"),
+        "しらべて" to listOf("調べて"),
+        "つづけます" to listOf("続けます"),
+        "つづけました" to listOf("続けました"),
+        "つづけない" to listOf("続けない"),
+        "つづけた" to listOf("続けた"),
+        "つづけて" to listOf("続けて"),
+        "きめます" to listOf("決めます"),
+        "きめました" to listOf("決めました"),
+        "きめない" to listOf("決めない"),
+        "きめた" to listOf("決めた"),
+        "きめて" to listOf("決めて"),
+        "かわります" to listOf("変わります"),
+        "かわりました" to listOf("変わりました"),
+        "かわらない" to listOf("変わらない"),
+        "かわった" to listOf("変わった"),
+        "かわって" to listOf("変わって"),
+        "あそびます" to listOf("遊びます"),
+        "あそびました" to listOf("遊びました"),
+        "あそばない" to listOf("遊ばない"),
+        "あそんだ" to listOf("遊んだ"),
+        "あそんで" to listOf("遊んで"),
+        "およぎます" to listOf("泳ぎます"),
+        "およぎました" to listOf("泳ぎました"),
+        "およがない" to listOf("泳がない"),
+        "およいだ" to listOf("泳いだ"),
+        "およいで" to listOf("泳いで"),
+        "おおきくない" to listOf("大きくない"),
+        "おおきかった" to listOf("大きかった"),
+        "おおきくて" to listOf("大きくて"),
+        "ちいさくない" to listOf("小さくない"),
+        "ちいさかった" to listOf("小さかった"),
+        "ちいさくて" to listOf("小さくて"),
+        "たかくない" to listOf("高くない"),
+        "たかかった" to listOf("高かった"),
+        "たかくて" to listOf("高くて"),
+        "やすくない" to listOf("安くない"),
+        "やすかった" to listOf("安かった"),
+        "やすくて" to listOf("安くて"),
+        "たのしくない" to listOf("楽しくない"),
+        "たのしかった" to listOf("楽しかった"),
+        "たのしくて" to listOf("楽しくて"),
+        "おいしくない" to listOf("美味しくない"),
+        "おいしかった" to listOf("美味しかった"),
+        "おいしくて" to listOf("美味しくて"),
+        "あつくない" to listOf("暑くない"),
+        "あつかった" to listOf("暑かった"),
+        "あつくて" to listOf("暑くて"),
+        "さむくない" to listOf("寒くない"),
+        "さむかった" to listOf("寒かった"),
+        "さむくて" to listOf("寒くて"),
+        "よかった" to listOf("良かった"),
+        "わるくない" to listOf("悪くない"),
+        "わるかった" to listOf("悪かった"),
+        "わるくて" to listOf("悪くて"),
+        "はやくない" to listOf("速くない"),
+        "はやかった" to listOf("速かった"),
+        "はやくて" to listOf("速くて"),
+        "むずかしくない" to listOf("難しくない"),
+        "むずかしかった" to listOf("難しかった"),
+        "むずかしくて" to listOf("難しくて"),
+        "やさしくない" to listOf("優しくない"),
+        "やさしかった" to listOf("優しかった"),
+        "やさしくて" to listOf("優しくて")
     )
 
     /**
@@ -765,21 +1011,118 @@ object JapaneseText {
         return out.toString()
     }
 
+    /** Longest dictionary key length, used to split a phrase into words. */
+    private val maxWordLength: Int =
+        (kanjiByReading.keys + katakanaByReading.keys).maxOfOrNull { it.length } ?: 1
+
+    /** Every built-in kanji and katakana candidate word. */
+    private val knownWords: Set<String> by lazy {
+        val all = HashSet<String>()
+        for (words in kanjiByReading.values) all.addAll(words)
+        for (words in katakanaByReading.values) all.addAll(words)
+        all
+    }
+
+    /** Common words that often follow a converted word. Keys are kanji or katakana words. */
+    private val nextWordTable: Map<String, List<String>> = mapOf(
+        "私" to listOf("は", "の", "が"),
+        "日本" to listOf("の", "に", "は"),
+        "日本語" to listOf("を", "が", "は"),
+        "電車" to listOf("に", "で", "の"),
+        "学校" to listOf("に", "で", "の"),
+        "会社" to listOf("に", "で", "の"),
+        "今日" to listOf("は", "の", "も"),
+        "明日" to listOf("は", "の", "も"),
+        "時間" to listOf("が", "は", "を"),
+        "友達" to listOf("と", "に", "が"),
+        "家族" to listOf("と", "が", "の"),
+        "コーヒー" to listOf("を", "が", "は"),
+        "パソコン" to listOf("を", "が", "で"),
+        "ご飯" to listOf("を", "が", "は"),
+        "おはよう" to listOf("ございます"),
+        "ありがとう" to listOf("ございます"),
+        "お願い" to listOf("します"),
+        "分かりました" to listOf("ありがとう"),
+        "すみません" to listOf("が", "ね"),
+        "お元気" to listOf("ですか")
+    )
+
     /** Kanji candidates for a hiragana reading. Empty when the reading is unknown. */
     fun kanji(reading: String): List<String> = kanjiByReading[reading] ?: emptyList()
 
+    /** True when [word] is a built-in kanji or katakana candidate word. */
+    fun isKnownWord(word: String): Boolean = word in knownWords
+
+    /**
+     * Splits a hiragana reading into words with the local dictionary, longest match
+     * first, and joins the converted words. Unknown kana stay as they are. For
+     * example denntsyaninoru -> 電車に乗る.
+     */
+    fun convertPhrase(reading: String): String {
+        if (reading.isEmpty()) return ""
+        val out = StringBuilder(reading.length)
+        var i = 0
+        while (i < reading.length) {
+            var matched = false
+            val maxLen = minOf(maxWordLength, reading.length - i)
+            for (len in maxLen downTo 1) {
+                val chunk = reading.substring(i, i + len)
+                val word = kanjiByReading[chunk]?.firstOrNull()
+                    ?: katakanaByReading[chunk]?.firstOrNull()
+                if (word != null) {
+                    out.append(word)
+                    i += len
+                    matched = true
+                    break
+                }
+            }
+            if (!matched) {
+                out.append(reading[i])
+                i++
+            }
+        }
+        return out.toString()
+    }
+
+    /**
+     * Next-word hints for the text before the cursor. They show only after a space
+     * or a Japanese period, and when the text ends with a known converted word.
+     */
+    fun nextWordsForText(beforeCursor: String): List<String> {
+        if (beforeCursor.isEmpty()) return emptyList()
+        val last = beforeCursor.last()
+        if (!last.isWhitespace() && last != '。') return emptyList()
+        val trimmed = beforeCursor.trimEnd()
+        if (trimmed.isEmpty()) return emptyList()
+        var best: List<String>? = null
+        var bestLen = 0
+        for ((word, next) in nextWordTable) {
+            if (word.length > bestLen && trimmed.endsWith(word)) {
+                best = next
+                bestLen = word.length
+            }
+        }
+        return best ?: emptyList()
+    }
+
     /**
      * Up to [limit] local candidates for a typed hiragana reading: kanji first,
-     * then katakana-only words, then the katakana form of the reading.
+     * then katakana-only words, then the katakana form of the reading. When the
+     * whole reading is not in the dictionary, a whole-phrase conversion is used.
      */
     fun suggestionsFor(reading: String, limit: Int = 3): List<String> {
         if (reading.isEmpty() || limit <= 0) return emptyList()
+        val kanjiWords = kanjiByReading[reading]
+        val katakanaWords = katakanaByReading[reading]
+        if (kanjiWords == null && katakanaWords == null) {
+            val phrase = convertPhrase(reading)
+            if (phrase != reading) return listOf(phrase)
+        }
         val found = LinkedHashSet<String>()
-        for (word in kanjiByReading[reading] ?: emptyList()) {
+        for (word in kanjiWords ?: emptyList()) {
             found.add(word)
             if (found.size >= limit) return found.toList()
         }
-        val katakanaWords = katakanaByReading[reading]
         if (katakanaWords != null) {
             for (word in katakanaWords) {
                 found.add(word)
