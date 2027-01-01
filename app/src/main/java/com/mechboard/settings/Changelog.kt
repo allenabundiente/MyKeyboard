@@ -14,6 +14,14 @@ data class ChangelogRelease(
 object Changelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            "1.6.1",
+            "2027-01-01",
+            listOf(
+                "Clipboard history now stays after the app restarts. Saved entries live in device-protected storage. Typed text is still never saved.",
+                "Each clipboard cell has a × button to remove that saved entry. CLEAR ALL removes every saved entry."
+            )
+        ),
+        ChangelogRelease(
             "1.6.0",
             "2027-01-01",
             listOf(

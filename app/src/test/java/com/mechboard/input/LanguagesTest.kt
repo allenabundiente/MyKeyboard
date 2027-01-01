@@ -182,6 +182,12 @@ class LanguagesTest {
         ClipboardHistory.add("second copy")
         ClipboardHistory.add("first copy")
         assertEquals(listOf("first copy", "second copy"), ClipboardHistory.items())
+        assertTrue(ClipboardHistory.remove("second copy"))
+        assertFalse(ClipboardHistory.remove("missing"))
+        assertEquals(listOf("first copy"), ClipboardHistory.items())
+        // Saved entries come back newest first after a restart.
+        ClipboardHistory.restore(listOf("newest", "older", "  ", "newest"))
+        assertEquals(listOf("newest", "older"), ClipboardHistory.items())
         ClipboardHistory.clear()
         assertTrue(ClipboardHistory.items().isEmpty())
     }

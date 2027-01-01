@@ -12,14 +12,15 @@ import android.widget.TextView
 
 /**
  * Clipboard modal: a grid of cells for copied text. Each cell shows only the first
- * few words as a label; tap a cell to insert the full text. The history stays in
- * memory for this session only and is never saved to disk.
+ * few words as a label; tap a cell to insert the full text, or tap × to remove it.
+ * The history is saved locally by [ClipboardStore] and is never sent anywhere.
  */
 @SuppressLint("ViewConstructor")
 class ClipboardPanel(context: Context) : LinearLayout(context) {
 
     interface Listener {
         fun onClipSelected(text: String)
+        fun onClipRemoved(text: String)
         fun onCloseClipboard()
         fun onClearClipboard()
     }
@@ -29,6 +30,7 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
     private val closeButton: TextView
     private val clearButton: TextView
+    private val hintView: TextView
     private val grid: LinearLayout
     private var bgColor: Int = 0xFF0A0A09.toInt()
     private var textColor: Int = 0xFFE3DEC1.toInt()
@@ -53,20 +55,20 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
             maxLines = 1
         }
         top.addView(title, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        clearButton = makeButton("CLEAR", "Clear clipboard history") { listener?.onClearClipboard() }
+        clearButton = makeButton("CLEAR ALL", "Clear all saved clipboard entries") { listener?.onClearClipboard() }
         top.addView(clearButton)
         closeButton = makeButton("ABC", "Close clipboard and type") { listener?.onCloseClipboard() }
         top.addView(closeButton)
         addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        val hint = TextView(context).apply {
-            text = "Tap a cell to paste. History stays in memory only."
+        hintView = TextView(context).apply {
+            text = "Tap a cell to paste. Tap × to remove a saved entry."
             typeface = Typeface.MONOSPACE
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
             setPadding((10 * density).toInt(), 0, (10 * density).toInt(), (4 * density).toInt())
             maxLines = 1
         }
-        addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(hintView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         grid = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -120,27 +122,47 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
             }
             for (col in 0 until COLUMNS) {
                 val item = shown.getOrNull(index) ?: break
-                val cell = TextView(context).apply {
+                val cell = LinearLayout(context).apply {
+                    orientation = HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = GradientDrawable().apply {
+                        cornerRadius = 5f * density
+                        setColor(0xFF1B1B18.toInt())
+                        setStroke(1, (textColor and 0x00FFFFFF) or 0x55000000.toInt())
+                    }
+                }
+                val label = TextView(context).apply {
                     text = ClipboardHistory.label(item)
                     contentDescription = "Clipboard cell: ${ClipboardHistory.label(item)}. Tap to paste."
                     typeface = Typeface.MONOSPACE
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                     maxLines = 1
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding((8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    setPadding((8 * density).toInt(), (10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt())
                     tag = item
                     isClickable = true
                     isFocusable = true
-                    background = GradientDrawable().apply {
-                        cornerRadius = 5f * density
-                        setColor(0xFF1B1B18.toInt())
-                        setStroke(1, (textColor and 0x00FFFFFF) or 0x55000000.toInt())
-                    }
                     setOnClickListener { view ->
                         val full = view.tag as? String
                         if (!full.isNullOrEmpty()) listener?.onClipSelected(full)
                     }
                 }
+                cell.addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                val remove = TextView(context).apply {
+                    text = "×"
+                    contentDescription = "Remove saved clipboard entry: ${ClipboardHistory.label(item)}"
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.MONOSPACE
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    includeFontPadding = false
+                    minWidth = (28 * density).toInt()
+                    minimumHeight = (36 * density).toInt()
+                    setPadding((4 * density).toInt(), 0, (8 * density).toInt(), 0)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { listener?.onClipRemoved(item) }
+                }
+                cell.addView(remove, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
                 row.addView(
                     cell,
                     LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -160,6 +182,7 @@ class ClipboardPanel(context: Context) : LinearLayout(context) {
         accentBg = activeBg
         accentText = activeText
         setBackgroundColor(bgColor)
+        hintView.setTextColor(textColor)
         for (i in 0 until childCount) {
             val child = getChildAt(i)
             if (child is TextView) child.setTextColor(textColor)

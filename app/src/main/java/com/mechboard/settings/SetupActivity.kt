@@ -36,8 +36,8 @@ import android.widget.SeekBar
 import android.widget.Spinner
 import android.widget.TextView
 import com.mechboard.R
-import com.mechboard.clipboard.ClipboardHistory
 import com.mechboard.clipboard.ClipboardPanel
+import com.mechboard.clipboard.ClipboardStore
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
@@ -96,6 +96,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
     private lateinit var suggestionBar: SuggestionBar
     private lateinit var emojiPanel: EmojiPanel
     private lateinit var clipboardPanel: ClipboardPanel
+    private lateinit var clipboardStore: ClipboardStore
     private var clipboardOpen: Boolean = false
     private var previewLanguage: String = KeyboardLanguages.ENGLISH
     private var emojiSearchMode: Boolean = false
@@ -338,6 +339,7 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 }
             }
         }
+        clipboardStore = ClipboardStore(this)
         clipboardPanel = ClipboardPanel(this)
         clipboardPanel.visibility = View.GONE
         clipboardPanel.listener = object : ClipboardPanel.Listener {
@@ -350,13 +352,19 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
                 }
             }
 
+            override fun onClipRemoved(text: String) {
+                clipboardStore.remove(text)
+                clipboardPanel.setItems(clipboardStore.items())
+                feedback?.triggerPress("modifier")
+            }
+
             override fun onCloseClipboard() {
                 clipboardOpen = false
                 syncPreview(force = true)
             }
 
             override fun onClearClipboard() {
-                ClipboardHistory.clear()
+                clipboardStore.clear()
                 clipboardPanel.setItems(emptyList())
                 feedback?.triggerPress("modifier")
             }
@@ -685,8 +693,8 @@ class SetupActivity : Activity(), MechKeyboardView.Listener {
             syncPreview(force = false)
             return
         }
-        ClipboardHistory.add(readSystemClipboard())
-        clipboardPanel.setItems(ClipboardHistory.items())
+        clipboardStore.add(readSystemClipboard())
+        clipboardPanel.setItems(clipboardStore.items())
         clipboardOpen = true
         syncPreview(force = false)
         feedback?.triggerPress("modifier")

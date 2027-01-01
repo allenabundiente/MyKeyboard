@@ -28,8 +28,8 @@ import android.widget.LinearLayout
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import kotlin.math.abs
-import com.mechboard.clipboard.ClipboardHistory
 import com.mechboard.clipboard.ClipboardPanel
+import com.mechboard.clipboard.ClipboardStore
 import com.mechboard.emoji.EmojiPanel
 import com.mechboard.feedback.FeedbackEngine
 import com.mechboard.floating.FloatingButtonService
@@ -110,8 +110,9 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
     private var currentLayer: Layer = Layer.LETTERS
     private var currentProfile: FieldProfile = FieldProfile.TEXT
     private var currentLanguage: String = KeyboardLanguages.ENGLISH
+    private var clipboardStore: ClipboardStore? = null
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        ClipboardHistory.add(currentClipboardText())
+        clipboardStore?.add(currentClipboardText())
     }
     private val repeatHandler = Handler(Looper.getMainLooper())
     private var backspaceHeld = false
@@ -149,6 +150,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         packRepository = PackRepository(this)
         feedback = FeedbackEngine(this)
         feedback?.applySettings(settingsStore.keyboardSettings())
+        clipboardStore = ClipboardStore(this)
         try {
             getSystemService(ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
         } catch (_: Exception) {
@@ -175,8 +177,8 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
             syncView(forceLayer = false)
             return
         }
-        ClipboardHistory.add(currentClipboardText())
-        clipboardPanel?.setItems(ClipboardHistory.items())
+        clipboardStore?.add(currentClipboardText())
+        clipboardPanel?.setItems(clipboardStore?.items() ?: emptyList())
         clipboardOpen = true
         syncView(forceLayer = false)
         feedback?.triggerPress("modifier")
@@ -288,13 +290,19 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
                 }
             }
 
+            override fun onClipRemoved(text: String) {
+                clipboardStore?.remove(text)
+                clipboardPanel?.setItems(clipboardStore?.items() ?: emptyList())
+                feedback?.triggerPress("modifier")
+            }
+
             override fun onCloseClipboard() {
                 clipboardOpen = false
                 syncView(forceLayer = true)
             }
 
             override fun onClearClipboard() {
-                ClipboardHistory.clear()
+                clipboardStore?.clear()
                 clipboardPanel?.setItems(emptyList())
                 feedback?.triggerPress("modifier")
             }
@@ -1480,6 +1488,7 @@ class MechInputMethodService : InputMethodService(), MechKeyboardView.Listener {
         dragBar = null
         emojiPanel = null
         clipboardPanel = null
+        clipboardStore = null
         clipboardOpen = false
         emojiSearchMode = false
         feedback?.release()

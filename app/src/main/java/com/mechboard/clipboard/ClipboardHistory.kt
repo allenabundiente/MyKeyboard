@@ -1,8 +1,9 @@
 package com.mechboard.clipboard
 
 /**
- * In-memory clipboard history for the clipboard modal. It keeps only the current
- * app session and never writes to disk, so copied text is not stored by MechBoard.
+ * Clipboard history for the clipboard modal. It holds copied text only; typed text
+ * is never added here. The list is kept in memory and can be restored from and saved
+ * to device-protected storage by [ClipboardStore].
  */
 object ClipboardHistory {
     const val MAX_ITEMS = 24
@@ -21,9 +22,23 @@ object ClipboardHistory {
     @Synchronized
     fun items(): List<String> = items.toList()
 
+    /** Removes one saved entry. Returns true when the entry was found. */
+    @Synchronized
+    fun remove(text: String?): Boolean {
+        val clean = cleanText(text) ?: return false
+        return items.remove(clean)
+    }
+
     @Synchronized
     fun clear() {
         items.clear()
+    }
+
+    /** Loads saved entries, newest first. Bad or empty entries are skipped. */
+    @Synchronized
+    fun restore(saved: List<String>) {
+        items.clear()
+        for (entry in saved.asReversed()) add(entry)
     }
 
     /** Removes control characters and extra spaces. Null when nothing useful is left. */

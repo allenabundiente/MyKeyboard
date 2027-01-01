@@ -52,8 +52,10 @@ Retro cassette-futurism mechanical keyboard for Android. It is a custom input me
   keys. The choice is saved and included in the settings backup.
 - Clipboard modal: the CLIP button in the top bar opens a modal grid of cells for copied
   text. Each cell shows only the first few words as its label. Tap a cell to insert the
-  full text. MechBoard keeps the copy history in memory for the current session only;
-  it is never written to disk. Password fields never open the clipboard modal.
+  full text. Clipboard history stays after the app restarts: copied entries are saved
+  in device-protected storage. Typed text is never saved. Each cell has a × button to
+  remove that saved entry, and CLEAR ALL removes every saved entry. Password fields
+  never open the clipboard modal.
 - Hidden symbols: secondary symbols are not shown while typing. A small dot marks
   each key that has hidden long-press symbols. Hold the key for 350 ms and a popup
   opens. Slide to pick an alternate and lift to type it. Every letter offers symbols
@@ -398,12 +400,12 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.6.0 (versionCode 12)
+- App version 1.6.1 (versionCode 13)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - Standalone debug build: `applicationId com.mechboard.debug`, label
-  "MechBoard Debug v1.6.0". It installs next to the main app as a second keyboard and
+  "MechBoard Debug v1.6.1". It installs next to the main app as a second keyboard and
   does not replace it. Build with `./gradlew assembleDebugStandalone`; output:
   `app/build/outputs/apk/debugStandalone/app-debugStandalone.apk`.
 - JDK 17 or newer (built with Temurin 21)
@@ -497,8 +499,9 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 - No typed text is logged, sent, or stored. `android:allowBackup="false"`.
 - Backspace reads up to 64 characters before the cursor to find the emoji boundary.
   Cursor caps mode is read on field start. The PASTE key reads the clipboard once when
-  pressed (not in password fields). The clipboard modal keeps copied text in memory for
-  the current session only and never writes it to disk. When the optional suggestions,
+  pressed (not in password fields). The clipboard modal saves copied text in
+  device-protected storage so the history stays after a restart, and it never stores
+  typed text. When the optional suggestions,
   automatic word selection, grammar highlight or spelling highlight settings are on, up
   to 64 characters before the cursor are read locally to find the current word and
   surrounding text. Nothing is saved or sent.
@@ -511,7 +514,7 @@ On Android 12 and newer, a keyboard switcher button shows in the navigation bar 
 app/src/main/java/com/mechboard/
   layout/   KeyModels.kt, LayoutEngine.kt, BuiltinLayouts.kt, KeyCustomization.kt, Languages.kt  pure Kotlin, JVM-testable
   input/    InputLogic.kt, Suggestions.kt, SmartText.kt, HangulComposer.kt, ControllerMapping.kt  controller, shift, enter, layers, emoji, paste, dictionary, Korean composer, gamepad bindings
-  clipboard/ ClipboardHistory.kt, ClipboardPanel.kt               in-memory clipboard modal cells
+  clipboard/ ClipboardHistory.kt, ClipboardStore.kt, ClipboardPanel.kt  saved clipboard history and modal cells
   render/   ThemePalette.kt, MechKeyboardView.kt, SuggestionBar.kt, KeyboardToolbar.kt, FloatingDragBar.kt, FloatingKeyboardPolicy.kt  Canvas view, popup, suggestion strip, top bar, floating drag handle and geometry
   feedback/ FeedbackEngine.kt                                   SoundPool samples, haptics, pack sounds
   floating/ FloatingButtonService.kt, FloatingButtonView.kt,    external keyboard and controller overlay, key sounds,
