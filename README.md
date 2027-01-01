@@ -413,12 +413,12 @@ and `space` to `sounds/<name>.wav|ogg`.
 
 ## Requirements and versions
 
-- App version 1.8.1 (versionCode 17)
+- App version 1.8.2 (versionCode 18)
 - Debug build: `applicationId com.mechboard`, label "MechBoard Debug". It has the same
   application id and debug signing key as earlier debug builds, so it installs as an
   update. Output: `app/build/outputs/apk/debug/app-debug.apk`.
 - Standalone debug build: `applicationId com.mechboard.debug`, label
-  "MechBoard Debug v1.8.1". It installs next to the main app as a second keyboard and
+  "MechBoard Debug v1.8.2". It installs next to the main app as a second keyboard and
   does not replace it. Build with `./gradlew assembleDebugStandalone`; output:
   `app/build/outputs/apk/debugStandalone/app-debugStandalone.apk`.
 - JDK 17 or newer (built with Temurin 21)

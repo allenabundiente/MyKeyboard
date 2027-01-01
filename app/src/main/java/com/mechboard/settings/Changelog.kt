@@ -14,6 +14,14 @@ data class ChangelogRelease(
 object Changelog {
     val releases: List<ChangelogRelease> = listOf(
         ChangelogRelease(
+            "1.8.2",
+            "2027-01-01",
+            listOf(
+                "The built-in Japanese dictionary now has many more common kanji words for romaji suggestions.",
+                "The suggestion bar now shows more katakana-only words, such as コーヒー for koohii, パソコン for pasokon and ラーメン for raamen."
+            )
+        ),
+        ChangelogRelease(
             "1.8.1",
             "2027-01-01",
             listOf(

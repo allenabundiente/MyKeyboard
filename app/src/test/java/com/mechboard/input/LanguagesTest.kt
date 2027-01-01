@@ -181,6 +181,31 @@ class LanguagesTest {
     }
 
     @Test
+    fun japaneseDictionaryHasManyCommonWordsAndKatakanaWords() {
+        // Expanded kanji words for common readings.
+        assertEquals("電車", JapaneseText.suggestionsFor("でんしゃ").first())
+        assertEquals("勉強", JapaneseText.kanji("べんきょう").first())
+        assertEquals("図書館", JapaneseText.suggestionsFor("としょかん").first())
+        assertEquals("冷蔵庫", JapaneseText.suggestionsFor("れいぞうこ").first())
+        assertEquals("小学校", JapaneseText.suggestionsFor("しょうがっこう").first())
+        assertEquals("花火", JapaneseText.suggestionsFor("はなび").first())
+        assertEquals("真ん中", JapaneseText.suggestionsFor("まんなか").first())
+        assertEquals("明後日", JapaneseText.suggestionsFor("あさって").first())
+        assertEquals("働く", JapaneseText.suggestionsFor("はたらく").first())
+        assertEquals("忙しい", JapaneseText.suggestionsFor("いそがしい").first())
+        // Katakana-only words, including long vowel spellings.
+        assertEquals(listOf("コーヒー"), JapaneseText.suggestionsFor("こおひい"))
+        assertEquals(listOf("ラーメン"), JapaneseText.suggestionsFor("らあめん"))
+        assertEquals(listOf("パソコン"), JapaneseText.suggestionsFor("ぱそこん"))
+        assertEquals(listOf("メール"), JapaneseText.suggestionsFor("めえる"))
+        assertEquals(listOf("スケジュール"), JapaneseText.suggestionsFor("すけじゅうる"))
+        assertEquals(listOf("クリスマス"), JapaneseText.suggestionsFor("くりすます"))
+        // Readings with both kanji and katakana entries keep kanji first.
+        assertEquals(listOf("帰る", "変える", "蛙"), JapaneseText.suggestionsFor("かえる"))
+        assertTrue(JapaneseText.suggestionsFor("あつい").size == 3)
+    }
+
+    @Test
     fun japaneseRomajiInputComposesKanaAndCommitsSuggestions() {
         val editor = ComposingFakeEditor()
         val c = InputController(editor)
